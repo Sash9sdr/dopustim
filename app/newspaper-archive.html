@@ -737,6 +737,11 @@ a { text-decoration:none }
 [hidden] { display:none!important }
 .wordmark { font-size:26px;line-height:1;font-weight:750;letter-spacing:-.06em }
 .detail { position:fixed;inset:0;z-index:60;overscroll-behavior:contain }
+@media (any-pointer:coarse) {
+  html:has(.detail:not([hidden]):not([inert]), #gift-workspace:not([hidden]) #gift-read-view:not([hidden])) {
+    overscroll-behavior-x:none;
+  }
+}
 .room-motion,.firelight,.snowfall { pointer-events:none }
 .room-motion {
   --photo-ratio:calc(1586 / 992);
@@ -6404,6 +6409,57 @@ function animateCover(from,to,{src,coverSrc,closing=false,interruptedOpacity}={}
   return flight;
 }
 
+function bindReaderSwipes(book) {
+  const surface = book.element;
+  let swipe;
+
+  surface.addEventListener('touchstart', event => {
+    swipe = null;
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+
+    // Safari can claim a history gesture before the first touchmove at the edge.
+    if (event.cancelable &&
+        (touch.clientX <= 24 || touch.clientX >= window.innerWidth - 24)) {
+      event.preventDefault();
+    }
+    if (book.layout === 'single') {
+      swipe = {id:touch.identifier, x:touch.clientX, y:touch.clientY, page:book.page, axis:null};
+    }
+  }, {passive:false});
+
+  surface.addEventListener('touchmove', event => {
+    if (!swipe || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    if (touch.identifier !== swipe.id) return;
+    const x = Math.abs(touch.clientX - swipe.x);
+    const y = Math.abs(touch.clientY - swipe.y);
+    if (!swipe.axis && x >= 12 && x > y * 1.25) swipe.axis = 'horizontal';
+    if (!swipe.axis && y >= 12 && y > x * 1.25) swipe.axis = 'vertical';
+    if (swipe.axis === 'horizontal' && event.cancelable) event.preventDefault();
+  }, {passive:false});
+
+  surface.addEventListener('touchend', event => {
+    if (!swipe) return;
+    const touch = Array.from(event.changedTouches).find(item => item.identifier === swipe.id);
+    if (!touch) return;
+    const start = swipe;
+    swipe = null;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (start.axis === 'vertical' || Math.abs(dx) < 32 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+
+    // LeafThrough keeps its native drag and curl. If it was unable to pick up a
+    // sheet at the starting point, turn in the direction of the completed swipe.
+    requestAnimationFrame(() => {
+      if (!surface.isConnected || book.layout !== 'single' || book.page !== start.page) return;
+      if (dx > 0) book.prev();
+      else book.next();
+    });
+  }, {passive:true});
+  surface.addEventListener('touchcancel', () => { swipe = null; }, {passive:true});
+}
+
 function showEdition(index, arrivedFromShelf, requestedTransition) {
   const version = ++openVersion;
   const art = ISSUE_ART[index];
@@ -6429,6 +6485,7 @@ function showEdition(index, arrivedFromShelf, requestedTransition) {
   closeButton.focus({preventScroll:true});
   sampleBook = window.mountNewspaper(host,art.pages,TITLES[index],$('#sample-prev'),$('#sample-next'),$('#sample-number'),
     ({visiblePages,layout}) => { detail.dataset.cover = String(layout==='spread' && visiblePages[0]===0); });
+  bindReaderSwipes(sampleBook);
   const mounted = sampleBook;
   const ready = mounted.element.dataset.state === 'ready' ? Promise.resolve()
     : new Promise(resolve => mounted.addEventListener('ready',resolve,{once:true}));
@@ -8929,6 +8986,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     heading.textContent = issue.name;
     giftBook = window.mountNewspaper(reader,issue.previews,heading.textContent,previousPage,nextPage,byId('page-number'),
       undefined,byId('photo-motion'));
+    bindReaderSwipes(giftBook);
     heading.focus({preventScroll:true});
     moveIntoView(readView,1);
     pane.requestFullscreen?.().catch(()=>{});
