@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.local-data/
+.env
+.env.*
+app.env
+*.sqlite3*
+*.db
+*.db-*
+*.pem
+*.key
+id_ed25519*
+dopustim_ed25519*
+known_hosts

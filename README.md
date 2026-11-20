@@ -1,0 +1,68 @@
+# «Допустим,»
+
+Подарочные газеты с выбором оформления, анкетой, PDF и электронным просмотром.
+
+## Локальный запуск
+
+Из корня репозитория запустите приложение с Python 3.12.
+
+```sh
+python app/start-site.py --demo --port 8767 --data .local-data
+```
+
+Откройте [локальный каталог](http://127.0.0.1:8767/). Режим `--demo` использует отдельную тестовую базу и локальную почту для адресов в домене `.test`.
+
+## Развёртывание на Timeweb Cloud
+
+Пакет для закрытого тестового сайта. В `app/` лежит собранная страница и Python-сервер. Встроенная база создаётся в `/var/lib/dopustim`, где сохраняются аккаунты и выпуски. Рабочие секреты настраиваются на VPS.
+
+## Домен и сервер
+
+Привяжите тестовый поддомен A-записью к публичному IPv4 сервера. В примерах замените `preview.example.com` и `orders@example.com` реальными значениями. Проверьте доступность 80 и 443 снаружи и используйте ключ для SSH. Порт приложения 8765 обслуживается внутри сервера.
+
+После распаковки выполните команды из папки пакета.
+
+```sh
+sudo apt update
+sudo apt install python3 nginx certbot apache2-utils
+sudo install -d -m 0755 /opt/dopustim /var/www/dopustim-acme
+sudo install -d -m 0700 /etc/dopustim
+sudo install -m 0644 app/* /opt/dopustim/
+sudo install -m 0644 dopustim.service /etc/systemd/system/dopustim.service
+sudo install -m 0600 app.env.example /etc/dopustim/app.env
+sudoedit /etc/dopustim/app.env
+```
+
+Заполните SMTP-учётные данные и новый серверный ключ Polza.ai прямо в `/etc/dopustim/app.env`. При обновлении кода сохраняйте этот файл и `/var/lib/dopustim`.
+
+## Закрытый доступ и HTTPS
+
+Создайте отдельного пользователя для тестового входа через Nginx. Команда с `-c` используется только при первом создании файла. При добавлении следующего пользователя опустите `-c`.
+
+```sh
+sudo htpasswd -c /etc/nginx/dopustim.htpasswd reviewer
+sudo chown root:www-data /etc/nginx/dopustim.htpasswd
+sudo chmod 0640 /etc/nginx/dopustim.htpasswd
+sudo install -m 0644 nginx-http.conf /etc/nginx/conf.d/dopustim.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/dopustim-acme -d preview.example.com
+sudo install -m 0644 nginx-https.conf /etc/nginx/conf.d/dopustim.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl daemon-reload
+sudo systemctl enable --now dopustim.service
+```
+
+Для автоматической подхватки продлённого сертификата установите deploy hook Certbot с командой `systemctl reload nginx`. Проверьте `sudo certbot renew --dry-run`.
+
+## Проверка перед выдачей доступа
+
+```sh
+sudo systemctl status dopustim.service
+curl --fail -H 'Host: preview.example.com' http://127.0.0.1:8765/api/session
+curl -s -o /dev/null -w '%{http_code}\n' https://preview.example.com/
+curl --fail -u reviewer https://preview.example.com/api/session
+```
+
+Вторая команда должна вернуть ответ с `demo: false`. Третья должна вернуть `401` без учётных данных. После входа откройте каталог и проверьте код входа по почте, одну тестовую сборку, скачивание PDF и сохранение выпуска в кабинете. Логи приложения доступны через `sudo journalctl -u dopustim.service`.
+
+До платного запуска добавьте серверные черновики и статусы заказа, вход и квоты на генерацию для клиентов, проверку оплаты, резервные копии данных вне VPS и тест восстановления на отдельном сервере. До этой проверки используйте закрытый доступ и тестовые анкеты.

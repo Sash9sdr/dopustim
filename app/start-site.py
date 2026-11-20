@@ -1,0 +1,442 @@
+"""Local server for the newspaper site, its email sign-in and private archive."""
+
+import argparse
+import base64
+from contextlib import closing
+from email.message import EmailMessage
+from email.utils import formataddr
+from hashlib import sha256
+import hmac
+from html import escape
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import smtplib
+import sqlite3
+import ssl
+import time
+from urllib.parse import urlsplit
+from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
+from newspaper_text import TextEditError, edit_answers
+
+
+SITE = Path(__file__).with_name("newspaper-archive.html")
+DEFAULT_DATA = SITE.parent.parent / "work" / "accounts"
+EMAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
+KEY = re.compile(r"[A-Za-z0-9_-]{22}")
+TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+ORDER_ID = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
+THEMES = ("christmas", "soviet-new-year", "hogwarts")
+LOGIN_AGE = 15 * 60
+SESSION_AGE = 30 * 24 * 60 * 60
+ORDER_LIMIT = 96 * 1024 * 1024
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS customers (email TEXT PRIMARY KEY, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES customers(email), expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS challenges (
+    id TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, link TEXT NOT NULL,
+    expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sends (email TEXT NOT NULL, ip TEXT NOT NULL, sent INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS orders (
+    email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, title TEXT NOT NULL,
+    theme TEXT NOT NULL, created INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (email,id)
+);
+"""
+
+
+class RequestError(Exception):
+    def __init__(self, status, code):
+        self.status, self.code = status, code
+
+
+def digest(value):
+    return sha256(value.encode()).hexdigest()
+
+
+def email_address(value):
+    value = value.strip().lower() if isinstance(value, str) else ""
+    if len(value) > 254 or not EMAIL.fullmatch(value) or len(value.split("@")[0]) > 64:
+        raise RequestError(400, "email")
+    return value
+
+
+def image_or_pdf(value, signature, limit):
+    if not isinstance(value, str) or len(value) > limit:
+        raise RequestError(400, "order")
+    try:
+        valid = base64.b64decode(value, validate=True).startswith(signature)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise RequestError(400, "order")
+
+
+def validate_snapshot(body):
+    order_id, title, theme = (body.get(key) for key in ("id", "title", "theme"))
+    if not isinstance(order_id, str) or not ORDER_ID.fullmatch(order_id):
+        raise RequestError(400, "order")
+    if not isinstance(title, str) or not title.strip() or len(title) > 160 or theme not in THEMES:
+        raise RequestError(400, "order")
+    pages = body.get("pages")
+    if not isinstance(pages, list) or not 1 <= len(pages) <= 20:
+        raise RequestError(400, "order")
+    checked = []
+    for page in pages:
+        if not isinstance(page, dict):
+            raise RequestError(400, "order")
+        jpeg, alt, text = (page.get(key) for key in ("jpeg", "alt", "text"))
+        image_or_pdf(jpeg, b"\xff\xd8\xff", 4 * 1024 * 1024)
+        if not isinstance(alt, str) or len(alt) > 300 or not isinstance(text, str) or len(text) > 16000:
+            raise RequestError(400, "order")
+        checked.append({"jpeg": jpeg, "alt": alt, "text": text})
+    image_or_pdf(body.get("pdf"), b"%PDF-", ORDER_LIMIT)
+    content = {"pages": checked, "pdf": body["pdf"]}
+    if body.get("video") is not None:
+        content["video"] = validate_cover_video(body["video"])
+    if body.get("videos") is not None:
+        videos = body["videos"]
+        if content.get("video") or not isinstance(videos,list) or len(videos)>7:
+            raise RequestError(400, "video")
+        content["videos"] = []
+        indices = set()
+        for entry in videos:
+            index = entry.get("page") if isinstance(entry,dict) else None
+            if type(index) is not int or not 0<=index<len(pages) or index in indices:
+                raise RequestError(400, "video")
+            indices.add(index)
+            content["videos"].append({"page":index, **validate_cover_video(entry)})
+    return order_id, title.strip(), theme, json.dumps(content, ensure_ascii=False)
+
+
+def validate_cover_video(video):
+    if not isinstance(video, dict):
+        raise RequestError(400, "video")
+    mp4, frame = video.get("mp4"), video.get("frame")
+    width, height = video.get("width"), video.get("height")
+    if not isinstance(mp4, str) or len(mp4) > 4 * ((CLIP_LIMIT + 2) // 3):
+        raise RequestError(400, "video")
+    try:
+        binary = base64.b64decode(mp4, validate=True)
+    except ValueError:
+        raise RequestError(400, "video") from None
+    if len(binary)>CLIP_LIMIT or binary[4:8]!=b"ftyp":
+        raise RequestError(400, "video")
+    if (not isinstance(frame, dict) or type(width) is not int or type(height) is not int
+            or not 0 < width <= 2000 or not 0 < height <= 2000):
+        raise RequestError(400, "video")
+    x, y, w, h = (frame.get(key) for key in ("x","y","w","h"))
+    if (any(type(n) is not int for n in (x,y,w,h)) or min(x,y) < 0
+            or min(w,h) < 1 or x+w > width or y+h > height):
+        raise RequestError(400, "video")
+    return {"mp4": mp4, "frame": {"x": x, "y": y, "w": w, "h": h}}
+
+
+class SiteServer(ThreadingHTTPServer):
+    def __init__(self, port, data, origin, demo, video_provider=None):
+        self.origin = origin
+        self.host_header = urlsplit(origin).netloc
+        self.secure = origin.startswith("https://")
+        self.demo = demo
+        self.database = data / ("demo.sqlite3" if demo else "site.sqlite3")
+        self.inbox = data / "demo-mail"
+        if demo:
+            self.inbox.mkdir(parents=True, exist_ok=True)
+        else:
+            self.smtp_host = os.environ["NEWSPAPER_SMTP_HOST"]
+            self.sender = email_address(os.environ["NEWSPAPER_SMTP_FROM"])
+            self.smtp_tls = os.environ.get("NEWSPAPER_SMTP_MODE", "ssl")
+            if self.smtp_tls not in ("ssl", "starttls"):
+                raise ValueError("NEWSPAPER_SMTP_MODE must be ssl or starttls")
+            self.smtp_port = int(os.environ.get("NEWSPAPER_SMTP_PORT", "465" if self.smtp_tls == "ssl" else "587"))
+        with closing(self.connect()) as db, db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+            db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
+            self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
+        key = os.environ.get("POLZA_API_KEY")
+        self.polza = Polza(key) if key else None
+        self.videos = VideoQueue(self.connect, video_provider or self.polza,
+                                 int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def connect(self):
+        db = sqlite3.connect(self.database)
+        db.execute("PRAGMA foreign_keys=ON")
+        db.row_factory = sqlite3.Row
+        return db
+
+    def proof(self, challenge, code):
+        return hmac.new(self.login_key, f"{challenge}:{code}".encode(), sha256).hexdigest()
+
+    def send_login(self, address, code, link):
+        if self.demo:
+            name = digest(address)
+            target = self.inbox / (name + ".json")
+            temp = self.inbox / (name + ".tmp")
+            temp.write_text(json.dumps({"email": address, "code": code, "link": link, "sent": time.time()}), encoding="utf-8")
+            temp.replace(target)
+            return
+        message = EmailMessage()
+        message["From"] = formataddr(("Допустим,", self.sender))
+        message["To"] = address
+        message["Subject"] = "Вход в «Допустим,»"
+        message.set_content(
+            f"Код для входа: {code}\n\nИли откройте одноразовую ссылку:\n{link}\n\n"
+            "Код и ссылка действуют 15 минут. Если вы не запрашивали вход, письмо можно проигнорировать."
+        )
+        context = ssl.create_default_context()
+        smtp_class = smtplib.SMTP_SSL if self.smtp_tls == "ssl" else smtplib.SMTP
+        options = {"context": context} if self.smtp_tls == "ssl" else {}
+        with smtp_class(self.smtp_host, self.smtp_port, timeout=12, **options) as smtp:
+            if self.smtp_tls == "starttls":
+                smtp.starttls(context=context)
+            if os.environ.get("NEWSPAPER_SMTP_USER"):
+                smtp.login(os.environ["NEWSPAPER_SMTP_USER"], os.environ["NEWSPAPER_SMTP_PASSWORD"])
+            smtp.send_message(message)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Newspaper"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(20)
+
+    def log_message(self, format, *args):
+        pass
+
+    def reply(self, status, data, kind, cookie=None):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if self.server.secure:
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_json(self, data, status=200, cookie=None):
+        self.reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", cookie)
+
+    def body(self, limit=4096):
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            raise RequestError(415, "content")
+        size = self.headers.get("Content-Length", "")
+        if not size.isdecimal() or len(size) > 9 or int(size) > limit:
+            raise RequestError(413, "size")
+        try:
+            data = json.loads(self.rfile.read(int(size)))
+        except (ValueError, UnicodeError, RecursionError):
+            raise RequestError(400, "content") from None
+        if not isinstance(data, dict):
+            raise RequestError(400, "content")
+        return data
+
+    def session_token(self):
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        token = cookies.get("newspaper_session")
+        return digest(token.value) if token and TOKEN.fullmatch(token.value) else ""
+
+    def session_cookie(self, token="", age=0):
+        secure = "; Secure" if self.server.secure else ""
+        return f"newspaper_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}"
+
+    def account(self, db, required=False):
+        row = db.execute("SELECT email FROM sessions WHERE token=? AND expires>?",
+                         (self.session_token(), int(time.time()))).fetchone()
+        if required and not row:
+            raise RequestError(401, "login")
+        return row["email"] if row else None
+
+    def request_login(self, db):
+        address = email_address(self.body().get("email"))
+        if self.server.demo and not address.endswith(".test"):
+            raise RequestError(400, "demo_email")
+        now = int(time.time())
+        ip = self.client_address[0]
+        challenge = secrets.token_urlsafe(16)
+        code = f"{secrets.randbelow(100_000_000):08d}"
+        link_token = secrets.token_urlsafe(32)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM sends WHERE sent<=?", (now - 3600,))
+            db.execute("DELETE FROM challenges WHERE expires<=?", (now,))
+            times = db.execute("SELECT MAX(sent),COUNT(*) FROM sends WHERE email=?", (address,)).fetchone()
+            ip_count = db.execute("SELECT COUNT(*) FROM sends WHERE ip=?", (ip,)).fetchone()[0]
+            if (times[0] and now-times[0]<30) or times[1]>=5 or ip_count>=100:
+                raise RequestError(429, "rate")
+            db.execute("INSERT INTO sends VALUES (?,?,?)", (address, ip, now))
+            db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
+                       (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
+        try:
+            self.server.send_login(address, code, f"{self.server.origin}/#/login/{challenge}/{link_token}")
+        except (OSError, smtplib.SMTPException):
+            with db:
+                db.execute("DELETE FROM challenges WHERE id=?", (challenge,))
+            raise RequestError(503, "mail") from None
+        self.send_json({"challenge": challenge})
+
+    def verify_login(self, db):
+        data = self.body()
+        challenge, code, link = (data.get(key) for key in ("challenge", "code", "link"))
+        is_code = isinstance(code, str) and re.fullmatch(r"[0-9]{8}", code)
+        is_link = isinstance(link, str) and TOKEN.fullmatch(link)
+        if not isinstance(challenge, str) or not KEY.fullmatch(challenge) or bool(is_code)==bool(is_link):
+            raise RequestError(400, "proof")
+        now = int(time.time())
+        token = secrets.token_urlsafe(32)
+        address = None
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM challenges WHERE id=? AND expires>?", (challenge, now)).fetchone()
+            if row and row["attempts"] < 5:
+                actual = self.server.proof(challenge, code) if is_code else digest(link)
+                if hmac.compare_digest(actual, row["code" if is_code else "link"]):
+                    address = row["email"]
+                    db.execute("DELETE FROM challenges WHERE email=?", (address,))
+                    db.execute("INSERT OR IGNORE INTO customers VALUES (?,?)", (address, now))
+                    db.execute("DELETE FROM sessions WHERE token=? OR expires<=?", (self.session_token(), now))
+                    db.execute("INSERT INTO sessions VALUES (?,?,?)", (digest(token), address, now+SESSION_AGE))
+                else:
+                    db.execute("UPDATE challenges SET attempts=attempts+1 WHERE id=?", (challenge,))
+        if not address:
+            raise RequestError(400, "proof")
+        self.send_json({"email": address}, cookie=self.session_cookie(token, SESSION_AGE))
+
+    def demo_mail(self):
+        messages = []
+        for path in self.server.inbox.glob("*.json"):
+            message = json.loads(path.read_text(encoding="utf-8"))
+            if time.time() - message["sent"] < LOGIN_AGE:
+                messages.append(message)
+        rows = "".join(
+            f'<li>{escape(m["email"])} · код <strong>{escape(m["code"])}</strong> · '
+            f'<a href="{escape(m["link"], quote=True)}">Войти по ссылке</a></li>'
+            for m in sorted(messages, key=lambda item: item["sent"], reverse=True)
+        )
+        page = ('<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width">'
+                '<title>Тестовая почта</title><style>body{font:17px system-ui;margin:5vw;line-height:1.7}</style>'
+                '<h1>Тестовая почта</h1><p>Скопируйте код в форму входа или откройте ссылку.</p>'
+                '<p><a href="/demo-mail">Обновить</a></p><ul>' + (rows or '<li>Писем пока нет.</li>') + '</ul>')
+        self.reply(200, page.encode(), "text/html; charset=utf-8")
+
+    def dispatch(self, method):
+        if self.headers.get("Host") != self.server.host_header:
+            raise RequestError(421, "host")
+        path = urlsplit(self.path).path
+        if method == "GET" and path in ("/", "/newspaper-archive.html"):
+            self.reply(200, SITE.read_bytes(), "text/html; charset=utf-8")
+            return
+        if method == "GET" and path == "/demo-mail" and self.server.demo:
+            self.demo_mail()
+            return
+        if method == "POST" and self.headers.get("Origin") != self.server.origin:
+            raise RequestError(403, "origin")
+        if method == "POST" and path == "/api/text-edit":
+            self.send_json(edit_answers(self.server.polza,self.body(128*1024)))
+            return
+        if path.startswith("/api/photo-generations/"):
+            parts = path.split("/")[3:]
+            access = self.headers.get("X-Newspaper-Generation")
+            if not parts or not IDENTIFIER.fullmatch(parts[0]):
+                raise RequestError(404, "missing")
+            queue = self.server.videos
+            if len(parts)==1 and method=="POST":
+                self.send_json(queue.start(parts[0],access,self.body(BATCH_LIMIT)))
+            elif len(parts)==1 and method=="GET":
+                self.send_json(queue.status(parts[0],access))
+            elif len(parts)==3 and parts[2]=="video" and method=="GET" and IDENTIFIER.fullmatch(parts[1]):
+                self.reply(200,queue.video(parts[0],access,parts[1]),"video/mp4")
+            else:
+                raise RequestError(404, "missing")
+            return
+        with closing(self.server.connect()) as db:
+            if (method, path) == ("GET", "/api/session"):
+                self.send_json({"email": self.account(db), "demo": self.server.demo})
+            elif (method, path) == ("POST", "/api/login/request"):
+                self.request_login(db)
+            elif (method, path) == ("POST", "/api/login/verify"):
+                self.verify_login(db)
+            elif (method, path) == ("POST", "/api/logout"):
+                with db:
+                    db.execute("DELETE FROM sessions WHERE token=?", (self.session_token(),))
+                self.send_json({}, cookie=self.session_cookie())
+            elif (method, path) == ("GET", "/api/orders"):
+                account = self.account(db, required=True)
+                rows = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC", (account,))
+                self.send_json({"orders": [dict(row) for row in rows]})
+            elif (method, path) == ("POST", "/api/orders"):
+                account = self.account(db, required=True)
+                body = self.body(ORDER_LIMIT)
+                if body.get("owner") != account:
+                    raise RequestError(409, "account_changed")
+                order_id, title, theme, content = validate_snapshot(body)
+                with db:
+                    db.execute("INSERT OR IGNORE INTO orders VALUES (?,?,?,?,?,?)",
+                               (account, order_id, title, theme, int(time.time()), content))
+                self.send_json({"id": order_id})
+            elif method == "GET" and path.startswith("/api/orders/") and ORDER_ID.fullmatch(path.rsplit("/",1)[-1]):
+                account = self.account(db, required=True)
+                row = db.execute("SELECT id,title,theme,content FROM orders WHERE email=? AND id=?",
+                                 (account, path.rsplit("/",1)[-1])).fetchone()
+                if not row:
+                    raise RequestError(404, "order_missing")
+                self.send_json({"id": row["id"], "title": row["title"], "theme": row["theme"], **json.loads(row["content"])})
+            else:
+                raise RequestError(404, "missing")
+
+    def handle_request(self, method):
+        try:
+            self.dispatch(method)
+        except (RequestError, VideoError, TextEditError) as error:
+            self.close_connection = True
+            self.send_json({"error": error.code}, error.status)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+
+    def do_GET(self):
+        self.handle_request("GET")
+
+    def do_POST(self):
+        self.handle_request("POST")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--demo", action="store_true", help="use a local test inbox for .test addresses")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    args = parser.parse_args()
+    origin = f"http://127.0.0.1:{args.port}" if args.demo else os.environ.get("NEWSPAPER_ORIGIN", "").rstrip("/")
+    parsed = urlsplit(origin)
+    if not args.demo and (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                          or parsed.path or parsed.query or parsed.fragment):
+        parser.error("Set NEWSPAPER_ORIGIN to the public HTTPS origin. For a local test use --demo.")
+    if not args.demo and not all(os.environ.get(key) for key in ("NEWSPAPER_SMTP_HOST", "NEWSPAPER_SMTP_FROM")):
+        parser.error("Set NEWSPAPER_SMTP_HOST and NEWSPAPER_SMTP_FROM.")
+    args.data.mkdir(parents=True, exist_ok=True)
+    with SiteServer(args.port, args.data, origin, args.demo) as server:
+        print(f"Допустим, · {origin}", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
