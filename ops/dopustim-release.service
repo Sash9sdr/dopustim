@@ -1,0 +1,14 @@
+[Unit]
+Description=Install a verified Dopustim release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dopustim-pull-release
+TimeoutStartSec=3min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/dopustim /var/lib/dopustim-release
