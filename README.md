@@ -26,7 +26,9 @@ python app/start-site.py --demo --port 8767 --data .local-data
 
 Привяжите тестовый поддомен A-записью к публичному IPv4 сервера. В примерах замените `preview.example.com` и `orders@example.com` реальными значениями. Проверьте доступность 80 и 443 снаружи и используйте ключ для SSH. Порт приложения 8765 обслуживается внутри сервера.
 
-После распаковки выполните команды из папки пакета.
+На уже настроенном VPS приложение, Nginx и Certbot установлены. Для подключения домена используйте шаблоны из `/etc/dopustim/templates` и обновите `NEWSPAPER_ORIGIN` в `/etc/dopustim/app.env`. Пока домен не подключён, Nginx слушает только `127.0.0.1:18080`.
+
+Следующие команды предназначены для первичной установки на новом VPS. Выполните их из корня репозитория или папки распакованного пакета.
 
 ```sh
 sudo apt update
@@ -35,7 +37,7 @@ sudo install -d -m 0755 /opt/dopustim /var/www/dopustim-acme
 sudo install -d -m 0700 /etc/dopustim
 sudo install -m 0644 app/* /opt/dopustim/
 sudo install -m 0644 dopustim.service /etc/systemd/system/dopustim.service
-sudo install -m 0600 app.env.example /etc/dopustim/app.env
+sudo test -e /etc/dopustim/app.env || sudo install -m 0600 app.env.example /etc/dopustim/app.env
 sudoedit /etc/dopustim/app.env
 ```
 
@@ -55,7 +57,8 @@ sudo certbot certonly --webroot -w /var/www/dopustim-acme -d preview.example.com
 sudo install -m 0644 nginx-https.conf /etc/nginx/conf.d/dopustim.conf
 sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl daemon-reload
-sudo systemctl enable --now dopustim.service
+sudo systemctl enable dopustim.service
+sudo systemctl restart dopustim.service
 ```
 
 Для автоматической подхватки продлённого сертификата установите deploy hook Certbot с командой `systemctl reload nginx`. Проверьте `sudo certbot renew --dry-run`.
