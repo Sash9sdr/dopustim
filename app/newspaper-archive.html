@@ -765,21 +765,7 @@ a { text-decoration:none }
   font-family:var(--head);
 }
 
-.landing-nav {
-  position:fixed;inset:0 0 auto;z-index:50;display:flex;justify-content:flex-end;align-items:center;
-  padding:clamp(14px,2.4vh,26px) var(--hero-gutter);color:var(--hero-text);pointer-events:none;
-}
-.landing-nav > * {pointer-events:auto}
-.landing-nav[data-ink-seam] {position:absolute}
-.landing-nav[aria-hidden="true"],
-html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:hidden}
-.landing-nav-design {
-  display:flex;align-items:center;gap:10px;min-height:44px;padding-inline:14px;
-  border:1px solid #f8dfc968;border-radius:2px;background:#241614b0;
-  font:650 .875rem/1.2 var(--sans);
-}
-.landing-nav-design:hover {background:#4b2d26}
-.landing-nav-design svg,.landing-hero-cta svg,.landing-paper-hint svg {flex:none;width:18px;height:18px}
+.landing-hero-cta svg {flex:none;width:18px;height:18px}
 .landing-hero {
   position:relative;isolation:isolate;display:grid;overflow:hidden;
   grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);align-items:center;align-content:center;
@@ -841,18 +827,16 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 }
 .landing-hero-cta:hover {color:var(--hero-accent)}
 .landing-papers {
-  --paper-turn:0deg;--paper-pitch:0deg;
   position:relative;display:block;width:100%;min-width:0;height:min(49vw,72svh,720px);
-  color:var(--hero-text);touch-action:pan-y;cursor:grab;visibility:hidden;
+  touch-action:pan-y;cursor:grab;visibility:hidden;
 }
 .landing-papers[data-ready] {visibility:visible}
-.landing-papers[data-turned] {--paper-turn:17deg;--paper-pitch:-7deg}
 .landing-papers[data-dragging] {cursor:grabbing}
 .landing-paper-spread {
   position:absolute;inset:0;pointer-events:none;
   transform:perspective(1000px) translate3d(var(--pointer-x,0px),var(--pointer-y,0px),0)
-    rotateY(calc(var(--paper-turn) + var(--pointer-turn,0deg) + var(--drag-turn,0deg)))
-    rotateX(calc(var(--paper-pitch) + var(--pointer-pitch,0deg) + var(--drag-pitch,0deg)));
+    rotateY(calc(var(--pointer-turn,0deg) + var(--drag-turn,0deg)))
+    rotateX(calc(var(--pointer-pitch,0deg) + var(--drag-pitch,0deg)));
   transition:transform .55s cubic-bezier(.2,.72,.25,1);
 }
 .landing-hero[data-tracking] .landing-paper-spread {transition-duration:.28s}
@@ -871,11 +855,6 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   --paper-angle:-10deg;--paper-yaw:9deg;--incoming-x:26%;--incoming-y:-3%;
   left:37%;top:55%;z-index:1;
 }
-.landing-paper-hint {
-  position:absolute;right:1%;bottom:0;display:flex;align-items:center;gap:7px;min-height:44px;
-  color:var(--hero-muted);font:650 .8125rem/1.2 var(--sans);
-}
-.landing-papers:hover .landing-paper-hint,.landing-papers:focus-visible .landing-paper-hint {color:var(--hero-accent)}
 #storefront[data-transition-ready] #archive {transition:opacity var(--theme-fade)}
 #storefront:not([data-dark],[data-ink-seam]) #archive {opacity:0}
 #storefront:not([data-dark],[data-ink-seam]) #archive :is(.catalog-stage,.catalog-header,.catalog-controls) {visibility:hidden}
@@ -949,7 +928,6 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   .landing-paper {width:min(49%,32svh)}
   .landing-paper-rear {top:43%;left:66%}
   .landing-paper-front {top:50%;left:36%}
-  .landing-paper-hint {bottom:-7px}
 }
 @media(max-height:570px) and (orientation:landscape) {
   .landing-hero {padding-block:72px 34px}
@@ -962,6 +940,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   #storefront[data-transition-ready] #archive,
   #storefront[data-transition-ready] #archive :is(.catalog-stage,.catalog-header,.catalog-controls) {transition:none}
   .landing-flecks {display:none}
+  .landing-papers {cursor:auto;touch-action:auto}
 }
 .detail { position:fixed;inset:0;z-index:60;overscroll-behavior:contain }
 @media (any-pointer:coarse) {
@@ -1682,11 +1661,6 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 </style>
 </head>
 <body>
-<header class="landing-scope landing-nav">
-  <a class="landing-nav-design" href="#archive">Выбрать дизайн
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>
-  </a>
-</header>
 <main id="storefront">
 <section class="landing-scope landing-hero" id="top">
   <div class="landing-light" aria-hidden="true">
@@ -1704,16 +1678,12 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15m-5-5 5 5 5-5"/></svg>
     </a>
   </div>
-  <button class="landing-papers" type="button" aria-pressed="false">
-    <span class="landing-paper-spread" aria-hidden="true">
+  <div class="landing-papers" aria-hidden="true">
+    <span class="landing-paper-spread">
       <span class="landing-paper landing-paper-rear"></span>
       <span class="landing-paper landing-paper-front"></span>
     </span>
-    <span class="landing-paper-hint">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-13.6-4.6L4 9m0-5v5h5m-5 4a8 8 0 0 0 13.6 4.6L20 15m0 5v-5h-5"/></svg>
-      Повернуть газеты
-    </span>
-  </button>
+  </div>
 </section>
 <div class="landing-seam" aria-hidden="true" hidden><canvas></canvas></div>
 <section id="archive" aria-label="Каталог подарочных газет" tabindex="-1" data-offscreen>
@@ -9496,7 +9466,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 (() => {
   'use strict';
   const hero = document.querySelector('.landing-hero');
-  const nav = document.querySelector('.landing-nav');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const seam = $('.landing-seam');
   const seamCanvas = seam.firstElementChild;
@@ -9548,11 +9517,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   },()=>{});
 
   let paperDrag;
-  let ignoreDragClick = false;
   papers.addEventListener('pointerdown',event=>{
-    if (!event.isPrimary || event.button!==0) return;
-    ignoreDragClick = false;
-    if (motion.matches) return;
+    if (motion.matches || !event.isPrimary || event.button!==0) return;
     paperDrag = {id:event.pointerId,x:event.clientX,y:event.clientY,active:false};
   });
   papers.addEventListener('pointermove',event=>{
@@ -9570,7 +9536,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   });
   function finishPaperDrag(event) {
     if (!paperDrag || (event.pointerId!==undefined && event.pointerId!==paperDrag.id)) return;
-    ignoreDragClick = paperDrag.active && event.type==='pointerup';
     const {id} = paperDrag;
     paperDrag = null;
     if (papers.hasPointerCapture(id)) papers.releasePointerCapture(id);
@@ -9583,10 +9548,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   papers.addEventListener('lostpointercapture',finishPaperDrag);
   addEventListener('blur',finishPaperDrag);
   motion.addEventListener('change',finishPaperDrag);
-  papers.addEventListener('click',event=>{
-    if (ignoreDragClick && event.detail!==0) return;
-    papers.setAttribute('aria-pressed',String(papers.toggleAttribute('data-turned')));
-  });
 
   let pointerFrame = 0;
   let pointerX, pointerY;
@@ -9773,7 +9734,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     };
   }
 
-  let navHeight = nav.offsetHeight;
   let scrollFrame = 0;
   function paintScroll() {
     scrollFrame = 0;
@@ -9783,13 +9743,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (!heroVisible) stopPaperTracking();
     const seamEnabled = inkSeam && !motion.matches;
     const dark = !seamEnabled && archiveTop <= innerHeight * .68;
-    const navHidden = seamEnabled ? scrollY >= navHeight : archiveTop <= navHeight;
     if (seamEnabled) inkSeam.draw(archiveTop);
     storefront.toggleAttribute('data-dark',dark);
-    if (nav.inert !== navHidden) {
-      nav.inert = navHidden;
-      nav.setAttribute('aria-hidden',String(navHidden));
-    }
   }
   function scheduleScroll() {
     if (!scrollFrame) scrollFrame = requestAnimationFrame(paintScroll);
@@ -9798,7 +9753,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (!motion.matches && !inkSeam) inkSeam = createInkSeam();
     const enabled = Boolean(inkSeam) && !motion.matches;
     storefront.toggleAttribute('data-ink-seam',enabled);
-    nav.toggleAttribute('data-ink-seam',enabled);
     if (enabled) inkSeam.resize();
     else seam.hidden = true;
     scheduleScroll();
@@ -9811,10 +9765,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
   addEventListener('scroll',scheduleScroll,{passive:true});
   document.addEventListener('visibilitychange',scheduleScroll);
-  addEventListener('resize',()=>{
-    navHeight = nav.offsetHeight;
-    syncInkSeam();
-  });
+  addEventListener('resize',syncInkSeam);
   new ResizeObserver(()=>{
     inkSeam?.resize();
     scheduleScroll();
