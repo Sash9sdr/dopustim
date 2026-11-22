@@ -786,15 +786,20 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   gap:clamp(18px,3vw,55px);padding:90px var(--hero-gutter) clamp(42px,8svh,88px);
   min-height:100vh;min-height:100svh;color:var(--hero-text);
 }
-.landing-hero::before {
-  content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;
-  background:radial-gradient(ellipse at 79% 35%,#80523c 0%,#5c352a 22%,#35221e 49%,transparent 75%),
-    linear-gradient(105deg,#1a1416,#30211d 65%);
+.landing-light {
+  position:absolute;z-index:-1;inset:0;overflow:hidden;pointer-events:none;
+  background:linear-gradient(105deg,#1a1416,#30211d 65%);
   mask-image:linear-gradient(#000 75%,transparent);
 }
-.landing-hero::before,.landing-hero-copy,.landing-papers {transition:opacity var(--theme-fade)}
-#storefront[data-dark] .landing-hero::before,
-#storefront[data-dark] :is(.landing-hero-copy,.landing-papers) {opacity:0}
+.landing-light::before {
+  content:"";position:absolute;inset:-9%;
+  background:radial-gradient(ellipse at var(--light-origin,78% 37%),
+    #8f5a40 0%,#6a3f30 23%,#3b2722 47%,transparent 72%);
+  translate:calc(2.2 * var(--pointer-x,0px)) calc(2.2 * var(--pointer-y,0px));
+  transition:translate .75s cubic-bezier(.16,.78,.27,1);
+}
+.landing-light,.landing-hero-copy,.landing-papers {transition:opacity var(--theme-fade)}
+#storefront[data-dark] :is(.landing-light,.landing-hero-copy,.landing-papers) {opacity:0}
 .landing-hero-copy {container-type:inline-size;min-width:0;overflow-wrap:anywhere;user-select:text}
 .landing-hero h1 {
   margin:0;font:700 clamp(1.7rem,10cqi,5.75rem)/.99 var(--head);letter-spacing:-.025em;
@@ -828,10 +833,12 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 .landing-papers[data-dragging] {cursor:grabbing}
 .landing-paper-spread {
   position:absolute;inset:0;pointer-events:none;
-  transform:perspective(1000px) rotateY(calc(var(--paper-turn) + var(--drag-turn,0deg)))
-    rotateX(calc(var(--paper-pitch) + var(--drag-pitch,0deg)));
+  transform:perspective(1000px) translate3d(var(--pointer-x,0px),var(--pointer-y,0px),0)
+    rotateY(calc(var(--paper-turn) + var(--pointer-turn,0deg) + var(--drag-turn,0deg)))
+    rotateX(calc(var(--paper-pitch) + var(--pointer-pitch,0deg) + var(--drag-pitch,0deg)));
   transition:transform .55s cubic-bezier(.2,.72,.25,1);
 }
+.landing-hero[data-tracking] .landing-paper-spread {transition-duration:.28s}
 .landing-papers[data-dragging] .landing-paper-spread {transition-duration:.075s}
 .landing-paper {
   position:absolute;display:block;width:min(53%,44svh);aspect-ratio:210/297;translate:-50% -50%;
@@ -873,6 +880,13 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 }
 #storefront[data-ink-seam] #archive {background-color:var(--page-dark)}
 @media(prefers-reduced-motion:no-preference) {
+  .landing-light::before {animation:landing-light-sweep 10s ease-in-out infinite alternate paused}
+  .landing-hero[data-light-active] .landing-light::before {animation-play-state:running}
+  @keyframes landing-light-sweep {
+    from {transform:translate3d(-4%,3%,0) scale(1.02);opacity:.82}
+    55% {transform:translate3d(2%,-3%,0) scale(1.08);opacity:1}
+    to {transform:translate3d(7%,1%,0) scale(1.03);opacity:.88}
+  }
   .landing-papers[data-ready] .landing-paper {animation:landing-paper-fan .92s cubic-bezier(.2,.72,.22,1) both}
   .landing-papers[data-ready] .landing-paper-front {animation-delay:.13s}
   @keyframes landing-paper-fan {
@@ -882,7 +896,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 }
 @media(max-width:760px) and (min-height:481px), (max-width:540px) and (orientation:portrait) {
   .landing-hero {grid-template-columns:minmax(0,1fr);gap:22px;padding-block:78px 38px}
-  .landing-hero::before {background:radial-gradient(ellipse at 72% 66%,#744936,transparent 66%),#23181a}
+  .landing-light {--light-origin:72% 64%;background:#23181a}
   .landing-hero h1 {font-size:clamp(1.7rem,10cqi,3.5rem)}
   .landing-hero p {margin-top:20px}
   .landing-hero-cta {margin-top:10px}
@@ -899,7 +913,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   .landing-hero-cta {margin-top:6px}
 }
 @media(prefers-reduced-motion:reduce) {
-  #storefront,.landing-hero::before,.landing-hero-copy,.landing-papers,.landing-paper-spread,
+  #storefront,.landing-light,.landing-light::before,.landing-hero-copy,.landing-papers,.landing-paper-spread,
   #storefront[data-transition-ready] #archive,
   #storefront[data-transition-ready] #archive :is(.catalog-stage,.catalog-header,.catalog-controls) {transition:none}
 }
@@ -1629,6 +1643,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 </header>
 <main id="storefront">
 <section class="landing-scope landing-hero" id="top">
+  <div class="landing-light" aria-hidden="true"></div>
   <div class="landing-hero-copy">
     <h1>
       <span class="landing-hero-line"><span class="wordmark" role="img" aria-label="Допустим,"></span> вы нашли</span>
@@ -9494,6 +9509,38 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     papers.setAttribute('aria-pressed',String(papers.toggleAttribute('data-turned')));
   });
 
+  let pointerFrame = 0;
+  let pointerX, pointerY;
+  function stopPaperTracking() {
+    if (!pointerFrame && !hero.hasAttribute('data-tracking')) return;
+    cancelAnimationFrame(pointerFrame);
+    pointerFrame = 0;
+    hero.removeAttribute('data-tracking');
+    for (const property of ['--pointer-x','--pointer-y','--pointer-turn','--pointer-pitch']) {
+      hero.style.removeProperty(property);
+    }
+  }
+  hero.addEventListener('pointermove',event=>{
+    if (motion.matches || event.pointerType==='touch' || event.buttons) return;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (pointerFrame) return;
+
+    pointerFrame = requestAnimationFrame(()=>{
+      pointerFrame = 0;
+      const bounds = hero.getBoundingClientRect();
+      const x = clamp((pointerX-bounds.left)/bounds.width*2-1,-1,1);
+      const y = clamp((pointerY-bounds.top)/bounds.height*2-1,-1,1);
+      hero.setAttribute('data-tracking','');
+      hero.style.setProperty('--pointer-x',`${x*14}px`);
+      hero.style.setProperty('--pointer-y',`${y*10}px`);
+      hero.style.setProperty('--pointer-turn',`${x*11}deg`);
+      hero.style.setProperty('--pointer-pitch',`${-y*8}deg`);
+    });
+  },{passive:true});
+  hero.addEventListener('pointerleave',stopPaperTracking);
+  motion.addEventListener('change',stopPaperTracking);
+
   /* Ink Bleed adapted from https://github.com/codrops/SeamTransitions.
      Copyright (c) 2009 - 2026 Codrops (https://codrops.com)
 
@@ -9652,6 +9699,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function paintScroll() {
     scrollFrame = 0;
     const archiveTop = archive.getBoundingClientRect().top;
+    const heroVisible = archiveTop > 0 && !document.hidden;
+    hero.toggleAttribute('data-light-active',heroVisible);
+    if (!heroVisible) stopPaperTracking();
     const seamEnabled = inkSeam && !motion.matches;
     const dark = !seamEnabled && archiveTop <= innerHeight * .68;
     const navHidden = seamEnabled ? scrollY >= navHeight : archiveTop <= navHeight;
@@ -9681,6 +9731,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     paintScroll();
   }
   addEventListener('scroll',scheduleScroll,{passive:true});
+  document.addEventListener('visibilitychange',scheduleScroll);
   addEventListener('resize',()=>{
     navHeight = nav.offsetHeight;
     syncInkSeam();
