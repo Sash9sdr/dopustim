@@ -6847,7 +6847,7 @@ function selectCatalogIssue(index, {direction=1,animate=true}={}) {
   const animation = previous.panel.animate([
     {clipPath:'inset(0)'},
     {clipPath:direction > 0 ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)'}
-  ],{duration:260,easing:'cubic-bezier(.22,.75,.24,1)',fill:'both'});
+  ],{duration:340,easing:'cubic-bezier(.22,.75,.24,1)',fill:'both'});
   catalogTransition = animation;
   animation.finished.then(()=>{
     if (catalogTransition!==animation) return;
