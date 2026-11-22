@@ -785,7 +785,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 .landing-nav-design {gap:.55em}
 .landing-nav-design::before {content:"";width:.48em;aspect-ratio:1;background:var(--tomato);border-radius:50%}
 .landing-hero {
-  --hero-title-size:clamp(2rem,10.4vw,7.75rem);
+  --hero-title-size:clamp(1.7rem,10cqi,7.75rem);
   --hero-copy-size:clamp(1.125rem,calc(.98rem + 1.13vw),2rem);
   position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;
   min-height:100vh;min-height:100svh;color:var(--ink);text-align:center;
@@ -809,6 +809,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 #storefront[data-dark] :is(.landing-poster,.landing-hero-copy,.landing-cursor) {opacity:0}
 .landing-hero-copy {
   position:relative;z-index:2;width:100%;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;
+  container-type:inline-size;
   padding:clamp(5rem,9svh,6.5rem) clamp(1rem,3vw,3rem) clamp(6.5rem,13svh,8rem);
   overflow-wrap:anywhere;pointer-events:none;user-select:text;
 }
@@ -819,7 +820,8 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 }
 .landing-hero-line {display:block}
 .landing-hero h1 .wordmark {
-  --wordmark-width:4.15em;vertical-align:-.12em;background-image:var(--wordmark-dark-art);
+  /* Match the visible lowercase letters and seat them on the text baseline. */
+  --wordmark-width:10.65ex;vertical-align:-.6ex;background-image:var(--wordmark-dark-art);
 }
 .landing-hero p {
   max-width:min(100%,49ch);margin:clamp(1.05rem,2.6vw,2.2rem) 0 0;
