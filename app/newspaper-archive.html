@@ -1019,7 +1019,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   animation:catalog-bob var(--tempo) ease-in-out var(--delay) infinite alternate;
 }
 #storefront[inert] .catalog-art,
-#archive:is([data-motion-paused],[data-offscreen]) .catalog-art,
+#archive[data-offscreen] .catalog-art,
 :is(#storefront[inert],#archive[data-offscreen]) .snowfall::before,
 :is(#storefront[inert],#archive[data-offscreen]) .snowfall::after { animation-play-state:paused }
 @keyframes catalog-bob {
@@ -1042,74 +1042,46 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 .catalog-header button,.catalog-controls button { pointer-events:auto;min-height:44px }
 .catalog-guide {
   grid-column:2;grid-row:1;justify-self:center;display:flex;flex-direction:column;align-items:center;
-  width:100%;min-width:0;text-align:center;
+  gap:6px;width:100%;min-width:0;text-align:center;
 }
 #catalog-prompt {
-  margin:0;padding:5px 13px 6px;border-radius:4px;
-  background:#f0debd;color:#292016;
-  font:850 14px/1 var(--sans);white-space:nowrap;
+  margin:0;color:#f0debd;font:650 14px/1.2 var(--sans);
 }
 .catalog-tabs {
-  position:relative;display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));
-  column-gap:clamp(4px,1.4vw,20px);
-  font-size:20px;white-space:nowrap;
-}
-.catalog-tabs::after {
-  content:"";position:absolute;left:0;bottom:5px;height:1px;
-  width:var(--tab-width,0);transform:translateX(var(--tab-left,0));
-  background:#f5d197;
-  transition:width 600ms var(--catalog-ease),transform 600ms var(--catalog-ease)
+  display:grid;width:100%;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
+  gap:6px;
 }
 .catalog-tabs button {
-  min-width:0;padding-inline:2px;line-height:1.12;text-wrap:balance;
-  text-shadow:0 1px 3px #120c08,0 1px 10px #100907;
+  min-width:0;padding:5px 7px;border:1px solid transparent;border-radius:4px;
+  color:#fff1d7;font:650 clamp(14px,1.18vw,17px)/1.16 var(--sans);
+  text-wrap:balance;overflow-wrap:break-word;
 }
-.catalog-tabs button[data-catalog-index="0"] {
-  color:#ffe5b1;font-family:"Pacifico",Georgia,serif;font-size:24px;
-  letter-spacing:-.015em;
+.catalog-tabs button:hover,.catalog-arrow:hover {background:#fff3da20}
+.catalog-tabs button[aria-current="true"] {border-color:#f0debd;background:#f0debd20;color:#fff8e9}
+.catalog-controls {
+  bottom:max(26px,calc(env(safe-area-inset-bottom) + 14px));
+  grid-template-columns:44px minmax(0,1fr) 44px;gap:clamp(8px,2vw,16px);
+  width:min(calc(100% - 2 * var(--gutter)),380px);margin-inline:auto;
 }
-.catalog-tabs button[data-catalog-index="1"] {
-  color:#ffad9c;font-family:"Oswald","Arial Narrow",sans-serif;font-size:.75em;
-  font-weight:700;letter-spacing:.035em;text-transform:uppercase;
-}
-.catalog-tabs button[data-catalog-index="2"] {
-  color:#d59b1e;font-family:"HarryP Rus Levcovetz",Georgia,serif;font-size:26.5px;line-height:1;
-}
-.catalog-tabs button:hover {filter:brightness(1.16)}
-.catalog-autoplay {
-  justify-self:end;width:44px;height:44px;border:1px solid #fff3da6b;border-radius:50%;font-size:16px;
-}
-.catalog-controls { bottom:max(26px,calc(env(safe-area-inset-bottom) + 14px)) }
 .catalog-arrow {
-  width:48px;height:48px;border:1px solid #fff3da6b;border-radius:50%;
-  font-size:24px;justify-self:start;
+  display:grid;place-items:center;width:44px;height:44px;border:1px solid #fff3da86;border-radius:50%;
 }
-.catalog-arrow:last-child { justify-self:end }
-.catalog-read { padding-inline:14px;font-size:clamp(12px,1.3vw,18px);font-weight:700;letter-spacing:.15em;text-transform:uppercase }
-.catalog-read span { display:inline-block;margin-left:11px }
-.catalog-arrow:hover,.catalog-autoplay:hover { background:#fff3da23 }
-.catalog-read:hover { text-decoration:underline;text-underline-offset:6px }
-.catalog-header,.catalog-controls { --catalog-ease:cubic-bezier(.65,0,.35,1) }
-@media (min-width:821px) and (max-width:1100px) {
-  .catalog-tabs {font-size:clamp(17px,1.8vw,20px);column-gap:6px}
-  .catalog-tabs button[data-catalog-index="0"] {font-size:clamp(19px,2.3vw,24px)}
-  .catalog-tabs button[data-catalog-index="1"] {font-size:.72em;letter-spacing:.02em}
-  .catalog-tabs button[data-catalog-index="2"] {font-size:clamp(20px,2.5vw,26.5px)}
+.catalog-read {
+  display:flex;justify-content:center;align-items:center;gap:8px;min-width:0;padding:8px 10px;
+  border-radius:4px;background:#f0debd;color:#292016;font:750 clamp(15px,1.2vw,17px)/1.15 var(--sans);
 }
+.catalog-read:hover {background:#fff1d7}
+.catalog-controls svg {flex:none;width:18px;height:18px}
+.catalog-read:focus-visible {outline-color:#fff1d7}
 @media (orientation:portrait), (max-width:820px) and (min-height:500px), (max-width:540px) {
-  .catalog-header {top:max(10px,env(safe-area-inset-top));row-gap:3px}
+  .catalog-header {top:max(10px,env(safe-area-inset-top));row-gap:8px}
   .catalog-header .wordmark {grid-column:1/3}
-  .catalog-guide {grid-column:1/-1;grid-row:2;width:min(calc(100vw - 12px),500px)}
-  .catalog-tabs {
-    font-size:clamp(15px,4.6vw,20px);column-gap:4px;white-space:normal;
-  }
-  .catalog-tabs button[data-catalog-index="0"] {font-size:clamp(14px,4.4vw,22px);padding-inline:1px}
-  .catalog-tabs button[data-catalog-index="2"] {font-size:clamp(20px,6vw,26.5px)}
-  .catalog-tabs button {padding-block:4px 7px}
-  .catalog-tabs::after {bottom:1px}
+  .catalog-guide {grid-column:1/-1;grid-row:2;width:min(100%,500px)}
+  .catalog-tabs {gap:4px}
+  .catalog-tabs button {padding-inline:3px}
 }
 @media (orientation:portrait), (max-width:820px) and (min-height:500px) {
-  .catalog-cover { height:min(40svh,68vw,420px);top:50% }
+  .catalog-cover { height:min(43svh,76vw,420px);top:50% }
   .catalog-word,.catalog-panel[data-edition="1"] .catalog-word {
     top:50%;width:96%;font-size:clamp(38px,15.5vw,116px);line-height:.85
   }
@@ -1118,10 +1090,16 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   .catalog-prop.is-near { display:none }
   .catalog-controls { bottom:max(20px,calc(env(safe-area-inset-bottom) + 9px)) }
 }
+@media (max-width:540px) and (orientation:portrait) {
+  .catalog-word {display:none}
+}
+@media (max-width:360px) {
+  #archive {--gutter:14px}
+  .catalog-tabs {grid-template-columns:minmax(0,1fr) max-content minmax(0,1.05fr);gap:3px}
+  .catalog-tabs button {padding-inline:1px}
+}
 @media (max-height:500px) and (orientation:landscape) {
   .catalog-header { top:8px }
-  #catalog-prompt {font-size:13px}
-  .catalog-tabs button {min-height:35px}
   .catalog-controls { bottom:6px }
   .catalog-cover { height:54svh }
   .catalog-word,.catalog-panel[data-edition="1"] .catalog-word { font-size:clamp(65px,22svh,127px) }
@@ -1130,10 +1108,8 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 }
 @media (min-width:541px) and (max-width:820px) and (max-height:499px) and (orientation:landscape) {
   .catalog-header .wordmark {--wordmark-width:clamp(116px,38vw,145px)}
-  .catalog-tabs {column-gap:3px;font-size:clamp(15px,2.4vw,19px);white-space:normal}
-  .catalog-tabs button[data-catalog-index="0"] {font-size:clamp(12.5px,2.3vw,19px);padding-inline:1px}
-  .catalog-tabs button[data-catalog-index="2"] {font-size:clamp(18.5px,3.15vw,23px)}
-  .catalog-tabs::after {bottom:0}
+  .catalog-tabs {gap:3px}
+  .catalog-tabs button {padding-inline:3px}
 }
 
 .gift-primary {
@@ -1476,6 +1452,8 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 }
 .reading-bar .wordmark {--wordmark-width:clamp(130px,11vw,155px)}
 .reading-bar .close {justify-self:start;display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+.reading-bar .close:hover {text-decoration:underline;text-underline-offset:4px}
+.reading-bar .close svg {width:18px;height:18px}
 .reading-desk {position:relative;min-height:0;display:grid;place-items:center}
 .sample-book {position:relative;width:92%;height:92%;z-index:1}
 .reading-intro {position:absolute;z-index:2;left:clamp(24px,8vw,145px);width:35%;max-width:470px;pointer-events:none;
@@ -1535,8 +1513,8 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
     padding:7px clamp(8px,3vw,18px) max(14px,calc(env(safe-area-inset-bottom) + 7px));
   }
   .reading-controls {gap:clamp(4px,1.4vw,6px);padding:0}
-  .reading-controls button {width:34px;height:39px;font-size:19px}
-  .reading-controls output {min-width:68px;font-size:12px}
+  .reading-controls button {flex:0 0 44px;width:44px;height:44px;font-size:19px}
+  .reading-controls output {min-width:46px;font-size:12px;white-space:nowrap}
   .reading-footer .gift-start {
     position:relative;inset:auto;min-height:54px;min-width:clamp(148px,44vw,190px);
     padding:9px clamp(10px,3.25vw,18px);gap:clamp(7px,2.4vw,12px);
@@ -1551,6 +1529,11 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   .sample-book {width:146vw;height:128%;position:absolute;left:50%;top:50%;transform:translate(-53.5%,-50%)}
   .sample-book:has([data-plain]) {width:92%;height:94%;transform:translate(-50%,-50%)}
   .detail::before {background:linear-gradient(#1a151197,#1b161555 55%,#110e0ec9),var(--scene) center/cover}
+}
+@media (max-width:360px) and (orientation:portrait) {
+  .reading-footer {gap:6px;padding-inline:8px}
+  .reading-controls {gap:3px}
+  .reading-footer .gift-start {min-width:136px;padding-inline:8px}
 }
 @media (orientation:portrait) and (max-width:899px) and (prefers-reduced-motion:no-preference) {
   .detail:not([data-cover-flight]) .reading-footer .gift-start:not(:focus-visible)::after {
@@ -1577,8 +1560,8 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   .detail[data-cover="true"] .reading-intro .gift-start {animation:none}
 }
 
-.catalog-tools {justify-self:end;display:flex;align-items:center;gap:clamp(6px,1.1vw,16px)}
-.catalog-account {color:#fff1d7;font-size:clamp(11px,1vw,15px);font-weight:650;white-space:nowrap;text-shadow:0 1px 6px #18100b}
+.catalog-tools {justify-self:end}
+.catalog-account {color:#fff1d7;font-size:clamp(14px,1vw,15px);font-weight:650;white-space:nowrap;text-shadow:0 1px 6px #18100b}
 .catalog-account:hover {text-decoration:underline;text-underline-offset:4px}
 .gift-account-save {padding-block:16px;margin-block:14px;border-block:1px solid var(--studio-line)}
 .gift-account-save h2 {font:700 21px/1.15 var(--studio-display);margin:0 0 5px}
@@ -1621,10 +1604,6 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
 .account-orders button:hover b {text-decoration:underline;text-underline-offset:4px}
 .account-status {font-size:14px;margin:14px 0 0}
 .account-status:empty {display:none}
-@media (max-width:400px) {
-  .catalog-tools {gap:7px}
-  .catalog-tools .catalog-autoplay {width:36px;height:36px;min-height:36px}
-}
 @media (prefers-reduced-motion:reduce) {
   #account-dialog[open] {animation:none}
 }
@@ -1655,7 +1634,7 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
   <header class="catalog-header">
     <span class="wordmark" role="img" aria-label="Допустим,"></span>
     <div class="catalog-guide">
-      <p id="catalog-prompt">Выберите стиль</p>
+      <h2 id="catalog-prompt">Выберите стиль</h2>
       <nav class="catalog-tabs" aria-labelledby="catalog-prompt">
         <button type="button" data-catalog-index="1">Советский Новый год</button>
         <button type="button" data-catalog-index="0" aria-current="true">Рождественская</button>
@@ -1664,21 +1643,25 @@ html:has(.detail:not([hidden]),#account-dialog[open]) .landing-nav {visibility:h
     </div>
     <div class="catalog-tools">
       <button class="catalog-account" id="catalog-account" type="button" aria-haspopup="dialog" hidden>Мои газеты</button>
-      <button class="catalog-autoplay" type="button" aria-label="Приостановить автопоказ" title="Приостановить автопоказ">
-        <span aria-hidden="true">Ⅱ</span>
-      </button>
     </div>
   </header>
-  <div class="catalog-controls" aria-label="Управление каталогом">
-    <button class="catalog-arrow" type="button" data-catalog-step="-1" aria-label="Предыдущая газета">←</button>
-    <button class="catalog-read" type="button" aria-haspopup="dialog">Посмотреть пример <span aria-hidden="true">↗</span></button>
-    <button class="catalog-arrow" type="button" data-catalog-step="1" aria-label="Следующая газета">→</button>
+  <div class="catalog-controls" role="group" aria-label="Просмотр выпусков">
+    <button class="catalog-arrow" type="button" data-catalog-step="-1" aria-label="Предыдущая газета">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+    </button>
+    <button class="catalog-read" type="button" aria-haspopup="dialog" aria-controls="issue-preview">Открыть выпуск</button>
+    <button class="catalog-arrow" type="button" data-catalog-step="1" aria-label="Следующая газета">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+    </button>
   </div>
 </section>
 </main>
-<section class="detail" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden>
+<section class="detail" id="issue-preview" role="dialog" aria-modal="true" aria-labelledby="detail-title" hidden>
   <header class="reading-bar">
-    <button class="close" type="button">← <span>В каталог</span></button>
+    <button class="close" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+      <span>В каталог</span>
+    </button>
     <span class="wordmark" role="img" aria-label="Допустим,"></span>
   </header>
   <div class="reading-desk">
@@ -6495,7 +6478,7 @@ function leaveTo(hash) {
     syncRoute();
   }
 }
-function closeDetail() { leaveTo(history.state?.from === '' ? '' : '#archive'); }
+function closeDetail() { leaveTo('#archive'); }
 
 function readerPageBounds(layout, page=0, plain=false) {
   const bounds = host.getBoundingClientRect();
@@ -6639,7 +6622,7 @@ function bindReaderSwipes(book) {
   surface.addEventListener('touchcancel', () => { swipe = null; }, {passive:true});
 }
 
-function showEdition(index, arrivedFromShelf, requestedTransition) {
+function showEdition(index, arrivedFromShelf) {
   if (detail.hidden) {
     archive.scrollIntoView({behavior:'instant'});
   }
@@ -6648,11 +6631,9 @@ function showEdition(index, arrivedFromShelf, requestedTransition) {
   const landingBack = coverFlight && index===editionIndex;
   const inFlightPose = landingBack ? coverPose(coverFlight.element) : null;
   const inFlightOpacity = landingBack ? Number(getComputedStyle(detail).opacity) : undefined;
-  const selectedCover = catalogIndex===index ? coverPose(catalogSlides[index].cover) : null;
   stopCoverFlight();
-  suspendCatalog();
   selectCatalogIssue(index,{animate:false});
-  const origin = inFlightPose ?? selectedCover ?? coverPose(catalogSlides[index].cover);
+  const origin = inFlightPose ?? coverPose(catalogSlides[index].cover);
   if (detail.hidden) restoreFocus = document.activeElement;
   sceneAnimation?.cancel();
   sampleBook?.dispose();
@@ -6672,7 +6653,7 @@ function showEdition(index, arrivedFromShelf, requestedTransition) {
   const ready = mounted.element.dataset.state === 'ready' ? Promise.resolve()
     : new Promise(resolve => mounted.addEventListener('ready',resolve,{once:true}));
   const waiting = Promise.race([ready,new Promise(resolve=>setTimeout(resolve,1900))]);
-  const fromCatalog = (arrivedFromShelf || landingBack) && (requestedTransition || !reduced.matches);
+  const fromCatalog = (arrivedFromShelf || landingBack) && !reduced.matches;
   if (fromCatalog) {
     const flight = animateCover(origin,readerCoverPose(0),
       {src:art.pages[0].src,interruptedOpacity:inFlightOpacity});
@@ -6690,7 +6671,7 @@ function showEdition(index, arrivedFromShelf, requestedTransition) {
     },()=>{});
     return;
   }
-  sceneAnimation = detail.animate([{opacity:0},{opacity:1}],{duration:260,easing:'ease-in-out'});
+  sceneAnimation = detail.animate([{opacity:0},{opacity:1}],{duration:reduced.matches ? 0 : 260,easing:'ease-in-out'});
   Promise.all([sceneAnimation.finished, waiting]).then(() => {
     if (version !== openVersion) return;
     detailState = 'open';
@@ -6699,18 +6680,7 @@ function showEdition(index, arrivedFromShelf, requestedTransition) {
 function hideEdition() {
   if (detailState==='closed' || detailState==='closing') return;
   const version = ++openVersion;
-  const origin = coverFlight ? coverPose(coverFlight.element)
-    : readerCoverPose(sampleBook.visiblePages.at(-1) ?? 0);
-  const opacity = Number(getComputedStyle(detail).opacity);
-  const art = ISSUE_ART[editionIndex].pages;
-  const page = coverFlight ? 0 : sampleBook.visiblePages.at(-1) ?? 0;
-  detailState = 'closing';
-  stopCoverFlight();
-  sceneAnimation?.cancel();
-  const flight = animateCover(origin,coverPose(catalogSlides[catalogIndex].cover),
-    {src:art[page].src,coverSrc:art[0].src,closing:true,interruptedOpacity:opacity});
-  sceneAnimation = flight.motion;
-  sceneAnimation.onfinish = () => {
+  const finish = () => {
     if (version!==openVersion) return;
     detail.hidden = true;
     stopCoverFlight();
@@ -6719,9 +6689,31 @@ function hideEdition() {
     editionIndex = -1;
     storefront.inert = false;
     detailState = 'closed';
-    (archive.contains(restoreFocus) ? restoreFocus : catalogRead).focus({preventScroll:true});
-    pauseCatalog();
+    const target = archive.contains(restoreFocus) ? restoreFocus : catalogRead;
+    restoreFocus = null;
+    // History navigation can still restore the fragment's focus after popstate.
+    requestAnimationFrame(()=>{
+      if (detailState!=='closed' || location.hash!=='#archive') return;
+      archive.scrollIntoView({behavior:'instant'});
+      target.focus({preventScroll:true});
+    });
   };
+  detailState = 'closing';
+  if (reduced.matches) {
+    sceneAnimation?.cancel();
+    finish();
+    return;
+  }
+  const page = coverFlight ? 0 : sampleBook.visiblePages.at(-1) ?? 0;
+  const origin = coverFlight ? coverPose(coverFlight.element) : readerCoverPose(page);
+  const opacity = Number(getComputedStyle(detail).opacity);
+  const art = ISSUE_ART[editionIndex].pages;
+  stopCoverFlight();
+  sceneAnimation?.cancel();
+  const flight = animateCover(origin,coverPose(catalogSlides[catalogIndex].cover),
+    {src:art[page].src,coverSrc:art[0].src,closing:true,interruptedOpacity:opacity});
+  sceneAnimation = flight.motion;
+  sceneAnimation.onfinish = finish;
 }
 function syncRoute({requestedTransition=false}={}) {
   if (window.giftStudio?.busy || location.hash.startsWith('#/login/')) return;
@@ -6731,7 +6723,7 @@ function syncRoute({requestedTransition=false}={}) {
   if (!studio().hidden && (!match?.[2] || index!==editionIndex)) window.giftStudio.close(index===editionIndex);
   if (index<0) { hideEdition(); return; }
   const needsReader = index!==editionIndex || detailState==='closing';
-  if (needsReader) showEdition(index,detailState==='closed' && !match[2],requestedTransition);
+  if (needsReader) showEdition(index,detailState==='closed' && !match[2]);
   if (!match[2] || (!studio().hidden && !window.giftStudio.closing) || pendingStudio) return;
   if (!needsReader) {
     window.giftStudio.open(requestedTransition);
@@ -6752,20 +6744,9 @@ window.addEventListener('hashchange',syncRoute);
 window.addEventListener('popstate',syncRoute);
 
 const catalogStage = $('#catalog-stage');
-const catalogTabs = $('.catalog-tabs');
 const catalogRead = $('.catalog-read');
-const catalogAutoplay = $('.catalog-autoplay');
-const tabButtons = [...catalogTabs.querySelectorAll('button')];
+const tabButtons = [...archive.querySelectorAll('[data-catalog-index]')];
 const shelfOrder = tabButtons.map(button=>Number(button.dataset.catalogIndex));
-const SLIDE_MS = 970;
-const AUTOPLAY_MS = 2600;
-const MANUAL_PAUSE_MS = 6000;
-const PARALLAX = [.40,.30,.15,.55,.75];
-const COVERAGE = [
-  [0,0],[.031,.006],[.134,.012],[.206,.023],[.278,.047],[.34,.07],
-  [.412,.105],[.485,.158],[.546,.246],[.583,.55],[.62,.825],
-  [.69,.9],[.79,.94],[.85,.956],[.93,.975],[1,1]
-];
 const catalogTitles = [
   ['Рождественская'],['Советский','Новый год'],['Рождество','в Хогвартсе']
 ];
@@ -6781,9 +6762,9 @@ const catalogSlides = ISSUE_ART.map((edition,index) => {
   panel.dataset.edition = index;
   panel.innerHTML = `
     <div class="catalog-scene" aria-hidden="true"></div>
-    <div class="catalog-layer"><h1 class="catalog-word"></h1></div>
+    <div class="catalog-layer" aria-hidden="true"><div class="catalog-word"></div></div>
     <div class="catalog-layer" aria-hidden="true"><div class="catalog-shadow"></div></div>
-    <div class="catalog-layer"><button class="catalog-cover" type="button" aria-haspopup="dialog"><img alt="" draggable="false"></button></div>
+    <div class="catalog-layer"><button class="catalog-cover" type="button" aria-haspopup="dialog" aria-controls="issue-preview"><img alt="" draggable="false"></button></div>
     <div class="catalog-layer" aria-hidden="true"></div>
     <div class="catalog-layer" aria-hidden="true"></div>`;
   const scene = panel.firstElementChild;
@@ -6821,11 +6802,10 @@ const catalogSlides = ISSUE_ART.map((edition,index) => {
     layers[i<5 ? 3 : 4].append(prop);
   });
   catalogStage.append(panel);
-  return {panel,word,layers,cover};
+  return {panel,word,cover};
 });
 let catalogIndex = 0;
-let slideEffects = [], switchVersion = 0;
-let autoTimer, pauseUntil = 0, autoplay = true, catalogInView = false;
+let catalogTransition, catalogInView = false;
 
 function setPanel(slide,visible,interactive=visible) {
   slide.panel.hidden = !visible;
@@ -6834,17 +6814,12 @@ function setPanel(slide,visible,interactive=visible) {
   slide.panel.setAttribute('aria-hidden',String(!interactive));
 }
 
-function alignCatalog() {
-  const tab = tabButtons[shelfOrder.indexOf(catalogIndex)];
-  catalogTabs.style.setProperty('--tab-left',tab.offsetLeft+'px');
-  catalogTabs.style.setProperty('--tab-width',tab.offsetWidth+'px');
-  fitCatalogWord(catalogSlides[catalogIndex]);
-}
-
-function fitCatalogWord(slide) {
-  const available = slide.word.clientWidth*.99;
-  const largest = Math.max(...[...slide.word.children].map(line=>line.offsetWidth));
-  slide.word.style.scale = Math.min(1,available/Math.max(available,largest));
+function fitCatalogWord() {
+  const {word} = catalogSlides[catalogIndex];
+  if (!word.clientWidth) return;
+  const available = word.clientWidth*.99;
+  const largest = Math.max(...[...word.children].map(line=>line.offsetWidth));
+  word.style.scale = Math.min(1,available/Math.max(available,largest));
 }
 
 function updateCatalogTabs() {
@@ -6852,92 +6827,40 @@ function updateCatalogTabs() {
     if (Number(button.dataset.catalogIndex)===catalogIndex) button.setAttribute('aria-current','true');
     else button.removeAttribute('aria-current');
   });
-  alignCatalog();
-}
-
-function clearSlideEffects() {
-  switchVersion++;
-  slideEffects.forEach(effect=>effect.cancel());
-  slideEffects = [];
-}
-
-
-function coverageAt(time) {
-  const right = COVERAGE.findIndex(([at])=>at>=time);
-  if (right<=0) return 0;
-  const [start,a] = COVERAGE[right-1];
-  const [end,b] = COVERAGE[right];
-  const k = (time-start)/(end-start);
-  return a+(b-a)*k*k*(3-2*k);
+  catalogRead.setAttribute('aria-label',`Открыть выпуск «${TITLES[catalogIndex]}»`);
+  fitCatalogWord();
 }
 
 function selectCatalogIssue(index, {direction=1,animate=true}={}) {
-  if (animate && (slideEffects.length || index===catalogIndex)) return;
+  if (animate && index===catalogIndex) return;
   const previous = catalogSlides[catalogIndex];
   const next = catalogSlides[index];
   const focusCover = document.activeElement===previous.cover;
-  clearSlideEffects();
+  const reveal = animate && !reduced.matches;
+  catalogTransition?.cancel();
+  catalogTransition = null;
   catalogIndex = index;
-  if (!animate) {
-    catalogSlides.forEach(slide=>setPanel(slide,slide===next));
-    next.panel.style.zIndex = '2';
-    updateCatalogTabs();
-    if (focusCover) next.cover.focus({preventScroll:true});
-    return;
-  }
-  const version = switchVersion;
-  setPanel(next,true,false);
-  setPanel(previous,true,false);
+  // Only the selected issue is interactive, even during the visual change.
+  catalogSlides.forEach(slide=>setPanel(slide,slide===next || (reveal && slide===previous),slide===next));
+  next.panel.style.zIndex = reveal ? '1' : '2';
   updateCatalogTabs();
-  next.panel.style.zIndex = '1';
+  if (focusCover) next.cover.focus({preventScroll:true});
+  if (!reveal) return;
+
   previous.panel.style.zIndex = '2';
-  const span = Math.min(catalogStage.clientWidth,catalogStage.clientHeight*1.6);
-  const offsets = Array.from({length:61},(_,i)=>i/60);
-  const track = (node,transform) => slideEffects.push(node.animate(offsets.map(offset=>({
-    offset,...transform(offset)
-  })),{duration:SLIDE_MS,fill:'both'}));
-  track(previous.panel,t=>{
-    const cut = coverageAt(t)*100;
-    return {clipPath:direction>0?`inset(0 ${cut}% 0 0)`:`inset(0 0 0 ${cut}%)`};
-  });
-  previous.layers.forEach(layer=>track(layer,t=>({
-    transform:`translate3d(${-direction*coverageAt(t)*.14*span}px,0,0)`
-  })));
-  next.layers.forEach((layer,i)=>track(layer,t=>{
-    const progress = clamp((t-.5)/.42,0,1);
-    const distance = direction*(1-progress)**2*PARALLAX[i]*span;
-    return {transform:`translate3d(${distance}px,0,0)`};
-  }));
-  slideEffects[0].finished.then(()=>{
-    if (version!==switchVersion) return;
+  const animation = previous.panel.animate([
+    {clipPath:'inset(0)'},
+    {clipPath:direction > 0 ? 'inset(0 100% 0 0)' : 'inset(0 0 0 100%)'}
+  ],{duration:260,easing:'cubic-bezier(.22,.75,.24,1)',fill:'both'});
+  catalogTransition = animation;
+  animation.finished.then(()=>{
+    if (catalogTransition!==animation) return;
     setPanel(previous,false);
     setPanel(next,true);
     next.panel.style.zIndex = '2';
-    clearSlideEffects();
-    if (focusCover) next.cover.focus({preventScroll:true});
+    animation.cancel();
+    catalogTransition = null;
   },()=>{});
-}
-
-function catalogCoverBounds() {
-  return catalogSlides[catalogIndex].cover.getBoundingClientRect();
-}
-
-function suspendCatalog() {
-  clearTimeout(autoTimer);
-}
-
-function queueCatalog() {
-  suspendCatalog();
-  if (!catalogInView || !autoplay || document.hidden || detailState!=='closed') return;
-  autoTimer = setTimeout(()=>{
-    advanceCatalog(1);
-    queueCatalog();
-  },Math.max(AUTOPLAY_MS,pauseUntil-performance.now()));
-}
-
-function pauseCatalog() {
-  pauseUntil = performance.now()+MANUAL_PAUSE_MS;
-  queueCatalog();
 }
 
 function advanceCatalog(direction) {
@@ -6946,33 +6869,26 @@ function advanceCatalog(direction) {
   selectCatalogIssue(shelfOrder[slot],{direction});
 }
 
-function openDetail() {
-  if (detailState==='closed' && !slideEffects.length) navigate(issuePath(catalogIndex));
+function openDetail(event) {
+  if (detailState!=='closed') return;
+  if (location.hash!=='#archive') history.replaceState(history.state,'','#archive');
+  event.currentTarget.focus({preventScroll:true});
+  navigate(issuePath(catalogIndex));
 }
 
 
 tabButtons.forEach((button,slot)=>button.addEventListener('click',()=>{
-  pauseCatalog();
   selectCatalogIssue(shelfOrder[slot],{direction:slot>shelfOrder.indexOf(catalogIndex) ? 1 : -1});
 }));
 document.querySelectorAll('[data-catalog-step]').forEach(button=>button.addEventListener('click',()=>{
-  pauseCatalog();
   advanceCatalog(Number(button.dataset.catalogStep));
 }));
 catalogRead.addEventListener('click',openDetail);
-catalogAutoplay.addEventListener('click',()=>{
-  autoplay = !autoplay;
-  archive.toggleAttribute('data-motion-paused',!autoplay);
-  const text = autoplay ? 'Приостановить автопоказ' : 'Возобновить автопоказ';
-  catalogAutoplay.title = text;
-  catalogAutoplay.setAttribute('aria-label',text);
-  catalogAutoplay.firstElementChild.textContent = autoplay ? 'Ⅱ' : '▷';
-  queueCatalog();
-});
-archive.addEventListener('pointerdown',pauseCatalog);
 let swipe;
+let suppressSwipeClick = false;
 catalogStage.addEventListener('pointerdown',event=>{
   if (!event.isPrimary || event.button!==0) return;
+  suppressSwipeClick = false;
   swipe = {id:event.pointerId,x:event.clientX,y:event.clientY};
 });
 window.addEventListener('pointerup',event=>{
@@ -6981,12 +6897,19 @@ window.addEventListener('pointerup',event=>{
   const vertical = event.clientY-swipe.y;
   swipe = null;
   if (Math.abs(horizontal)<=45 || Math.abs(horizontal)<=Math.abs(vertical)) return;
-  catalogStage.addEventListener('click',event=>{
-    event.preventDefault();event.stopImmediatePropagation();
-  },{capture:true,once:true,signal:AbortSignal.timeout(350)});
+  suppressSwipeClick = true;
   advanceCatalog(horizontal<0 ? 1 : -1);
 });
-window.addEventListener('pointercancel',()=>{swipe=null;});
+catalogStage.addEventListener('click',event=>{
+  if (!suppressSwipeClick || event.detail===0) return;
+  suppressSwipeClick = false;
+  event.preventDefault();
+  event.stopPropagation();
+},true);
+window.addEventListener('pointercancel',event=>{
+  if (swipe?.id===event.pointerId) swipe = null;
+});
+window.addEventListener('blur',()=>{swipe = null;});
 document.addEventListener('keydown',event=>{
   if (!studio().hidden || event.target.closest('#account-dialog')) return;
   if (detailState!=='closed') {
@@ -7004,26 +6927,18 @@ document.addEventListener('keydown',event=>{
     return;
   }
   if ((!catalogInView && !archive.contains(event.target)) ||
-      !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
   event.preventDefault();
-  pauseCatalog();
   advanceCatalog(event.key==='ArrowRight' ? 1 : -1);
 });
 closeButton.addEventListener('click',closeDetail);
-document.addEventListener('visibilitychange',queueCatalog);
-window.addEventListener('resize',alignCatalog);
+window.addEventListener('resize',fitCatalogWord);
 selectCatalogIssue(0,{animate:false});
 const catalogFonts = Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,700))]);
-catalogFonts.then(alignCatalog);
-let catalogHasOpened = false;
+catalogFonts.then(fitCatalogWord);
 new IntersectionObserver(([entry])=>{
   catalogInView = entry.isIntersecting && entry.intersectionRatio >= .97;
   archive.toggleAttribute('data-offscreen',!catalogInView);
-  if (catalogInView && !catalogHasOpened) {
-    catalogHasOpened = true;
-    pauseUntil = performance.now()+MANUAL_PAUSE_MS;
-  }
-  queueCatalog();
 },{threshold:.97}).observe(archive);
 
 </script>
@@ -9421,7 +9336,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   };
 
   catalog.addEventListener('click',()=>{
-    pauseCatalog();
     inDialog(async ()=>{
       session = await api('/session');
       if (session.email) await showOrders();
