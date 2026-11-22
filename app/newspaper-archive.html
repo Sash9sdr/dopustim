@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#faf3e4">
-<meta name="description" content="Персональная газета всего за 7 минут">
-<title>допустим,</title>
+<meta name="description" content="Создайте персональную газету в подарок за 7 минут. Выберите стиль, расскажите историю и получите PDF для печати и версию для чтения онлайн.">
+<title>Персональная газета в подарок | Допустим,</title>
 <!-- Fireplace motion adapted from "Valley Forge Yule Log", Gregory Purifoy / National Park Service (public domain).
      https://www.nps.gov/media/video/view.htm?id=90196f2b-725b-4e94-b09b-d1210b0127ab -->
 <!--
@@ -761,8 +761,8 @@ a { text-decoration:none }
   --hero-gutter:clamp(20px,5vw,84px);
   --hero-text:#fff5e5;--hero-muted:#ead4c4;--hero-accent:#ffc29f;
   --head:"Roboto Condensed",var(--sans);
-  --copy:"Playfair Display",Georgia,serif;
-  font-family:var(--head);
+  --editorial:"Playfair Display",Georgia,serif;
+  font-family:var(--sans);
 }
 
 .landing-hero-cta svg {flex:none;width:18px;height:18px}
@@ -803,33 +803,38 @@ a { text-decoration:none }
 }
 .landing-light,.landing-hero-copy,.landing-papers {transition:opacity var(--theme-fade)}
 #storefront[data-dark] :is(.landing-light,.landing-hero-copy,.landing-papers) {opacity:0}
-.landing-hero-copy {container-type:inline-size;min-width:0;overflow-wrap:anywhere;user-select:text}
+.landing-hero-copy {container-type:inline-size;min-width:0;overflow-wrap:break-word;user-select:text}
 .landing-hero h1 {
-  margin:0;font:700 clamp(1.7rem,10cqi,5.75rem)/.99 var(--head);letter-spacing:-.025em;
+  margin:0;color:var(--hero-text);font:720 clamp(2rem,min(5.1vw,13cqi),4.25rem)/1.05 var(--head);
+  letter-spacing:-.02em;
 }
-.landing-hero-line {display:block}
-.landing-hero h1 .wordmark {
+.landing-hero-lead {
+  display:block;margin-bottom:.3em;font-size:clamp(1.375rem,3vw,2.5rem);font-weight:650;line-height:1.16;
+}
+.landing-hero-lead .wordmark {
   --wordmark-width:10.65ex;vertical-align:-.6ex;
 }
-.landing-hero-ending {
-  margin-top:.05em;color:var(--hero-accent);
-  font:italic 400 .93em/1.16 var(--copy);letter-spacing:-.035em;
+.landing-hero-title {display:block;max-inline-size:16ch;text-wrap:balance}
+.landing-hero-title em {font:600 .93em/1.05 var(--editorial)}
+.landing-result,.landing-instructions {
+  max-inline-size:46ch;margin:0;text-wrap:pretty;
 }
-.landing-tagline {
-  margin:clamp(20px,3.8vh,40px) 0 0;color:var(--hero-muted);
-  font:400 clamp(1.125rem,1.9vw,1.65rem)/1.36 var(--copy);
+.landing-result {
+  margin-top:clamp(16px,2.6vh,28px);color:var(--hero-text);
+  font:550 clamp(1.0625rem,1.5vw,1.3125rem)/1.44 var(--sans);
 }
-.landing-emphasis {display:block;color:var(--hero-accent)}
 .landing-instructions {
-  max-inline-size:40ch;margin:clamp(12px,2.4vh,22px) 0 0;color:var(--hero-muted);
-  font:400 clamp(1rem,1.35vw,1.1875rem)/1.5 var(--sans);text-wrap:balance;
+  margin-top:10px;color:var(--hero-muted);
+  font:450 clamp(1rem,1.28vw,1.125rem)/1.5 var(--sans);
 }
 .landing-hero-cta {
-  display:inline-flex;align-items:center;gap:12px;max-width:100%;min-height:44px;margin-top:clamp(14px,2.5vh,26px);
-  color:var(--hero-text);font:700 clamp(1rem,1.4vw,1.25rem)/1.2 var(--sans);
-  text-decoration:underline;text-underline-offset:.35em;text-decoration-thickness:1px;
+  display:inline-flex;align-items:center;gap:10px;max-width:100%;min-height:48px;
+  margin-top:clamp(16px,2.5vh,26px);padding:9px 16px;border-radius:4px;
+  background:var(--hero-accent);color:#2b1a13;font:700 clamp(1rem,1.3vw,1.1875rem)/1.2 var(--sans);
+  text-decoration:none;
 }
-.landing-hero-cta:hover {color:var(--hero-accent)}
+.landing-hero-cta:hover {background:#ffdbc0}
+.landing-hero-cta:focus-visible {outline-color:var(--hero-text)}
 .landing-papers {
   position:relative;display:block;width:100%;min-width:0;height:min(49vw,72svh,720px);
   touch-action:pan-y;cursor:grab;visibility:hidden;
@@ -928,21 +933,16 @@ a { text-decoration:none }
   }
 }
 @media(max-width:760px) and (min-height:481px), (max-width:540px) and (orientation:portrait) {
-  .landing-hero {grid-template-columns:minmax(0,1fr);gap:22px;padding-block:78px 38px}
+  .landing-hero {grid-template-columns:minmax(0,1fr);gap:22px;padding-block:clamp(48px,8svh,78px) 38px}
   .landing-light {--light-origin:75% 42%}
-  .landing-hero h1 {font-size:clamp(1.7rem,10cqi,3.5rem)}
-  .landing-tagline {margin-top:20px}
-  .landing-hero-cta {margin-top:10px}
   .landing-papers {height:min(78vw,445px)}
   .landing-paper {width:min(37%,32svh)}
   .landing-paper-left {--paper-angle:-7deg}
   .landing-paper-right {--paper-angle:7deg}
 }
 @media(max-height:570px) and (orientation:landscape) {
-  .landing-hero {padding-block:72px 34px}
-  .landing-hero h1 {font-size:min(10cqi,11svh)}
-  .landing-tagline {margin-top:12px}
-  .landing-hero-cta {margin-top:6px}
+  .landing-hero {padding-block:34px}
+  .landing-result {margin-top:12px}
 }
 @media(prefers-reduced-motion:reduce) {
   #storefront,.landing-light,.landing-light::before,.landing-hero-copy,.landing-papers,.landing-paper-spread,
@@ -1016,7 +1016,7 @@ a { text-decoration:none }
 .catalog-stage,.catalog-panel,.catalog-scene,.catalog-layer {
   position:absolute;inset:0
 }
-#archive { position:relative;height:100vh;height:100dvh;isolation:isolate;overflow:hidden }
+#archive { position:relative;height:100vh;height:100dvh;isolation:isolate;overflow:hidden;container:archive / inline-size }
 #archive:focus { outline:none }
 .catalog-stage { overflow:hidden;touch-action:pan-y;user-select:none }
 .catalog-panel { overflow:hidden;isolation:isolate }
@@ -1101,10 +1101,10 @@ a { text-decoration:none }
 .catalog-header button,.catalog-controls button { pointer-events:auto;min-height:44px }
 .catalog-guide {
   grid-column:2;grid-row:1;justify-self:center;display:flex;flex-direction:column;align-items:center;
-  gap:6px;width:100%;min-width:0;text-align:center;
+  gap:6px;width:100%;min-width:0;text-align:center;container-type:inline-size;
 }
 #catalog-prompt {
-  margin:0;color:#f0debd;font:650 14px/1.2 var(--sans);
+  margin:0;color:#fff5e5;font:700 clamp(1rem,1.45vw,1.25rem)/1.25 var(--sans);
 }
 .catalog-tabs {
   display:grid;width:100%;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
@@ -1112,11 +1112,15 @@ a { text-decoration:none }
 }
 .catalog-tabs button {
   min-width:0;padding:5px 7px;border:1px solid transparent;border-radius:4px;
-  color:#fff1d7;font:650 clamp(14px,1.18vw,17px)/1.16 var(--sans);
+  color:#fff1d7;font:650 clamp(.875rem,1.18vw,1.0625rem)/1.25 var(--sans);
   text-wrap:balance;overflow-wrap:break-word;
 }
 .catalog-tabs button:hover,.catalog-arrow:hover {background:#fff3da20}
 .catalog-tabs button[aria-current="true"] {border-color:#f0debd;background:#f0debd20;color:#fff8e9}
+@container (max-width:16.75rem) {
+  .catalog-tabs {display:flex;flex-wrap:wrap;justify-content:center}
+  .catalog-tabs button {max-inline-size:100%}
+}
 .catalog-controls {
   bottom:max(26px,calc(env(safe-area-inset-bottom) + 14px));
   grid-template-columns:44px minmax(0,1fr) 44px;gap:clamp(8px,2vw,16px);
@@ -1127,7 +1131,7 @@ a { text-decoration:none }
 }
 .catalog-read {
   display:flex;justify-content:center;align-items:center;gap:8px;min-width:0;padding:8px 10px;
-  border-radius:4px;background:#f0debd;color:#292016;font:750 clamp(15px,1.2vw,17px)/1.15 var(--sans);
+  border-radius:4px;background:#f0debd;color:#292016;font:700 clamp(1rem,1.2vw,1.0625rem)/1.2 var(--sans);
 }
 .catalog-read:hover {background:#fff1d7}
 .catalog-controls svg {flex:none;width:18px;height:18px}
@@ -1150,6 +1154,7 @@ a { text-decoration:none }
   .catalog-controls { bottom:max(20px,calc(env(safe-area-inset-bottom) + 9px)) }
 }
 @media (max-width:540px) and (orientation:portrait) {
+  #archive {min-height:31rem}
   .catalog-word {display:none}
 }
 @media (max-width:360px) {
@@ -1169,6 +1174,11 @@ a { text-decoration:none }
   .catalog-header .wordmark {--wordmark-width:clamp(116px,38vw,145px)}
   .catalog-tabs {gap:3px}
   .catalog-tabs button {padding-inline:3px}
+}
+@container archive (max-width:16.75rem) {
+  .catalog-read {grid-column:1/-1;grid-row:1}
+  .catalog-arrow:first-child {grid-column:1;grid-row:2}
+  .catalog-arrow:last-child {grid-column:3;grid-row:2}
 }
 
 .gift-primary {
@@ -1678,13 +1688,12 @@ a { text-decoration:none }
   </div>
   <div class="landing-hero-copy">
     <h1>
-      <span class="landing-hero-line"><span class="wordmark" role="img" aria-label="Допустим,"></span> вы нашли</span>
-      <span class="landing-hero-line">идеальный подарок</span>
-      <span class="landing-hero-line landing-hero-ending">для близких.</span>
+      <span class="landing-hero-lead"><span class="wordmark" role="img" aria-label="Допустим,"></span> вы дарите</span>
+      <span class="landing-hero-title">газету с&nbsp;личной <em>историей</em></span>
     </h1>
-    <p class="landing-tagline">Персональная газета <strong class="landing-emphasis">всего за 7 минут</strong></p>
-    <p class="landing-instructions">Выберите понравившийся дизайн и&nbsp;расскажите, что хотите видеть на&nbsp;её страницах.</p>
-    <a class="landing-hero-cta" href="#archive">Выбрать стиль газеты
+    <p class="landing-result">За&nbsp;7&nbsp;минут получите PDF для&nbsp;печати и&nbsp;версию для&nbsp;чтения онлайн.</p>
+    <p class="landing-instructions">Выберите стиль, расскажите о&nbsp;герое выпуска и&nbsp;при&nbsp;желании добавьте фото.</p>
+    <a class="landing-hero-cta" href="#archive"><span>Выбрать стиль газеты</span>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15m-5-5 5 5 5-5"/></svg>
     </a>
   </div>
@@ -1702,11 +1711,11 @@ a { text-decoration:none }
   <header class="catalog-header">
     <span class="wordmark" role="img" aria-label="Допустим,"></span>
     <div class="catalog-guide">
-      <h2 id="catalog-prompt">Выберите стиль</h2>
+      <h2 id="catalog-prompt">Выберите стиль газеты</h2>
       <nav class="catalog-tabs" aria-labelledby="catalog-prompt">
-        <button type="button" data-catalog-index="1">Советский Новый год</button>
+        <button type="button" data-catalog-index="1">Советский Новый&nbsp;год</button>
         <button type="button" data-catalog-index="0" aria-current="true">Рождественская</button>
-        <button type="button" data-catalog-index="2">Рождество в Хогвартсе</button>
+        <button type="button" data-catalog-index="2">Рождество в&nbsp;Хогвартсе</button>
       </nav>
     </div>
     <div class="catalog-tools">
@@ -1717,7 +1726,7 @@ a { text-decoration:none }
     <button class="catalog-arrow" type="button" data-catalog-step="-1" aria-label="Предыдущая газета">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
     </button>
-    <button class="catalog-read" type="button" aria-haspopup="dialog" aria-controls="issue-preview">Открыть выпуск</button>
+    <button class="catalog-read" type="button" aria-haspopup="dialog" aria-controls="issue-preview">Посмотреть пример</button>
     <button class="catalog-arrow" type="button" data-catalog-step="1" aria-label="Следующая газета">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
     </button>
@@ -6847,7 +6856,7 @@ const catalogSlides = ISSUE_ART.map((edition,index) => {
   });
   const layers = [...panel.querySelectorAll('.catalog-layer')];
   const cover = panel.querySelector('.catalog-cover');
-  cover.setAttribute('aria-label',`Открыть выпуск «${TITLES[index]}»`);
+  cover.setAttribute('aria-label',`Посмотреть пример «${TITLES[index]}»`);
   cover.firstChild.src = edition.pages[0].src;
   cover.addEventListener('click',openDetail);
   objects.forEach(([item,x,y,mx,my,width,turn],i) => {
@@ -6895,7 +6904,7 @@ function updateCatalogTabs() {
     if (Number(button.dataset.catalogIndex)===catalogIndex) button.setAttribute('aria-current','true');
     else button.removeAttribute('aria-current');
   });
-  catalogRead.setAttribute('aria-label',`Открыть выпуск «${TITLES[catalogIndex]}»`);
+  catalogRead.setAttribute('aria-label',`Посмотреть пример «${TITLES[catalogIndex]}»`);
   fitCatalogWord();
 }
 
