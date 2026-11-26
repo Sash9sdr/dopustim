@@ -11,32 +11,40 @@ MODEL = "google/gemini-3.8-flash"
 CHAT_API = "https://polza.ai/api/v1/chat/completions"
 LIMITS = {"name": 64, "occasion": 60, "traits": 440, "memory": 1100, "wish": 600, "sender": 65}
 EDITABLE = ("occasion", "traits", "memory", "wish")
+SUMMARY_LIMIT = 10 * (60 + len(" — ") + 120 + 1) - 1
 QUESTION_LIMITS = {**LIMITS, "intro": 1200, "traits": 1800, "people": 609, "achievement": 2200,
                    "memory": 3000, "tradition": 1800, "team": 2200, "day": 2000,
-                   "ritual": 1500, "future": 1800, "wish": 1500}
-REQUIRED = {"name", "occasion", "intro", "wish", "sender"}
+                   "ritual": 1500, "future": 1800, "wish": 1500, "hobbies": SUMMARY_LIMIT,
+                   "milestones": SUMMARY_LIMIT, "funny": 1800, "sayings": SUMMARY_LIMIT, "habits": SUMMARY_LIMIT,
+                   "place": 1500, "lesson": 1500, "gratitude": 1500}
+REQUIRED = {"name", "occasion", "wish", "sender"}
 SUBJECT_QUESTIONS = {
-    "person": ("traits", ("achievement", "memory", "ritual")),
-    "group": ("people", ("memory", "tradition", "team", "day", "ritual", "future")),
+    "person": ("traits", ("achievement", "memory", "ritual", "lesson", "gratitude")),
+    "group": ("people", ("memory", "hobbies", "milestones", "funny", "sayings", "tradition", "habits",
+                         "future", "place", "gratitude", "team", "day", "ritual")),
 }
-OCCASION_NOTES = {
-    "new-year": ("Новый год", "Интонация итогов уходящего года и пожелания на следующий год."),
-    "birthday": ("День рождения", "Вступление к дню рождения и личное поздравление именинника."),
-    "christmas": ("Рождество", "Рождественское вступление и личное обращение к празднику."),
-    "birth": ("Рождение ребёнка", "Семейная новость о рождении и письмо ребёнку или его близким. Сохрани адресата из ответов."),
-    "custom": (None, "Ориентируйся на названный пользователем повод. Не подставляй другой праздник из названия оформления."),
+OCCASION_TITLES = {
+    "new-year": "Новый год",
+    "birthday": "День рождения",
+    "christmas": "Рождество",
+    "birth": "Рождение ребёнка",
+    "custom": None,
 }
 ARTICLE_ROLES = {
     "intro": "Короткое вступление для первой полосы о выбранном поводе.",
-    "traits": "Самостоятельный портрет героя и его связь с автором.",
-    "achievement": "Конкретный поступок героя, которым гордится автор.",
-    "memory": "История, которую рассказчик хочет запомнить или пересказать.",
-    "tradition": "Праздничный обычай, который повторяется. Сохрани, кто и что делает.",
+    "traits": "Портрет героя через то, что меняется, когда он рядом. Сохрани связь с автором.",
+    "achievement": "Достижения, таланты и умения, о которых автор хочет рассказать другим.",
+    "memory": "Одна общая история, объединяющая группу, или личная история автора об одном герое.",
+    "funny": "Забавный случай с группой или с кем-то из участников. Сохрани, что произошло и с кем.",
+    "tradition": "Общая традиция. Сохрани, кто, что и как часто делает.",
     "team": "Эпизод про поддержку или общее дело. Сохрани роли каждого из названных участников.",
     "day": "Одна узнаваемая повседневная сцена из жизни близких.",
-    "ritual": "Привычка, жест, фраза или ритуал. Сохрани реплику дословно.",
-    "future": "Мечта или планы для следующего выпуска. Оставь событие в будущем или в условном наклонении.",
-    "wish": "Финальное личное обращение от автора по этому поводу.",
+    "ritual": "Узнаваемые привычки, фразы или действия героя. Сохрани реплику дословно.",
+    "future": "Мечта или совместный план, в том числе что участники хотят впервые сделать вместе. Оставь событие в будущем или в условном наклонении.",
+    "place": "Место, которое участники считают своим, и причина, по которой оно им дорого.",
+    "lesson": "Чему автор уже научился у героя. Сохрани навык, привычку или взгляд на жизнь и то, как автор это описывает.",
+    "gratitude": "За что автор хочет поблагодарить героя или участников выпуска. Сохрани, к кому относится каждая благодарность, её причину и личную интонацию.",
+    "wish": "Личное пожелание автора человеку или группе. Сохрани адресата и поданный автором смысл.",
 }
 QUOTES = {"«": "»", "„": "“", "“": "”", "‘": "’", '"': '"', "'": "'"}
 SYSTEM = (
@@ -149,16 +157,17 @@ def validated_answers(body, limits=LIMITS, required=None):
 
 def questionnaire_input(body):
     subject, occasion = body.get("subject"), body.get("occasionType")
-    if not isinstance(subject,str) or subject not in SUBJECT_QUESTIONS or not isinstance(occasion,str) or occasion not in OCCASION_NOTES:
+    if not isinstance(subject,str) or subject not in SUBJECT_QUESTIONS or not isinstance(occasion,str) or occasion not in OCCASION_TITLES:
         raise TextEditError(400,"text_input")
     portrait, optional = SUBJECT_QUESTIONS[subject]
     required = REQUIRED | {portrait}
-    allowed = required | set(optional)
+    allowed = required | {"intro", *optional}
     answers = validated_answers(body,{key:QUESTION_LIMITS[key] for key in allowed},required)
-    occasion_title, occasion_note = OCCASION_NOTES[occasion]
+    occasion_title = OCCASION_TITLES[occasion]
     if occasion_title and answers["occasion"] != occasion_title:
         raise TextEditError(400,"text_input")
     context = {key:answers[key] for key in ("name","sender","occasion")}
+    # Preserve participant summaries verbatim, including sayings without quotation marks.
     editable = {key:QUESTION_LIMITS[key] for key in ARTICLE_ROLES if key in answers}
     roster_note = ""
     if subject == "group":
@@ -172,8 +181,8 @@ def questionnaire_input(body):
                        "Если одна и та же опечатка есть в статье, можно исправить её так же.")
     audience_note = ("Это выпуск о группе. Различай участников, не считай всех родственниками, если это не сказано."
                      if subject == "group" else "Это выпуск об одном герое. Сохраняй, кем он приходится рассказчику.")
-    instructions = (f"{audience_note} {occasion_note} Повод определяет вступление и финал, оформление определяет слог. "
-                    "Если повод отличается от темы оформления, не подменяй его. Обрабатывай только переданные статьи. "
+    instructions = (f"{audience_note} Оформление задаёт слог. Используй повод из контекста и не подменяй его темой оформления. "
+                    "Если автор не упомянул повод в пожелании, не добавляй его. Обрабатывай только переданные статьи. "
                     "Имя на обложке, подпись и название повода уже подготовлены для публикации. "
                     f"{roster_note} Роли статей: " + " ".join(f"{key}: {ARTICLE_ROLES[key]}" for key in editable if key in ARTICLE_ROLES))
     return answers, editable, context, instructions

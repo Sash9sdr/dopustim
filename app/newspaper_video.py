@@ -8,6 +8,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -19,6 +20,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MODEL = "grok-imagine-video-1-5"
 MEDIA_API = "https://polza.ai/api/v1/media"
+VOICE_MODEL = "openai/whisper-large-v3-turbo"
+VOICE_API = "https://polza.ai/api/v1/audio/transcriptions"
 PROMPT = (
     "Use the input photograph as the opening and closing composition of a subtle five-second loop. "
     "Keep the original camera angle and crop. Animate only details already visible in the input. "
@@ -32,7 +35,8 @@ CLIP_LIMIT = 8 * 1024 * 1024
 IMAGE_LIMIT = 3 * 1024 * 1024
 BATCH_LIMIT = 6 * (4 * ((IMAGE_LIMIT + 2) // 3) + 1024)
 QUESTIONS = ("name", "occasion", "traits", "memory", "wish", "sender", "people",
-             "achievement", "tradition", "team", "day", "ritual", "future")
+             "achievement", "tradition", "team", "day", "ritual", "future", "funny", "sayings", "habits",
+             "place", "lesson", "gratitude")
 PHOTO_LIMIT = 6
 QUEUE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS video_batches (
@@ -76,14 +80,27 @@ class Polza:
         self.http = build_opener(DirectHTTPS())
         self.windows_curl = shutil.which("curl.exe") if os.name == "nt" else None
 
-    def request(self, url, payload=None):
+    def request(self, url, payload=None, *, content_type="application/json"):
         headers = {"Authorization": "Bearer " + self.key, "Accept": "application/json"}
         data = None
         if payload is not None:
-            headers["Content-Type"] = "application/json"
-            data = json.dumps(payload).encode()
+            headers["Content-Type"] = content_type
+            data = json.dumps(payload).encode() if content_type == "application/json" else payload
         with self.http.open(Request(url, data=data, headers=headers), timeout=50) as response:
             return json.loads(response.read(1024 * 1024))
+
+    def transcribe(self, recording):
+        boundary = secrets.token_hex(24)
+        parts = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+            for key, value in (("model", VOICE_MODEL), ("language", "ru"))
+        ]
+        parts.extend((
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="answer.wav"\r\n'
+            'Content-Type: audio/wav\r\n\r\n'.encode(),
+            recording, f'\r\n--{boundary}--\r\n'.encode(),
+        ))
+        return self.request(VOICE_API, b"".join(parts), content_type=f"multipart/form-data; boundary={boundary}")
 
     def submit(self, jpeg):
         result = self.request(MEDIA_API, {

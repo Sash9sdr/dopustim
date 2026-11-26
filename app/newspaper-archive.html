@@ -1310,6 +1310,7 @@ a { text-decoration:none }
 }
 .gift-workspace[data-theme="1"] h1 {font-weight:850;letter-spacing:-.048em}
 .gift-hint {color:var(--studio-soft);font-size:16px;line-height:1.55;max-width:52ch;margin:15px 0 26px}
+.gift-hint[hidden] + .gift-field {margin-top:clamp(16px,2.3vw,23px)}
 .gift-progress {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 .gift-progress span {height:2px;background:#b5a18a62}
 .gift-progress span[data-done] {background:var(--cobalt)}
@@ -1331,29 +1332,64 @@ a { text-decoration:none }
 }
 .gift-choices label:hover,.gift-choices label:has(:checked) {border-color:var(--cobalt);background:#fffaf1}
 .gift-choices label:has(:focus-visible) {outline:2px solid var(--cobalt);outline-offset:2px}
-.gift-choices :is(strong,small) {display:block}
-.gift-choices small {margin-top:4px;color:var(--studio-soft);line-height:1.4}
 .gift-choices input {width:17px;height:17px;margin:0;accent-color:var(--cobalt)}
 .gift-custom-occasion {display:block;margin-top:13px;font-size:13px;font-weight:700;color:var(--cobalt)}
 .gift-field .gift-custom-occasion input {margin-top:5px;color:var(--studio-ink);font-weight:400}
 .gift-people > div {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:11px;align-items:center}
 .gift-people > div > :only-child {grid-column:1/-1}
 .gift-people button,.gift-people + button {min-height:44px;font-size:14px}
+.gift-summary {display:grid;gap:12px}
+.gift-summary label {display:grid;gap:4px;font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.gift-field .gift-summary input {padding:8px 12px;min-height:44px;font-weight:400}
 .gift-count {text-align:right;margin:7px 0 0;font-size:12px;color:var(--studio-soft);font-variant-numeric:tabular-nums}
+.gift-answer-tools {display:flex;align-items:flex-start;gap:4px 10px;margin-top:7px}
+.gift-answer-tools > .gift-voice {flex:1}
+.gift-answer-tools > .gift-count {flex:none;margin:15px 0 0 auto}
+.gift-answer-tools:has(.gift-voice:not([data-state=idle])) > .gift-count {display:none}
+.gift-summary-entry .gift-voice {margin-top:5px}
+.gift-voice {display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;min-height:44px}
+.gift-voice-button {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;
+  padding:0 13px;border:1px solid var(--cobalt);border-radius:24px;background:#f1efe0;color:var(--cobalt);
+  font:inherit;font-size:14px;font-weight:650;cursor:pointer;
+}
+.gift-voice-button:hover {background:var(--cobalt);color:#fffaf1}
+.gift-voice-button:focus-visible {outline:2px solid var(--cobalt);outline-offset:3px}
+.gift-voice-button svg {width:19px;height:19px;flex:none}
+.gift-voice-status {min-width:0;font-size:13px;line-height:1.4;color:var(--studio-soft)}
+.gift-voice-status:not([data-error]) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.gift-voice-status[data-error] {color:#942d31}
+.gift-voice :is(.gift-voice-wave,.gift-voice-timer) {display:none}
+.gift-voice[data-state=recording],.gift-voice[data-state=processing],.gift-voice[data-state=starting] {
+  flex-wrap:nowrap;padding:3px 4px 3px 11px;border:1px solid #9dab98;border-radius:27px;background:#eef0e3;
+}
+.gift-voice:is([data-state=recording],[data-state=processing],[data-state=starting]) .gift-voice-button {
+  order:3;margin-inline-start:auto;padding:0;flex:none;background:var(--cobalt);color:#fffaf1;
+}
+.gift-voice[data-state=recording] .gift-voice-button {background:#8e2931;border-color:#8e2931}
+.gift-voice:is([data-state=recording],[data-state=processing],[data-state=starting]) .gift-voice-button:hover {filter:brightness(1.16)}
+.gift-voice:is([data-state=recording],[data-state=processing],[data-state=starting]) .gift-voice-label {display:none}
+.gift-voice[data-state=recording] .gift-voice-timer {display:block;flex:none;font-size:13px;font-variant-numeric:tabular-nums;color:var(--studio-ink)}
+.gift-voice[data-state=recording] .gift-voice-wave {display:block;flex:1 1 0;width:0;min-width:22px;height:29px;color:var(--cobalt)}
+.gift-voice:is([data-state=processing],[data-state=starting])::before {
+  content:"";width:19px;height:19px;flex:none;border:2px solid #a8b4a0;border-top-color:var(--cobalt);border-radius:50%;
+  animation:gift-voice-spin .85s linear infinite;
+}
+@keyframes gift-voice-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.gift-voice::before {animation:none !important}}
 .gift-pick {
-  display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;gap:12px;position:relative;
-  min-height:77px;padding:13px 16px;border:1px dashed var(--cobalt);background:#fffaf1ad;
+  display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:9px;position:relative;
+  min-height:50px;padding:8px 12px;border:1px dashed var(--cobalt);background:#fffaf1ad;
   color:var(--cobalt);width:100%;cursor:pointer;
 }
 .gift-pick:hover {background:#fffaf1}
 .gift-pick-symbol {font-size:27px;line-height:1;text-align:center;font-weight:400}
 .gift-pick strong {display:block;font-size:15px}
-.gift-pick small {display:block;margin-top:4px;color:var(--studio-soft);font-weight:500}
 .gift-pick input {position:absolute;inset:0;inline-size:100%;block-size:100%;opacity:0;cursor:pointer}
 .gift-pick:has(:disabled) {opacity:.7;cursor:default}
 .gift-pick input:disabled {cursor:default}
 .gift-question-photo {display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 13px;margin-top:13px}
-.gift-question-photo .gift-pick {grid-column:1/-1;min-height:61px;padding-block:8px}
+.gift-question-photo .gift-pick {grid-column:1/-1}
 .gift-question-photo img {width:min(140px,100%);height:82px;object-fit:contain;object-position:left center}
 .gift-question-photo button {grid-column:2;grid-row:1;min-height:44px;font-size:13px}
 .gift-generation {
@@ -1795,7 +1831,6 @@ a { text-decoration:none }
     <aside class="gift-aside">
       <img class="gift-sample" id="gift-sample" alt="" hidden>
       <div class="gift-edition">
-        <p>Выбранный выпуск</p>
         <strong class="gift-theme" id="gift-theme"></strong>
         <p class="gift-context" id="gift-context" hidden></p>
       </div>
@@ -1822,14 +1857,14 @@ a { text-decoration:none }
     </form>
     <section class="gift-review" id="gift-review" aria-labelledby="gift-review-title" hidden>
       <h1 id="gift-review-title" tabindex="-1">Проверьте выпуск</h1>
-      <p class="gift-hint" id="gift-review-copy"></p>
+      <p class="gift-hint">Polza.ai отредактирует тексты выпуска и сохранит цитаты дословно.</p>
       <div id="gift-review-materials">
         <dl class="gift-review-answers" id="gift-review-answers"></dl>
         <div class="gift-review-photo-heading">
           <h2>Фотографии</h2>
           <button class="gift-link" id="gift-review-edit-cover" type="button">Фото обложки</button>
         </div>
-        <p class="gift-hint" id="gift-review-photo-note"></p>
+        <p class="gift-hint" id="gift-review-photo-note" hidden>Polza.ai оживит фото для онлайн-версии. В PDF останутся снимки.</p>
         <div class="gift-photos gift-review-photos" id="gift-review-photos"></div>
       </div>
       <p class="gift-error" id="gift-review-error" aria-live="polite"></p>
@@ -1846,7 +1881,7 @@ a { text-decoration:none }
     <div class="gift-result-intro">
       <p class="gift-meta" id="gift-issue-name"></p>
       <h1 id="gift-result-title" tabindex="-1">Газета готова</h1>
-      <p class="gift-meta" id="gift-text-edit-note" hidden>Редактор сохранил некоторые фрагменты в исходном виде, чтобы сохранить цитаты и точность формулировок.</p>
+      <p class="gift-meta" id="gift-text-edit-note" hidden>Некоторые ответы вошли в газету без редакторских правок.</p>
       <div class="gift-output">
         <section aria-labelledby="gift-print-title">
           <h2 id="gift-print-title">PDF для типографии</h2>
@@ -1854,7 +1889,7 @@ a { text-decoration:none }
           <a class="gift-primary" id="gift-download" download>Скачать PDF <span aria-hidden="true">↓</span></a>
           <details class="gift-print-guide" id="gift-print-guide">
             <summary>Инструкция для типографии</summary>
-            <p>Мы подготовили письмо. Скачайте PDF, прикрепите его и отправьте в удобную типографию.</p>
+            <p>Прикрепите PDF к письму и отправьте в типографию.</p>
             <textarea id="gift-print-letter" readonly rows="6" aria-label="Готовое письмо в типографию"></textarea>
             <div class="gift-guide-actions">
               <button class="gift-link" id="gift-copy-letter" type="button">Скопировать письмо</button>
@@ -1865,7 +1900,6 @@ a { text-decoration:none }
         </section>
         <section aria-labelledby="gift-online-title">
           <h2 id="gift-online-title">Электронная газета</h2>
-          <p>Откройте выпуск на весь экран и листайте страницы.</p>
           <button class="gift-primary gift-online" id="gift-read" type="button">Читать онлайн <span aria-hidden="true">↗</span></button>
         </section>
       </div>
@@ -6540,7 +6574,7 @@ varying vec3 vSheetPosition;
     return p;
   }
 `;function ss(i,t){let e=Math.sin(i*127.1+t*311.7)*43758.5453;return e-Math.floor(e)}function k0(i,t){let e=Math.floor(i),n=Math.floor(t),s=i-e,r=t-n,a=s*s*(3-2*s),o=r*r*(3-2*r),l=ss(e,n)+(ss(e+1,n)-ss(e,n))*a,c=ss(e,n+1)+(ss(e+1,n+1)-ss(e,n+1))*a;return l+(c-l)*o}function pl(i,t,e){let n=i/Kh+Qh*13.37,s=(t-.5)*e/Kh+Qh*7.77,r=0,a=.5;for(let o=0;o<3;o++)r+=a*k0(n,s),a*=.5,n*=2,s*=2;return r}var jh=new Map;function H0(i){let t=new oi(1,i,64,Math.round(64*i)),e=jh.get(i);if(!e){let n=t.attributes.uv;e=new Float32Array(n.count*3);for(let s=0;s<n.count;s++){let r=n.getX(s),a=n.getY(s);e[s*3]=pl(r,a,i),e[s*3+1]=pl(r+bl,a,i),e[s*3+2]=pl(r,a+bl/i,i)}jh.set(i,e)}return t.setAttribute("aNoise",new je(e,3)),t}function G0(i,t){let e=`spread-geometry:${t}`;return{geometry:i.acquire(e,()=>H0(t)),release:()=>i.release(e)}}function V0(i,t,e,n,s,r){let a={uFlipProgress:{value:0},uWrinkleSide:{value:-1},uBendAngle:{value:0},uFold:{value:new Nt(1,0)},uCurl:{value:new Nt(0,1)},uFlipRotation:{value:new Nt(1,0)},uDirection:{value:1},uStackLift:{value:1},uStackGap:{value:0},uFront:{value:t},uBack:{value:e},uPattern:{value:n},uSpineContact:r.spineContact,uLightDirection:r.lightDirection,uSheetOrigin:r.origin};return{mesh:au(i,a,{vertexChunk:z0(s),epsilon:bl,noise:!0,shadowOffsetX:.004},s),uniforms:a}}var di={arc:.88,arcJitter:.2,angleJitter:.3,tiltJitterDeg:6,cornerRollMax:2.3,directionSmoothTime:.4,smoothTime:.5,settleEpsilon:1e-4},ml={smoothTime:2,gapToSheetAbove:.1},yn={startTime:.22,firstFlipTime:1.2,fastestFlipTime:.5,speedUpSheets:20,firstGapShare:.15,fastestGapShare:.05,moveSlopPx:40},Ws={progressSmoothTime:.9,fallTime:1,fallTimeExponent:.5,landingSpeed:.5,clickSlopPx:5},gl={flipTime:.85,followArcGainMin:1,followArcGainMax:1.08},Ei=yi.clamp,_l=(i,t)=>1-Math.pow(.001,t/i);function xl(i,t,e){return t<=1?1:.31+.69*(i+(t-1-2*i)*(1-e))/(t-1)}function W0(i,t,e){let n=Ei((e-.25)/.5,0,1);return t-1-i+(2*i-t+1)*n*n*(3-2*n)}var Su=class{group=new Ve;maxPosition;settings;halfHeight;input;metrics;requestFrame;geometry;releaseGeometry;sheets;abort=new AbortController;shading;current;flights=[];drag=null;press=null;hold=null;hover={active:!1,x:0,y:0};hovered=-1;leader=-1;dirty=!0;last=0;ray=new ri;hit=new B;constructor(i){this.settings=i.settings,this.halfHeight=i.settings.pageAspect/2,this.input=i.input,this.metrics=i.metrics,this.requestFrame=i.requestFrame,this.shading=i.shading;let t=Math.ceil(i.textures.length/2);this.maxPosition=t,this.current=Ei(Math.round(i.position),0,t);let{geometry:e,release:n}=G0(i.shared,i.settings.pageAspect);this.geometry=e,this.releaseGeometry=n,this.sheets=[];for(let s=0;s<t;s++){let r=i.textures[2*s],a=i.textures[2*s+1]??i.blank,{mesh:o,uniforms:l}=V0(this.geometry,r,a,i.pattern,i.settings,i.shading);this.sheets.push({index:s,mesh:o,uniforms:l,progress:s<this.current?1:0,direction:1,directionSmooth:1,curve:{arc:0,angleDeg:0},curveTarget:{arc:0,angleDeg:0},wobble:{arc:.5,angle:.5,tilt:0},liftBase:xl(s,t,0),liftSpan:xl(s,t,1)-xl(s,t,0)}),this.group.add(o)}this.bindInput()}get position(){return this.current}get turning(){return this.flights.length>0||this.drag!==null}pagesInView(){let i=Math.max(2*this.current-1,0),t=2*this.current;for(let e of this.sheets)e.progress<=0||e.progress>=1||(i=Math.min(i,2*e.index),t=Math.max(t,2*e.index+1));return{from:i,to:t}}get activeSide(){return this.flights.length>0||this.drag!==null||this.hold!==null?"both":this.current===0?"right":this.current===this.sheets.length?"left":"both"}setPageTexture(i,t){let e=this.sheets[i>>1];e&&(i%2===0?e.uniforms.uFront.value=t:e.uniforms.uBack.value=t,this.wake())}cancelInput(){this.cancelHold(),this.hover.active=!1,this.press&&this.release(new PointerEvent("pointercancel",{pointerId:this.press.id})),this.wake()}setShadows(i){this.settings.lighting.shadows=i;for(let t of this.sheets)t.mesh.receiveShadow=i;this.wake()}dispose(){this.cancelHold(),this.abort.abort();for(let i of this.sheets)lu(i.mesh);this.releaseGeometry()}randomWobble(){return this.settings.motion.jitter?{arc:Math.random(),angle:Math.random(),tilt:2*Math.random()-1}:{arc:.5,angle:.5,tilt:0}}seconds(i){return i/this.settings.motion.speed}wake(){this.dirty=!0,this.requestFrame()}pointAt(i,t){return this.input.ray(i,t,this.ray)?Tl(this.group,this.ray,this.hit):null}arcLimit(i){let t=Math.abs(i)*Math.PI/180,e=Math.cos(t)/(1-this.halfHeight*Math.sin(t));return di.cornerRollMax/(Math.PI*e)}restingArc(i,t){return Math.min(di.arc*this.settings.motion.curl*(1-i.arc*di.arcJitter),this.arcLimit(t))}inFlight(i){return this.flights.some(t=>t.index===i)}sheetAt(i,t){let e=this.pointAt(i,t);if(!e)return null;let n=e.x>=0;return(n?this.current>=this.sheets.length:this.current<=0)?null:{index:n?this.current:this.current-1,forward:n}}curveFor(i,t,e){let n=this.sheets[e].wobble,s=this.settings.motion.maxTilt,r=this.pointAt(i,t),a=0;if(r){let p=Math.atan2(r.y,r.x)*180/Math.PI;p>90&&(p=180-p),p<-90&&(p=-180-p);let d=1-n.angle*di.angleJitter;a=Ei(-(p/90)*s*Math.hypot(r.x,r.y)*d+n.tilt*di.tiltJitterDeg,-s,s)}let o=this.sheets[this.leader];if(!(o&&this.leader!==e&&this.inFlight(this.leader)&&!(o.direction>0?o.progress>.5:o.progress<.5)))return{arc:this.restingArc(n,a),angleDeg:a};let c=o.curveTarget;a=Ei(a,Math.min(0,c.angleDeg),Math.max(0,c.angleDeg));let u=yi.lerp(gl.followArcGainMin,gl.followArcGainMax,n.arc);return{arc:Ei(c.arc*u,c.arc,this.arcLimit(a)),angleDeg:a}}setCurve(i,t,e){i.curveTarget.arc=t.arc,i.curveTarget.angleDeg=t.angleDeg,e&&(i.curve.arc=t.arc,i.curve.angleDeg=t.angleDeg)}commit(i,t){this.leader=i,this.sheets[i].wobble=this.randomWobble(),this.current=t===1?i+1:i,this.wake()}fly(i,t,e,n=gl.flipTime){this.commit(i,e);let s=this.sheets[i].progress;this.flights=this.flights.filter(r=>r.index!==i),this.flights.push({index:i,from:s,to:e,direction:t?1:-1,start:performance.now(),duration:1e3*this.seconds(n)*Math.max(.2,Math.abs(e-s))})}flip(i){if(i?this.current>=this.sheets.length:this.current<=0)return!1;let t=i?this.current:this.current-1;if(this.drag?.index===t)return!1;let e=this.sheets[t];if(!this.inFlight(t)){e.wobble=this.randomWobble();let n=e.wobble.tilt*di.tiltJitterDeg;this.setCurve(e,{arc:this.restingArc(e.wobble,n),angleDeg:n},!0)}return e.direction=i?1:-1,this.fly(t,i,i?1:0),!0}jumpTo(i){this.cancelHold(),this.drag=null,this.flights=[],this.current=Ei(Math.round(i),0,this.sheets.length);for(let t of this.sheets)t.progress=t.index<this.current?1:0,t.direction=t.directionSmooth=1;this.wake()}bindInput(){let i=this.input.element,t=this.abort.signal,{interaction:e}=this.settings;i.addEventListener("pointermove",n=>{if(!(this.press&&n.pointerId!==this.press.id)){if(this.hold&&this.moved(n,this.hold.fired?yn.moveSlopPx:void 0)&&this.cancelHold(),this.drag&&this.press){if(!e.drag)return;let s=this.metrics.dragDelta?.(n.clientX-this.press.x,n.clientY-this.press.y)??n.clientX-this.press.x;this.drag.progress=Ei(this.drag.base-s/this.drag.rectWidth/this.settings.motion.dragDistance,0,1),this.drag.targetCurve=this.curveFor(n.clientX,n.clientY,this.drag.index)}else n.pointerType==="mouse"&&(this.hover={active:this.input.covers(n.clientX,n.clientY),x:n.clientX,y:n.clientY});this.wake()}},{signal:t}),i.addEventListener("pointerleave",()=>{this.hover.active=!1,this.wake()},{signal:t}),i.addEventListener("pointerdown",n=>{if(this.press&&!n.isPrimary||n.button!==0||!(e.drag||e.click||e.hold)||!this.input.covers(n.clientX,n.clientY))return;let s=this.sheetAt(n.clientX,n.clientY);if(!s)return;let r=this.sheets[s.index];this.inFlight(s.index)||this.setCurve(r,this.curveFor(n.clientX,n.clientY,s.index),!0),this.flights=this.flights.filter(a=>a.index!==s.index),this.press={id:n.pointerId,x:n.clientX,y:n.clientY},this.drag={index:s.index,forward:s.forward,base:r.progress,progress:r.progress,rectWidth:this.metrics.dragWidth,targetCurve:{...r.curveTarget},speed:0},r.direction=s.forward?1:-1,this.cancelHold(),e.hold&&(this.hold={forward:s.forward,x:n.clientX,y:n.clientY,count:0,fired:!1,timer:setTimeout(()=>this.holdTick(),1e3*yn.startTime)});try{i.setPointerCapture(n.pointerId)}catch{}this.wake()},{signal:t}),i.addEventListener("pointerup",n=>this.release(n),{signal:t}),i.addEventListener("pointercancel",n=>this.release(n),{signal:t}),i.addEventListener("lostpointercapture",n=>this.release(n),{signal:t})}moved(i,t=Ws.clickSlopPx){return this.press!==null&&(i.clientX-this.press.x)**2+(i.clientY-this.press.y)**2>t*t}cancelHold(){this.hold&&clearTimeout(this.hold.timer),this.hold=null}holdTick(){let i=this.hold;if(!i)return;if(i.fired||(i.fired=!0,this.drag=null),i.forward?this.current>=this.sheets.length:this.current<=0)return this.cancelHold();let t=(r,a)=>r+(a-r)*Math.min(i.count/yn.speedUpSheets,1),e=i.forward?this.current:this.current-1,n=this.sheets[e];this.setCurve(n,i.count===0?n.curveTarget:this.curveFor(i.x,i.y,e),!0),n.direction=i.forward?1:-1;let s=t(yn.firstFlipTime,yn.fastestFlipTime);this.fly(e,i.forward,i.forward?1:0,s),i.count++,i.timer=setTimeout(()=>this.holdTick(),1e3*this.seconds(s)*t(yn.firstGapShare,yn.fastestGapShare))}release(i){if(!this.press||i.pointerId!==this.press.id)return;let t=i.type!=="pointerup",e=this.moved(i);this.cancelHold();let n=this.drag;this.drag=null,this.press=null;try{this.input.element.releasePointerCapture(i.pointerId)}catch{}if(this.wake(),!n)return;let{interaction:s}=this.settings;if(!e||!s.drag){!t&&s.click&&this.fly(n.index,n.forward,n.forward?1:0);return}let r=n.forward?n.progress-n.base:n.base-n.progress,a=!t&&r>=this.settings.motion.commitThreshold,o=n.forward===a?1:0;this.commit(n.index,o);let l=this.sheets[n.index],c=o===1?n.speed:-n.speed,u=Math.max(Math.abs(o-l.progress),.001),p=this.seconds(Ws.fallTime)*Math.pow(u,Ws.fallTimeExponent);this.flights=this.flights.filter(d=>d.index!==n.index),this.flights.push({index:n.index,from:l.progress,to:o,direction:n.forward?1:-1,start:performance.now(),duration:1e3*p,launch:Ei(c*p/u,0,2)})}update(i){for(let h=this.flights.length-1;h>=0;h--){let g=this.flights[h],y=this.sheets[g.index],f=Ei((i-g.start)/g.duration,0,1),m;if(g.launch===void 0)m=.5*(1-Math.cos(f*Math.PI));else{let S=f*f,A=S*f;m=(A-2*S+f)*g.launch+(3*S-2*A)+(A-S)*Ws.landingSpeed}y.progress=g.from+(g.to-g.from)*m,y.direction=g.direction,i>=g.start+g.duration&&(this.flights.splice(h,1),this.dirty=!0)}let t=this.last?Ei((i-this.last)/1e3,0,.1):1/60;this.last=i;let e=this.flights.length>0||this.drag!==null;if(this.drag){let h=this.sheets[this.drag.index],g=(this.drag.progress-h.progress)*(1-Math.pow(.01,t/Ws.progressSmoothTime));h.progress+=g,this.drag.speed=t>0?g/t:0,this.setCurve(h,this.drag.targetCurve,!1)}let{hoverLift:n}=this.settings.motion,s=this.hovered,a=this.settings.interaction.hover&&n>0&&this.hover.active&&!this.drag&&!this.hold?this.sheetAt(this.hover.x,this.hover.y):null;if(this.hovered=a&&!this.inFlight(a.index)?a.index:-1,this.hovered!==-1){let h=this.sheets[this.hovered];this.setCurve(h,this.curveFor(this.hover.x,this.hover.y,this.hovered),this.hovered!==s)}let o=_l(ml.smoothTime,t),l=_l(di.directionSmoothTime,t),c=_l(di.smoothTime,t);for(let h of this.sheets){let g=h.index;if(!this.inFlight(g)&&this.drag?.index!==g){let f=g>=this.current?0:1,m=g===this.hovered?Math.abs(f-n):f,S=m-h.progress;Math.abs(S)<di.settleEpsilon?h.progress!==m&&(h.progress=m,this.dirty=!0):(h.progress+=S*o,e=!0);let A=this.sheets[f===0?g-1:g+1];if(A){let M=f===0?Math.min(h.progress,Math.max(0,A.progress-ml.gapToSheetAbove)):Math.max(h.progress,Math.min(1,A.progress+ml.gapToSheetAbove));M!==h.progress&&(h.progress=M,e=!0)}h.direction=f===1&&h.progress!==f?-1:1,h.directionSmooth=h.direction}let y=h.direction-h.directionSmooth;Math.abs(y)<di.settleEpsilon?h.directionSmooth!==h.direction&&(h.directionSmooth=h.direction,this.dirty=!0):(h.directionSmooth+=y*l,e=!0);for(let f of["arc","angleDeg"]){let m=h.curveTarget[f]-h.curve[f];Math.abs(m)<di.settleEpsilon?h.curve[f]=h.curveTarget[f]:(h.curve[f]+=m*c,e=!0)}this.applyUniforms(h)}if(!e&&!this.dirty)return!1;let u=null,p=0;for(let h of this.sheets){let g=h.index,y=g>=this.current?g-this.current:this.current-1-g,f=this.inFlight(g)||this.drag?.index===g;h.mesh.castShadow=this.settings.lighting.shadows&&(y<3||f),ou(h.mesh,y,this.sheets.length,f,this.settings.paper.depthBias);let m=Math.abs(h.uniforms.uFlipRotation.value.y);f&&m>p&&(p=m,u=h)}let d=u?.uniforms.uFlipRotation.value;return d?this.shading.spineContact.value.set(d.x,d.y,1):this.shading.spineContact.value.set(1,0,0),this.dirty=!1,!0}applyUniforms(i){let t=i.uniforms,e=this.halfHeight,n=i.progress*Math.PI,s=Math.sin(n)*Math.PI*i.curve.arc,r=i.curve.angleDeg*Math.PI/180,a=Math.cos(r),o=Math.sin(r),l=1-e*Math.sin(Math.abs(r)),c=1-l,u=Math.max(0,a+o*e*Math.sign(o)-c),p=u/l*s,d=u*(Math.abs(p)<1e-4?0:(1-Math.cos(p))/p),h=n+.5*i.directionSmooth*d;t.uFlipProgress.value=i.progress,t.uWrinkleSide.value=-Math.cos(n),t.uDirection.value=i.directionSmooth,t.uStackLift.value=i.liftBase+i.liftSpan*i.progress,t.uStackGap.value=this.settings.paper.sheetGap*W0(i.index,this.sheets.length,i.progress),t.uBendAngle.value=s,t.uFold.value.set(a,o),t.uCurl.value.set(c,l),t.uFlipRotation.value.set(Math.cos(h),Math.sin(h))}},X0=typeof window<"u",ka=class extends EventTarget{container;element;options;canvas;hitArea;live;content;renderer;frameRequest=0;paper;loader=null;view=null;spreadMedia=null;motionMedia;abort=new AbortController;resizeObserver;metrics={dragWidth:1};hitBox=null;hitSide="both";intersection;visible=!0;needsRender=!0;running=!1;riffle=new mu;lastPagesKey="";loadVersion=0;ready=!1;disposed=!1;constructor(i,t){if(super(),!X0)throw new Error("LeafThrough needs a browser; create it on the client.");this.container=i,this.options=Xs(t);let e=this.element=document.createElement("div");e.dataset.leafthrough="",e.dataset.state="loading",e.tabIndex=0,e.setAttribute("role","region"),e.setAttribute("aria-roledescription","magazine"),e.style.cssText="position:relative;width:100%;height:100%;outline-offset:4px;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none",this.canvas=document.createElement("canvas"),this.canvas.style.cssText="position:absolute;display:block;pointer-events:none;opacity:0;transition:opacity .4s",this.canvas.setAttribute("aria-hidden","true"),this.hitArea=document.createElement("div"),this.hitArea.dataset.leafthroughHitArea="",this.hitArea.style.cssText="position:absolute;cursor:grab;touch-action:pan-y pinch-zoom",this.live=document.createElement("div"),this.live.setAttribute("aria-live","polite"),this.live.style.cssText=za,this.content=new p0({onLoad:s=>!this.disposed&&this.pageLoaded(s),onError:(s,r)=>!this.disposed&&this.fail(r,s),onShown:()=>{this.plain&&(this.ready=!0,this.needsRender=!0)}}),e.append(this.canvas,this.content.element,this.hitArea,this.live),this.renderer=q0(this.canvas),i.append(e),this.paper=new vu(t.paper?.backColor??"#fcfcf9",{onGrain:()=>this.remount(),onError:s=>this.fail(s)});let n=this.abort.signal;this.watchSpreadQuery(),this.motionMedia=window.matchMedia("(prefers-reduced-motion: reduce)"),this.motionMedia.addEventListener("change",()=>this.remount(),{signal:n}),this.resizeObserver=new ResizeObserver(()=>this.layoutBox()),this.resizeObserver.observe(i),this.intersection=new IntersectionObserver(s=>{this.visible=s[s.length-1].isIntersecting,this.syncLoop()},{rootMargin:"50% 0px"}),this.intersection.observe(e),document.addEventListener("visibilitychange",()=>this.syncLoop(),{signal:n}),window.addEventListener("resize",()=>this.layoutBox(),{signal:n}),window.addEventListener("online",()=>this.retry(),{signal:n}),this.canvas.addEventListener("webglcontextlost",s=>s.preventDefault(),{signal:n}),this.canvas.addEventListener("webglcontextrestored",()=>this.needsRender=!0,{signal:n}),this.bindKeyboard(),this.applyLabel(),this.remount(t.startPage??0),this.syncLoop()}get page(){return this.detail().page}get pageCount(){return this.options.pages.length}get layout(){return this.view?.settings.layout??this.pickLayout()}get visiblePages(){return this.detail().visiblePages}get plain(){return!this.renderer||!!this.options.plain}get turning(){return this.view?.engine.turning??!1}next(){return this.riffle.stop(),this.view?.engine.flip(!0)??!1}prev(){return this.riffle.stop(),this.view?.engine.flip(!1)??!1}goTo(i,{animate:t=!1}={}){if(!this.view||Number.isNaN(i))return;this.riffle.stop();let e=this.view.engine,n=this.pageToPosition(i,this.view.settings.layout);if(!t){e.jumpTo(n);return}e.position!==n&&(this.riffle.start(n,this.view.settings.motion.speed),this.needsRender=!0)}retry(){this.loader?.retry(),this.plain&&this.content.refresh()}update(i){this.applyOptions({...this.options,...i})}setOptions(i){this.applyOptions(i)}applyOptions(i){if(this.disposed)return;let t=this.options,e=this.options=Xs(i),n=su(t,e);if(!n.length)return;(n.includes("label")||n.includes("formatPageLabel"))&&this.applyLabel(),n.includes("spreadQuery")&&this.watchSpreadQuery();let s=this.page,r=n.some(o=>!nu.has(o)),a=n.includes("pages")&&this.pagesKey(e)!==this.lastPagesKey;a&&e.pages.length!==t.pages.length&&(r=!0),a&&!r&&(this.loader?.setSources(e.pages.map(Sn)),this.lastPagesKey=this.pagesKey(e),this.loader&&!this.ready&&this.startPages(this.loader,s,this.pickLayout()),this.needsRender=!0),n.includes("preload")&&this.loader?.setRadius(Sl(this.options.preload)),r&&this.remount(s)}addEventListener(i,t,e){super.addEventListener(i,t,e)}removeEventListener(i,t,e){super.removeEventListener(i,t,e)}dispose(){this.disposed||(this.disposed=!0,this.riffle.stop(),this.setLoop(null),this.abort.abort(),this.spreadMedia?.abort.abort(),this.resizeObserver.disconnect(),this.intersection.disconnect(),this.view?.dispose(),this.view=null,this.loader?.dispose(),this.paper.dispose(),this.renderer?.dispose(),this.renderer?.forceContextLoss(),this.element.remove())}pickLayout(){let i=this.options.layout??"auto";return i!=="auto"?i:this.spreadMedia?.list.matches?"spread":"single"}watchSpreadQuery(){this.spreadMedia?.abort.abort();let i=window.matchMedia(this.options.spreadQuery??tu),t=new AbortController;i.addEventListener("change",()=>this.remount(),{signal:t.signal}),this.spreadMedia={list:i,abort:t}}remount(i=this.page){if(this.disposed)return;this.riffle.stop();let t=this.view?.engine instanceof qh;this.view?.dispose(),this.view=null;let e=this.pickLayout(),n=iu(this.options,e,this.motionMedia.matches);this.element.dataset.layout=e;let s=this.lastPagesKey!==this.pagesKey(this.options);this.lastPagesKey=this.pagesKey(this.options),this.loader?.setSources(this.options.pages.map(Sn)),s&&this.loader&&this.renderer&&!this.options.plain&&(this.resetReady(),this.startPages(this.loader,i,e)),this.view=this.renderer&&!this.options.plain?this.createScene(this.renderer,i,e,n):this.createPlain(i,e,n,t),this.layoutBox(),this.needsRender=!0}createPlain(i,t,e,n){this.loader?.dispose(),this.loader=null,n||this.resetReady(),this.element.dataset.plain="",this.canvas.style.display="none";let{drag:s,click:r}=e.interaction;this.hitArea.style.cursor=s||r?"pointer":"default";let a=new qh({hitArea:this.hitArea,settings:e,pageCount:this.options.pages.length,position:this.pageToPosition(i,t)});return{engine:a,scene:null,camera:null,framing:du(t,e.pageAspect),settings:e,dispose:()=>a.dispose()}}createScene(i,t,e,n){delete this.element.dataset.plain,this.canvas.style.display="block",this.content.place(null),this.loader||this.loadPages(i,t,e),this.loader?.setWrap(e==="single"&&n.loop);let s=uu(e,n.pageAspect),{drag:r,click:a,hold:o}=n.interaction;this.hitArea.style.cursor=r?"grab":a||o?"pointer":"default";let l=new xs,c=new De(40,1,Math.max(.1,s.distance-1.8),s.distance+2);c.position.set(s.eye.x,s.eye.y,s.distance),c.lookAt(s.eye.x,s.eye.y,0);let{ambient:u,sun:p,shadows:d}=n.lighting;l.add(new Rs(u.sky,u.ground,u.intensity));let h=new Is(p.color,p.intensity);h.position.set(...p.position),h.castShadow=d,e==="single"&&(h.shadow.intensity=.4),h.shadow.mapSize.set(n.lighting.shadowMapSize,n.lighting.shadowMapSize),Object.assign(h.shadow.camera,s.shadow,{near:.5,far:12}),h.shadow.camera.updateProjectionMatrix(),h.shadow.bias=-.001,l.add(h,h.target);let g={spineContact:{value:new B(1,0,0)},lightDirection:{value:h.position.clone().sub(h.target.position).normalize()},origin:{value:new B}},y=null;e==="spread"&&d&&n.lighting.floorShadow>0&&(y=new Fe(new oi(8,8),new ws({opacity:n.lighting.floorShadow})),y.material.onBeforeCompile=M=>{M.fragmentShader=El(M.fragmentShader)},y.position.z=-1e-5,y.receiveShadow=!0,l.add(y));let f=this.paper.blank,m=this.options.pages.map((M,T)=>this.loader?.textures[T]??f),S={input:{element:this.hitArea,ray:(M,T,E)=>hu(c,this.canvas,M,T,E),covers:()=>!0},settings:n,textures:m,blank:e==="single"?this.paper.back(n.paper.backColor):f,pattern:this.paper.grain(n,i),shared:Rl(i),position:this.pageToPosition(t,e),metrics:this.metrics,shading:g,requestFrame:()=>{}},A=e==="spread"?new Su(S):new yu(S);return l.add(A.group),A.update(performance.now()),{engine:A,scene:l,camera:c,framing:s,settings:n,dispose:()=>{A.dispose(),h.shadow.dispose(),y?.geometry.dispose(),y?.material.dispose()}}}layoutBox(){if(!this.view)return;let{element:i}=this,{framing:t,settings:e,camera:n}=this.view;i.style.height="100%";let s=i.clientWidth,r=i.clientHeight;if(!s)return;let a=y0(t,s,r,e.bleed);if(r||(i.style.height=`${Math.round(a.height)}px`),this.metrics.dragWidth=t.dragWidth*a.scale,this.hitBox=a.box,this.placeHitArea(),this.needsRender=!0,!n||!this.renderer){this.content.place(a.box);return}let o=i.getBoundingClientRect(),l=o.width/i.offsetWidth||1,c=o.height/i.offsetHeight||1,u=o.left+window.scrollX,p=o.top+window.scrollY,d=document.documentElement.clientWidth,h=Math.max(a.view.x,-u/l),g=Math.min(a.view.x+a.view.width,(d-u)/l),y=Math.max(a.view.y,-p/c),f=a.view.y+a.view.height,m={x:h,y,width:Math.max(1,g-h),height:Math.max(1,f-y)},S=X=>`${Math.round(X*100)/100}px`;Object.assign(this.canvas.style,{left:S(m.x),top:S(m.y),width:S(m.width),height:S(m.height)});let A=Math.min(devicePixelRatio,e.maxPixelRatio),M=Math.sqrt(15e6/Math.max(1,m.width*m.height));this.renderer.setPixelRatio(Math.min(A,M)),this.renderer.setSize(Math.max(1,Math.round(m.width)),Math.max(1,Math.round(m.height)),!1);let{eye:T,view:E,distance:_}=t,b=Math.max(T.x-E.x,E.x+E.width-T.x),U=Math.max(T.y-E.y,E.y+E.height-T.y),I=a.scale;n.fov=2*Math.atan(U/_)*180/Math.PI,n.aspect=b/U;let D=a.view.x+(T.x-b-E.x)*I,z=a.view.y+(E.y+E.height-(T.y+U))*I;n.setViewOffset(2*b*I,2*U*I,m.x-D,m.y-z,m.width,m.height),n.updateProjectionMatrix()}pagesKey(i){return i.pages.map(t=>Ti(Sn(t))).join(`
-`)}loadPages(i,t,e){this.loader?.dispose();let n=new _u(this.options.pages.map(Sn),i,Sl(this.options.preload),{onLoad:(s,r)=>{this.loader===n&&(this.view?.engine.setPageTexture(s,r),this.needsRender=!0,queueMicrotask(()=>{this.loader===n&&!this.disposed&&this.pageLoaded(s)}))},onUnload:s=>{this.loader===n&&(this.view?.engine.setPageTexture(s,this.paper.blank),this.needsRender=!0)},onError:(s,r)=>this.fail(r,s)});this.loader=n,this.inView="",this.resetReady(),this.startPages(n,t,e)}startPages(i,t,e){let n=++this.loadVersion,s=[t-1,t,t+1,t+2],r=this.pagesAt(this.pageToPosition(t,e),e);i.start(r[0]??t,r[r.length-1]??t,s).then(()=>{this.loader!==i||this.disposed||n!==this.loadVersion||(this.ready=!0,this.needsRender=!0)})}inView="";followReader(i,t){if(!this.loader)return;let{from:e,to:n}=i.pagesInView(),s=this.pagesAt(i.position,t)[0]??n,r=`${e}:${n}:${s}`;r!==this.inView&&(this.inView=r,this.loader.focus(e,n,s))}resetReady(){this.ready=!1,this.element.dataset.state="loading"}pageLoaded(i){this.options.onPageLoad?.(i),this.dispatchEvent(new CustomEvent("pageload",{detail:{page:i}}))}fail(i,t){this.options.onError?this.options.onError(i,t):console.warn("[leafthrough]",i),this.dispatchEvent(new CustomEvent("error",{detail:{error:i,page:t}}))}pageToPosition(i,t){return fu(i,t,this.options.pages.length)}pagesAt(i,t){return Al(i,t,this.options.pages.length)}detail(){let i=this.view?.settings.layout??this.pickLayout();return pu(this.view?.engine.position??0,i,this.options.pages.length)}lastDetailKey="";emitPageChange(){let i=this.detail(),t=`${i.layout}:${i.visiblePages.join(",")}/${i.pageCount}`;if(t===this.lastDetailKey)return;let e=!this.lastDetailKey;this.lastDetailKey=t,this.live.textContent=(this.options.formatPageLabel??vl)(i),!e&&(this.options.onPageChange?.(i),this.dispatchEvent(new CustomEvent("pagechange",{detail:i})))}syncContent(i){let{visiblePages:t,pageCount:e,layout:n}=this.detail(),s=this.options.formatPageLabel??vl;this.content.show({pages:this.options.pages,visiblePages:t,layout:n,plain:this.plain,label:r=>s({page:r,visiblePages:[r],pageCount:e,layout:n}),paper:`#${Ml(i.settings.paper.backColor)}`})}applyLabel(){this.element.setAttribute("aria-label",this.options.label??"Magazine"),this.lastDetailKey=""}bindKeyboard(){gu(this.element,()=>this.view?.settings.interaction.keyboard,{next:()=>this.next(),prev:()=>this.prev(),first:()=>this.goTo(0),last:()=>this.goTo(this.pageCount-1)},this.abort.signal)}syncLoop(){let i=this.visible&&!document.hidden&&!this.disposed;i!==this.running&&(this.running=i,this.setLoop(i?t=>this.frame(t):null),i&&(this.needsRender=!0))}setLoop(i){if(this.renderer)return this.renderer.setAnimationLoop(i);if(cancelAnimationFrame(this.frameRequest),!i)return;let t=e=>{this.frameRequest=requestAnimationFrame(t),i(e)};this.frameRequest=requestAnimationFrame(t)}placeHitArea(){let i=this.hitBox,t=this.view?.engine.activeSide??"both";if(!i)return;this.hitSide=t;let e=t==="both"?1:.5,n=s=>`${Math.round(s*100)/100}px`;Object.assign(this.hitArea.style,{left:n(t==="right"?i.x+i.width/2:i.x),top:n(i.y),width:n(i.width*e),height:n(i.height)})}frame(i){let t=this.view;if(!t)return;this.riffle.step(i,t.engine);let e=t.engine.update(i);this.followReader(t.engine,t.settings.layout),t.engine.activeSide!==this.hitSide&&this.placeHitArea(),(e||this.needsRender)&&(this.renderer&&t.scene&&t.camera&&(this.renderer.shadowMap.needsUpdate=!0,this.renderer.render(t.scene,t.camera)),this.needsRender=!1,this.ready&&this.element.dataset.state!=="ready"&&(this.element.dataset.state="ready",this.canvas.style.opacity="1",this.options.onReady?.(),this.dispatchEvent(new CustomEvent("ready")))),this.emitPageChange(),this.syncContent(t)}};function q0(i){let t;try{t=new La({canvas:i,antialias:!0,alpha:!0})}catch{return null}return t.outputColorSpace=le,t.shadowMap.enabled=!0,t.shadowMap.type=h0()?yo:dn,t.shadowMap.autoUpdate=!1,t}var Ha=class{constructor({src:t,livingFrame:e}){this.original=t,this.bounds=e,this.canvas=document.createElement("canvas"),this.canvas.width=t.width,this.canvas.height=t.height,this.context=this.canvas.getContext("2d"),this.context.drawImage(t,0,0),this.texture=new ai(this.canvas),this.texture.colorSpace=le,this.texture.generateMipmaps=!1,this.texture.minFilter=we,this.elapsed=0,this.lastFrame=null,this.enabled=!1,this.hasEffect=!1}render(t,e){if(!e)return this.lastFrame=null,!1;if(!this.enabled&&!this.hasEffect)return!1;let n=this.lastFrame===null?0:t-this.lastFrame;if(this.enabled&&this.lastFrame!==null&&n<45)return!1;let{x:s,y:r,w:a,h:o}=this.bounds,l=this.context;if(l.drawImage(this.original,s,r,a,o,s,r,a,o),this.enabled){this.elapsed+=Math.min(n,70),this.lastFrame=t;let c=this.elapsed*2*Math.PI/5400,u=s+a*(.5-.42*Math.cos(c)),p=r+o*(.4+.21*Math.sin(c)),d=.26*Math.min(this.elapsed/650,1),h=l.createRadialGradient(u,p,0,u,p,Math.max(a,o)*.72);h.addColorStop(0,`rgba(255,249,230,${d})`),h.addColorStop(.5,`rgba(255,249,230,${d*.44})`),h.addColorStop(1,"rgba(255,249,230,0)"),l.fillStyle=h,l.fillRect(s,r,a,o)}else this.lastFrame=null,this.elapsed=0;return this.hasEffect=this.enabled,this.texture.needsUpdate=!0,!0}dispose(){this.texture.dispose()}},Cl=class extends Ha{constructor(t){super(t),this.video=document.createElement("video"),this.video.className="gift-reader-video-source",this.video.setAttribute("aria-hidden","true"),this.video.loop=!0,this.video.muted=!0,this.video.defaultMuted=!0,this.video.playsInline=!0,this.video.preload="none",this.grayscale=t.motionVideo.grayscale;let[e,n,s]=this.context.getImageData(1,this.canvas.height-2,1,1).data;this.paperColor=`rgb(${e},${n},${s})`,this.url=URL.createObjectURL(t.motionVideo.file),this.video.src=this.url,this.playRequest=null,this.failed=!1,this.videoTime=null}play(){if(this.playRequest||this.failed||!this.video.paused)return;let t=this.video.play();this.playRequest=t,t.then(()=>{this.playRequest===t&&(this.playRequest=null)},e=>{this.playRequest===t&&(this.playRequest=null,e.name==="NotAllowedError"?this.onBlocked?.():e.name!=="AbortError"&&(this.failed=!0))})}pause(){(this.playRequest||!this.video.paused)&&this.video.pause(),this.playRequest=null}render(t,e){let{x:n,y:s,w:r,h:a}=this.bounds;if(!e||!this.enabled)return this.pause(),!this.enabled&&this.hasEffect?(this.context.drawImage(this.original,n,s,r,a,n,s,r,a),this.texture.needsUpdate=!0,this.hasEffect=!1,this.videoTime=null,!0):!1;this.play();let o=this.video.currentTime;if(this.video.readyState<2||this.video.seeking||this.video.paused||o===this.videoTime||this.lastFrame!==null&&t-this.lastFrame<38)return!1;let l=this.context,c=Math.min(r/this.video.videoWidth,a/this.video.videoHeight),u=this.video.videoWidth*c,p=this.video.videoHeight*c;return(r-u>.5||a-p>.5)&&(l.fillStyle=this.paperColor,l.fillRect(n,s,r,a)),this.grayscale&&(l.filter="grayscale(1)"),l.drawImage(this.video,n+(r-u)/2,s+(a-p)/2,u,p),l.filter="none",this.videoTime=o,this.lastFrame=t,this.hasEffect=!0,this.texture.needsUpdate=!0,!0}dispose(){this.pause(),this.video.remove(),this.video.removeAttribute("src"),this.video.load(),URL.revokeObjectURL(this.url),super.dispose()}},Pl=class extends ka{syncLoop(){if(super.syncLoop(),!this.running)for(let t of this.motions?.values()??[])t.pause?.()}frame(t){if(!this.plain&&this.motions){let e=this.turning?[]:this.visiblePages;for(let[n,s]of this.motions)s.render(t,e.includes(n))&&(this.needsRender=!0)}super.frame(t)}dispose(){this.motionControls?.abort();for(let t of this.motions?.values()??[])t.dispose();this.motions?.clear(),this.photo=null,super.dispose()}};window.mountNewspaper=function(i,t,e,n,s,r,a,o){let l=({visiblePages:h,pageCount:g})=>"\u0421\u0442\u0440. "+h.map(y=>y+1).join("\u2013")+" \u0438\u0437 "+g;function c(h){n.disabled=h.visiblePages.includes(0),s.disabled=h.visiblePages.includes(h.pageCount-1),r.textContent=l(h),a?.(h)}let u=new Map;if(o)for(let[h,g]of t.entries())g.motionVideo&&g.livingFrame?u.set(h,new Cl(g)):g.livingFrame&&u.set(h,new Ha(g));let p=u.size?Pl:ka,d=new p(i,{pages:t.map((h,g)=>u.has(g)?{...h,src:u.get(g).texture}:h),label:e,pageAspect:297/210,layout:"auto",spreadQuery:"(orientation: landscape), (min-width: 900px)",loop:!1,maxPixelRatio:2,paper:{showThrough:.025,inkGloss:.12,grainStrength:.07},lighting:{shadowMapSize:1024},motion:{commitThreshold:.32},interaction:{hold:!1},formatPageLabel:l,onPageChange:c});if(o&&(o.hidden=!u.size||d.plain),u.size&&(d.motions=u,d.photo=u.get(0)??u.values().next().value,!d.plain)){d.motionControls=new AbortController;let{signal:h}=d.motionControls,g=y=>{o.dataset.playing=String(y),o.textContent=y?"\u041F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0432\u0438\u0434\u0435\u043E":"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u0432\u0438\u0434\u0435\u043E";for(let f of u.values())f.enabled=y,y||f.pause?.();if(y&&!d.turning&&!document.hidden)for(let f of d.visiblePages)u.get(f)?.play?.()};for(let y of u.values())y.video&&i.append(y.video),y.onBlocked=()=>g(!1);g(!0),o.addEventListener("click",()=>g(o.dataset.playing!=="true"),{signal:h})}return c(d),n.onclick=()=>d.prev(),s.onclick=()=>d.next(),d};})();
+`)}loadPages(i,t,e){this.loader?.dispose();let n=new _u(this.options.pages.map(Sn),i,Sl(this.options.preload),{onLoad:(s,r)=>{this.loader===n&&(this.view?.engine.setPageTexture(s,r),this.needsRender=!0,queueMicrotask(()=>{this.loader===n&&!this.disposed&&this.pageLoaded(s)}))},onUnload:s=>{this.loader===n&&(this.view?.engine.setPageTexture(s,this.paper.blank),this.needsRender=!0)},onError:(s,r)=>this.fail(r,s)});this.loader=n,this.inView="",this.resetReady(),this.startPages(n,t,e)}startPages(i,t,e){let n=++this.loadVersion,s=[t-1,t,t+1,t+2],r=this.pagesAt(this.pageToPosition(t,e),e);i.start(r[0]??t,r[r.length-1]??t,s).then(()=>{this.loader!==i||this.disposed||n!==this.loadVersion||(this.ready=!0,this.needsRender=!0)})}inView="";followReader(i,t){if(!this.loader)return;let{from:e,to:n}=i.pagesInView(),s=this.pagesAt(i.position,t)[0]??n,r=`${e}:${n}:${s}`;r!==this.inView&&(this.inView=r,this.loader.focus(e,n,s))}resetReady(){this.ready=!1,this.element.dataset.state="loading"}pageLoaded(i){this.options.onPageLoad?.(i),this.dispatchEvent(new CustomEvent("pageload",{detail:{page:i}}))}fail(i,t){this.options.onError?this.options.onError(i,t):console.warn("[leafthrough]",i),this.dispatchEvent(new CustomEvent("error",{detail:{error:i,page:t}}))}pageToPosition(i,t){return fu(i,t,this.options.pages.length)}pagesAt(i,t){return Al(i,t,this.options.pages.length)}detail(){let i=this.view?.settings.layout??this.pickLayout();return pu(this.view?.engine.position??0,i,this.options.pages.length)}lastDetailKey="";emitPageChange(){let i=this.detail(),t=`${i.layout}:${i.visiblePages.join(",")}/${i.pageCount}`;if(t===this.lastDetailKey)return;let e=!this.lastDetailKey;this.lastDetailKey=t,this.live.textContent=(this.options.formatPageLabel??vl)(i),!e&&(this.options.onPageChange?.(i),this.dispatchEvent(new CustomEvent("pagechange",{detail:i})))}syncContent(i){let{visiblePages:t,pageCount:e,layout:n}=this.detail(),s=this.options.formatPageLabel??vl;this.content.show({pages:this.options.pages,visiblePages:t,layout:n,plain:this.plain,label:r=>s({page:r,visiblePages:[r],pageCount:e,layout:n}),paper:`#${Ml(i.settings.paper.backColor)}`})}applyLabel(){this.element.setAttribute("aria-label",this.options.label??"Magazine"),this.lastDetailKey=""}bindKeyboard(){gu(this.element,()=>this.view?.settings.interaction.keyboard,{next:()=>this.next(),prev:()=>this.prev(),first:()=>this.goTo(0),last:()=>this.goTo(this.pageCount-1)},this.abort.signal)}syncLoop(){let i=this.visible&&!document.hidden&&!this.disposed;i!==this.running&&(this.running=i,this.setLoop(i?t=>this.frame(t):null),i&&(this.needsRender=!0))}setLoop(i){if(this.renderer)return this.renderer.setAnimationLoop(i);if(cancelAnimationFrame(this.frameRequest),!i)return;let t=e=>{this.frameRequest=requestAnimationFrame(t),i(e)};this.frameRequest=requestAnimationFrame(t)}placeHitArea(){let i=this.hitBox,t=this.view?.engine.activeSide??"both";if(!i)return;this.hitSide=t;let e=t==="both"?1:.5,n=s=>`${Math.round(s*100)/100}px`;Object.assign(this.hitArea.style,{left:n(t==="right"?i.x+i.width/2:i.x),top:n(i.y),width:n(i.width*e),height:n(i.height)})}frame(i){let t=this.view;if(!t)return;this.riffle.step(i,t.engine);let e=t.engine.update(i);this.followReader(t.engine,t.settings.layout),t.engine.activeSide!==this.hitSide&&this.placeHitArea(),(e||this.needsRender)&&(this.renderer&&t.scene&&t.camera&&(this.renderer.shadowMap.needsUpdate=!0,this.renderer.render(t.scene,t.camera)),this.needsRender=!1,this.ready&&this.element.dataset.state!=="ready"&&(this.element.dataset.state="ready",this.canvas.style.opacity="1",this.options.onReady?.(),this.dispatchEvent(new CustomEvent("ready")))),this.emitPageChange(),this.syncContent(t)}};function q0(i){let t;try{t=new La({canvas:i,antialias:!0,alpha:!0})}catch{return null}return t.outputColorSpace=le,t.shadowMap.enabled=!0,t.shadowMap.type=h0()?yo:dn,t.shadowMap.autoUpdate=!1,t}var Ha=class{constructor({src:t,livingFrame:e}){this.original=t,this.bounds=e,this.canvas=document.createElement("canvas"),this.canvas.width=t.width,this.canvas.height=t.height,this.context=this.canvas.getContext("2d"),this.context.drawImage(t,0,0),this.texture=new ai(this.canvas),this.texture.colorSpace=le,this.texture.generateMipmaps=!1,this.texture.minFilter=we,this.elapsed=0,this.lastFrame=null,this.enabled=!1,this.hasEffect=!1}render(t,e){if(!e)return this.lastFrame=null,!1;if(!this.enabled&&!this.hasEffect)return!1;let n=this.lastFrame===null?0:t-this.lastFrame;if(this.enabled&&this.lastFrame!==null&&n<45)return!1;let{x:s,y:r,w:a,h:o}=this.bounds,l=this.context;if(l.drawImage(this.original,s,r,a,o,s,r,a,o),this.enabled){this.elapsed+=Math.min(n,70),this.lastFrame=t;let c=this.elapsed*2*Math.PI/5400,u=s+a*(.5-.42*Math.cos(c)),p=r+o*(.4+.21*Math.sin(c)),d=.26*Math.min(this.elapsed/650,1),h=l.createRadialGradient(u,p,0,u,p,Math.max(a,o)*.72);h.addColorStop(0,`rgba(255,249,230,${d})`),h.addColorStop(.5,`rgba(255,249,230,${d*.44})`),h.addColorStop(1,"rgba(255,249,230,0)"),l.fillStyle=h,l.fillRect(s,r,a,o)}else this.lastFrame=null,this.elapsed=0;return this.hasEffect=this.enabled,this.texture.needsUpdate=!0,!0}dispose(){this.texture.dispose()}},Cl=class extends Ha{constructor(t){super(t),this.video=document.createElement("video"),this.video.className="gift-reader-video-source",this.video.setAttribute("aria-hidden","true"),this.video.loop=!0,this.video.muted=!0,this.video.defaultMuted=!0,this.video.playsInline=!0,this.video.preload="none",this.grayscale=t.motionVideo.grayscale;let[e,n,s]=this.context.getImageData(1,this.canvas.height-2,1,1).data;this.paperColor=`rgb(${e},${n},${s})`,this.url=URL.createObjectURL(t.motionVideo.file),this.video.src=this.url,this.playRequest=null,this.failed=!1,this.videoTime=null}play(){if(this.playRequest||this.failed||!this.video.paused)return;let t=this.video.play();this.playRequest=t,t.then(()=>{this.playRequest===t&&(this.playRequest=null)},e=>{this.playRequest===t&&(this.playRequest=null,e.name==="NotAllowedError"?this.onBlocked?.():e.name!=="AbortError"&&(this.failed=!0))})}pause(){(this.playRequest||!this.video.paused)&&this.video.pause(),this.playRequest=null}render(t,e){let{x:n,y:s,w:r,h:a}=this.bounds;if(!e||!this.enabled)return this.pause(),!this.enabled&&this.hasEffect?(this.context.drawImage(this.original,n,s,r,a,n,s,r,a),this.texture.needsUpdate=!0,this.hasEffect=!1,this.videoTime=null,!0):!1;this.play();let o=this.video.currentTime;if(this.video.readyState<2||this.video.seeking||this.video.paused||o===this.videoTime||this.lastFrame!==null&&t-this.lastFrame<38)return!1;let l=this.context,c=(this.bounds.crop?Math.max:Math.min)(r/this.video.videoWidth,a/this.video.videoHeight),u=this.video.videoWidth*c,p=this.video.videoHeight*c;return(r-u>.5||a-p>.5)&&(l.fillStyle=this.paperColor,l.fillRect(n,s,r,a)),this.grayscale&&(l.filter="grayscale(1)"),(this.bounds.crop?l.drawImage(this.video,(u-r)/(2*c),(p-a)/(2*c),r/c,a/c,n,s,r,a):l.drawImage(this.video,n+(r-u)/2,s+(a-p)/2,u,p)),l.filter="none",this.videoTime=o,this.lastFrame=t,this.hasEffect=!0,this.texture.needsUpdate=!0,!0}dispose(){this.pause(),this.video.remove(),this.video.removeAttribute("src"),this.video.load(),URL.revokeObjectURL(this.url),super.dispose()}},Pl=class extends ka{syncLoop(){if(super.syncLoop(),!this.running)for(let t of this.motions?.values()??[])t.pause?.()}frame(t){if(!this.plain&&this.motions){let e=this.turning?[]:this.visiblePages;for(let[n,s]of this.motions)s.render(t,e.includes(n))&&(this.needsRender=!0)}super.frame(t)}dispose(){this.motionControls?.abort();for(let t of this.motions?.values()??[])t.dispose();this.motions?.clear(),this.photo=null,super.dispose()}};window.mountNewspaper=function(i,t,e,n,s,r,a,o){let l=({visiblePages:h,pageCount:g})=>"\u0421\u0442\u0440. "+h.map(y=>y+1).join("\u2013")+" \u0438\u0437 "+g;function c(h){n.disabled=h.visiblePages.includes(0),s.disabled=h.visiblePages.includes(h.pageCount-1),r.textContent=l(h),a?.(h)}let u=new Map;if(o)for(let[h,g]of t.entries())g.motionVideo&&g.livingFrame?u.set(h,new Cl(g)):g.livingFrame&&u.set(h,new Ha(g));let p=u.size?Pl:ka,d=new p(i,{pages:t.map((h,g)=>u.has(g)?{...h,src:u.get(g).texture}:h),label:e,pageAspect:297/210,layout:"auto",spreadQuery:"(orientation: landscape), (min-width: 900px)",loop:!1,maxPixelRatio:2,paper:{showThrough:.025,inkGloss:.12,grainStrength:.07},lighting:{shadowMapSize:1024},motion:{commitThreshold:.32},interaction:{hold:!1},formatPageLabel:l,onPageChange:c});if(o&&(o.hidden=!u.size||d.plain),u.size&&(d.motions=u,d.photo=u.get(0)??u.values().next().value,!d.plain)){d.motionControls=new AbortController;let{signal:h}=d.motionControls,g=y=>{o.dataset.playing=String(y),o.textContent=y?"\u041F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0432\u0438\u0434\u0435\u043E":"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u0432\u0438\u0434\u0435\u043E";for(let f of u.values())f.enabled=y,y||f.pause?.();if(y&&!d.turning&&!document.hidden)for(let f of d.visiblePages)u.get(f)?.play?.()};for(let y of u.values())y.video&&i.append(y.video),y.onBlocked=()=>g(!1);g(!0),o.addEventListener("click",()=>g(o.dataset.playing!=="true"),{signal:h})}return c(d),n.onclick=()=>d.prev(),s.onclick=()=>d.next(),d};})();
 </script>
 <script>
 'use strict';
@@ -7478,110 +7512,98 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const photoLimit = 6;
   const peopleLimit = 10;
   const personNameLimit = 60;
+  const summaryEntryLimit = 120;
   const articleLimits = {
-    intro:1200, traits:1800, achievement:2200, memory:3000, tradition:1800,
-    team:2200, day:2000, ritual:1500, future:1800, wish:1500
+    traits:1800, achievement:2200, memory:3000, funny:1800, tradition:1800,
+    future:1800, place:1500, ritual:1500, lesson:1500, gratitude:1500, wish:1500
   };
   const subjectChoices = [
-    {value:'person', label:'Об одном человеке', note:'Портрет героя, общие истории и личное письмо.'},
-    {value:'group', label:'О семье или группе людей', note:'Близкие, друзья или команда. У каждого может быть своё место в выпуске.'}
+    {value:'person', label:'Об одном человеке'},
+    {value:'group', label:'О паре, семье, друзьях или команде'}
   ];
   const occasions = {
     'new-year': {
       label:'Новый год',
-      intro:['С какого момента уходящего года начнём выпуск?', 'Какой момент лучше всего открывает историю вашего года?'],
-      opener:'Выберите конкретную сцену или новость, с которой хочется подвести итоги.',
-      wish:['Что хотите сказать этому человеку в новом году?', 'С какими словами вы хотите встретить новый год вместе?'],
-      closer:'Напишите настоящее пожелание на следующий год.',
       finalHeads:['Пожелание на новый год','Слово в канун Нового года','Новогодняя совиная почта']
     },
     birthday: {
       label:'День рождения',
-      intro:['С чего начнём выпуск ко дню рождения?', 'Чей день рождения вы отмечаете и как хочется открыть этот выпуск?'],
-      opener:'Вспомните момент, деталь или причину, по которой вам важно отметить этот день.',
-      wish:['Что вы хотите пожелать этому человеку в день рождения?', 'С какими словами вы хотите поздравить именинника от всех?'],
-      closer:'Можно написать то, что давно хотелось сказать лично.',
       finalHeads:['С днём рождения','Поздравление к празднику','Поздравление совиной почтой']
     },
     christmas: {
       label:'Рождество',
-      intro:['Какая деталь сразу напоминает вам о Рождестве с этим человеком?', 'С какой сцены начинается ваше Рождество?'],
-      opener:'Вспомните конкретное место, момент или то, что вы делаете вместе.',
-      wish:['Что вы хотите сказать этому человеку на Рождество?', 'Какие слова хотите оставить близким в конце рождественского выпуска?'],
-      closer:'Обратитесь к ним так, как сказали бы при встрече.',
       finalHeads:['Рождественское пожелание','Несколько слов к празднику','Рождественская совиная почта']
     },
     birth: {
       label:'Рождение ребёнка',
-      intro:['Чьё рождение вы отмечаете и с чего началась эта история?', 'Как вы узнали о пополнении и что запомнили первым?'],
-      opener:'Можно назвать ребёнка, дату и близких, которым вы сообщили новость.',
-      wish:['Какие слова вы хотите оставить ребёнку или его родителям?', 'Какие слова вы хотите оставить ребёнку от всех близких?'],
-      closer:'Это обращение можно будет прочитать и спустя годы.',
       finalHeads:['Письмо на будущее','Напутствие на добрую память','Письмо, которое дождётся вас']
     },
     custom: {
       label:'Свой повод',
-      intro:['Что случилось и почему вам хочется посвятить этому выпуск?', 'Что произошло и почему это важно для всех, кто попадёт в выпуск?'],
-      opener:'Назовите событие и вспомните деталь, с которой можно начать первую полосу.',
-      wish:['Что вы хотите сказать этому человеку по этому случаю?', 'Какие слова хочется оставить всем, о ком этот выпуск?'],
-      closer:'Напишите личное обращение к тем, кому предназначен выпуск.',
       finalHeads:['Несколько слов лично','Слово от близких','Письмо с совиной почтой']
     }
   };
   const subjectQuestion = {
     key:'subject', label:'Герои выпуска', title:'О ком будет ваша газета?',
-    hint:'От этого зависят вопросы, которые вам задаст редакция.', options:subjectChoices
+    options:subjectChoices
   };
   const occasionQuestion = {
     key:'occasion', label:'Повод', title:'Какой повод у этого выпуска?',
-    hint:'Повод подскажет, с чего начать историю и какими словами её закончить.',
+    hint:'Повод появится на обложке газеты.',
     options:Object.entries(occasions).map(([value,{label}])=>({value,label}))
   };
   const personQuestions = [
-    {key:'traits', label:'Портрет', title:'Кто этот человек для вас?', hint:'Представьте его тому, кто ещё не знаком с ним. Что о нём нужно знать в первую очередь?', max:520, photo:true, article:true},
-    {key:'achievement', label:'Повод гордиться', title:'Вспомните поступок, которым вы гордитесь', hint:'Что он сделал? Что в этом поступке вам особенно запомнилось?', max:750, photo:true, article:true, optional:true,
-      headlines:['Повод гордиться','Дело говорит за себя','Поступок, достойный первой полосы']},
-    {key:'memory', label:'Общая история', title:'Какую историю о нём хочется рассказать за столом?', hint:'Начните с места и людей. Вспомните, чем всё закончилось.', max:1100, photo:true, article:true, optional:true},
-    {key:'ritual', label:'Узнаваемая деталь', title:'По какой фразе или привычке друзья сразу его узнают?', hint:'Это может быть словечко, жест или что-то, что он всегда делает по-своему. Дословную реплику возьмите в кавычки.', max:500, photo:true, article:true, optional:true,
-      headlines:['Его легко узнать','Характерная черта','Особые приметы героя']}
+    {key:'traits', label:'Портрет', title:'Что меняется, когда этот человек рядом?', hint:'Вспомните момент, когда это было особенно заметно.', photo:true, article:true},
+    {key:'achievement', label:'Таланты и достижения', title:'О каких достижениях или талантах этого человека вам хочется рассказать другим?', hint:'Может, он умеет рассмешить кого угодно, отлично водит машину или потрясающе готовит.', photo:true, article:true, optional:true,
+      headlines:['Таланты, о которых стоит рассказать','Таланты и достижения героя','Особые таланты героя']},
+    {key:'memory', label:'Личная история', title:'Какой историей об этом человеке, которую знаете только вы, вам хочется поделиться?', hint:'Расскажите, что случилось и почему вам запомнился этот момент.', photo:true, article:true, optional:true},
+    {key:'ritual', label:'Узнаваемые детали', title:'Какие привычки, фразы или поступки выделяют этого человека среди других?', hint:'Вспомните что-то, что он говорит или делает по-своему. Точную фразу можно взять в кавычки.', photo:true, article:true, optional:true,
+      headlines:['Его легко узнать','Характерная черта','Особые приметы героя']},
+    {key:'lesson', label:'Чему вы научились', title:'Чему вы научились у этого человека?', hint:'Вспомните навык, привычку или взгляд на жизнь, которые вы у него переняли.', photo:true, article:true, optional:true,
+      headlines:['Чему меня научили','Опыт, который остался со мной','Уроки нашего героя']},
+    {key:'gratitude', label:'Благодарность', title:'За что вам хочется сказать ему спасибо?', hint:'Можно вспомнить конкретный поступок, поддержку или то, что этот человек делает для вас изо дня в день.', photo:true, article:true, optional:true,
+      headlines:['Слова благодарности','Личная благодарность','Спасибо за это']}
   ];
   const groupQuestions = [
-    {key:'people', label:'Участники', title:'Кого упомянуть в выпуске?', hint:'Добавьте членов семьи, друзей или других участников. Можно указать, кто кем приходится.', list:true, max:peopleLimit*(personNameLimit+1)-1, photo:true, article:true,
+    {key:'people', label:'Участники', title:'Кого упомянуть в этом выпуске?', hint:'Можно указать родство или роль в компании.', list:true, photo:true, article:true,
       headlines:['Люди этого выпуска','Наши люди','Герои специального выпуска']},
-    {key:'memory', label:'Любимая история', title:'Какую историю вы пересказываете, хотя все уже знают концовку?', hint:'Кто был рядом? Вспомните, с чего всё началось и почему историю рассказывают снова.', max:1100, photo:true, article:true, optional:true,
-      headlines:['История, которую знают все','Из летописи близких','Эту весть знают все']},
-    {key:'tradition', label:'Праздничная традиция', title:'Что у вас неизменно происходит на празднике?', hint:'Расскажите про одно повторяющееся событие. Кто его обычно затевает?', max:600, photo:true, article:true, optional:true,
-      headlines:['Наша праздничная традиция','Из года в год','Неизменный обычай']},
-    {key:'team', label:'Когда вы были командой', title:'Когда в этом году вы особенно почувствовали, что вы команда?', hint:'Выберите один момент и расскажите, кто и что сделал.', max:750, photo:true, article:true, optional:true,
-      headlines:['Вместе справились','Общее дело','Совместная операция']},
-    {key:'day', label:'Обычный день', title:'Какой обычный день вы бы сохранили на этих страницах?', hint:'Например, воскресный завтрак или дорога домой. Опишите одну сцену, которую хочется помнить.', max:650, photo:true, article:true, optional:true,
-      headlines:['Один обычный день','Заметки об одном дне','Репортаж об обычном дне']},
-    {key:'ritual', label:'Только для своих', title:'Какая фраза или маленький ритуал понятны только вам?', hint:'Расскажите, когда это появилось или почему вы сразу понимаете друг друга. Дословную реплику возьмите в кавычки.', max:500, photo:true, article:true, optional:true,
-      headlines:['Только для своих','Своя примета','Знак для посвящённых']},
-    {key:'future', label:'Следующий выпуск', title:'Какую сцену вы хотели бы увидеть в следующем выпуске?', hint:'Представьте одно совместное событие, о котором хочется однажды написать.', max:600, photo:true, article:true, optional:true,
-      headlines:['В следующем выпуске','Заглянем в будущее','Из предстоящего выпуска']}
+    {key:'memory', label:'Общая история', title:'Какая одна общая история вас всех объединяет?', hint:'Вспомните, с чего всё началось, кто был рядом и почему эта история важна для вас.', photo:true, article:true, optional:true,
+      headlines:['История, которая нас объединяет','Из летописи близких','История, общая для всех']},
+    {key:'hobbies', label:'Увлечения', title:'Кто чем увлекается?', summary:true, article:true, optional:true,
+      headlines:['Кто чем увлекается','Круг интересов','Увлечения наших героев']},
+    {key:'milestones', label:'Достижения года', title:'Чего каждый из участников достиг в этом году?', hint:'Подойдёт и небольшая личная победа.', summary:true, article:true, optional:true,
+      headlines:['Чем запомнился этот год','Личные победы года','Достижения наших героев']},
+    {key:'funny', label:'Смешные случаи', title:'Какой смешной случай произошёл со всеми вами или с кем-то из вас?', photo:true, article:true, optional:true,
+      headlines:['До сих пор смеёмся','Случай, который запомнился','Забавное происшествие']},
+    {key:'sayings', label:'Коронные фразы', title:'Какие коронные фразы есть у участников выпуска?', hint:'Запишите фразы дословно.', summary:true, photo:true, article:true, optional:true,
+      headlines:['Фразы, по которым нас узнают','Ходовые выражения','Фразы наших героев']},
+    {key:'tradition', label:'Общие традиции', title:'Есть ли у вас общие традиции?', hint:'Например, встречаетесь каждую зиму или готовите одно блюдо по особым случаям.', photo:true, article:true, optional:true,
+      headlines:['Наши общие традиции','Из года в год','Обычаи нашей компании']},
+    {key:'habits', label:'Личные привычки', title:'Какие привычки вы замечаете у этих людей?', hint:'Например, кто-то вечно ищет ключи или отвечает на сообщения через неделю.', summary:true, photo:true, article:true, optional:true,
+      headlines:['У каждого свои привычки','Узнаваемые привычки','Особые приметы']},
+    {key:'future', label:'Что впереди', title:'Что бы вы хотели впервые сделать вместе?', hint:'Например, отправиться в поездку, которую давно обсуждаете, или попробовать новое занятие всей компанией.', photo:true, article:true, optional:true,
+      headlines:['Впервые вместе','Планы на будущее','Следующее приключение']},
+    {key:'place', label:'Наше место', title:'Какое место вы считаете своим и почему?', hint:'Это может быть кухня, двор, дача или столик, за которым вы всегда собираетесь.', photo:true, article:true, optional:true,
+      headlines:['Место, которое нас собирает','На карте наших встреч','Точка встречи']},
+    {key:'gratitude', label:'Благодарность', title:'За что бы вы хотели сказать спасибо этим людям?', hint:'Можно поблагодарить всех вместе или назвать по имени тех, чьи поступки или поддержка вам запомнились.', photo:true, article:true, optional:true,
+      headlines:['Слова благодарности','За что мы говорим спасибо','Спасибо нашим героям']}
   ];
 
-  function questionnaireSteps(draft, theme) {
+  function questionnaireSteps(draft) {
     const setup = [subjectQuestion,occasionQuestion];
     if (!draft.subject || !draft.occasionType) return setup;
     const group = draft.subject==='group';
     const occasion = occasions[draft.occasionType];
     const name = {key:'name',label:'Обложка',title:group?'Как назвать героев на обложке?':'Как зовут героя выпуска?',
-      hint:group?'Например, «Семья Орловых» или «Наши друзья». Эта подпись появится на первой полосе.':'Напишите имя, фамилию или знакомое всем обращение. Оно появится на первой полосе.', max:64, photo:true, short:true};
-    const intro = {key:'intro', label:'Первая полоса', title:occasion.intro[Number(group)],
-      hint:occasion.opener, max:520, occasionSpecific:true};
-    const wish = {key:'wish', label:'Заключительное слово', title:occasion.wish[Number(group)],
-      hint:occasion.closer, headlines:occasion.finalHeads, max:600, photo:true, article:true, occasionSpecific:true};
+      hint:group?'Например, «Семья Орловых» или «Наши друзья».':'Подойдёт и знакомое всем прозвище.', max:64, photo:true, short:true};
+    const wish = {key:'wish', label:'Пожелание', title:group?'Что бы вы пожелали этим людям?':'Что бы вы пожелали этому человеку?',
+      headlines:occasion.finalHeads, photo:true, article:true};
     const sender = {key:'sender', label:'Подпись', title:'От кого будет эта газета?', hint:'Эта подпись появится под финальным обращением.', max:65, short:true};
-    const branch = group ? [groupQuestions[0],intro,...groupQuestions.slice(1)] : [intro,...personQuestions];
-    const lore = ['', 'Редакция сохранит это как заметку новогоднего номера.', 'Эта история попадёт в праздничный вестник.'][theme];
+    const branch = group ? groupQuestions : personQuestions;
     return [...setup,...[name,...branch,wish,sender].map(item=>({
       ...item,
       max:articleLimits[item.key] ?? item.max,
-      storage:JSON.stringify([draft.subject,item.key,item.occasionSpecific ? draft.occasionType : '',
-        item.occasionSpecific && draft.occasionType==='custom' ? draft.customOccasion : '']),
-      hint:item.key==='memory' && lore ? `${item.hint} ${lore}` : item.hint,
+      storage:JSON.stringify([draft.subject,item.key]),
     }))];
   }
 
@@ -7597,7 +7619,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   let fontReady, printMetrics, draft, theme, steps, step = 0, busy = false, giftBook, pendingSaved;
   let studioReveal, studioClosing = false, studioFlight, stepEffect;
   let studioEffects = [];
-  let questionEffects = [], departingQuestion;
+  let questionEffects = [], departingQuestion, activeVoice;
+  const voiceMaxSeconds = 90, voiceSampleRate = 16000;
 
   function loadFonts() {
     fontReady ??= Promise.all(Object.entries(fontFiles).map(async ([style, base64]) => {
@@ -7609,6 +7632,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   function setView(view) {
+    activeVoice?.cancel();
     const heading = {questions:'heading',review:'review-title',ready:'result-title',reader:'reader-title'}[view];
     const viewChanged = pane.getAttribute('aria-labelledby')!=='gift-'+heading;
     giftBook?.dispose();
@@ -7647,7 +7671,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       ? {step:0, issue:pendingSaved.issue, view:'ready', saved:true}
       : drafts.get(theme);
     pendingSaved = null;
-    steps = questionnaireSteps(draft,theme);
+    steps = questionnaireSteps(draft);
     step = draft.step;
     byId('theme').textContent = TITLES[theme];
     const sample = byId('sample');
@@ -7739,6 +7763,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   function closeStudio(animated) {
+    activeVoice?.cancel();
     if (!animated) { finishCloseStudio(); return; }
     if (studioClosing) return;
     studioClosing = true;
@@ -7780,7 +7805,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   function renderStep(direction=0) {
-    steps = questionnaireSteps(draft,theme);
+    steps = questionnaireSteps(draft);
     const item = steps[step];
     setView('questions');
     renderQuestionContext(step);
@@ -7788,7 +7813,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     byId('step').textContent = step<2 ? `Шаг ${step + 1} из 2` : `Вопрос ${step - 1} из ${steps.length - 2}`;
     byId('topic').textContent = item.label;
     question.textContent = item.title;
-    byId('hint').textContent = item.hint + (item.optional ? ' Можно пропустить.' : '');
+    byId('hint').textContent = item.hint ?? '';
+    byId('hint').hidden = !item.hint;
     const progress = steps.map((_, index) => {
       const bar = document.createElement('span');
       if (index <= step) bar.dataset.done = '';
@@ -7802,6 +7828,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     updateQuestionAction(item);
     if (item.options) renderChoices(item);
     else if (item.list) renderPeople(item);
+    else if (item.summary) renderSummary(item);
     else renderTextAnswer(item);
     if (item.photo) renderQuestionPhoto(item);
     question.focus({preventScroll:true});
@@ -7822,6 +7849,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (item.key==='subject') return subjectChoices.find(choice=>choice.value===draft.subject)?.label ?? '';
     if (item.key==='occasion') return occasionValue();
     const value = draft.answers[item.storage] ?? '';
+    if (item.summary) return summaryPeople().flatMap(({name,key})=>{
+      const detail = value[key]?.trim();
+      return detail ? [`${name} — ${detail}`] : [];
+    }).join('\n');
     return item.list ? value.split('\n').map(name=>name.trim()).filter(Boolean).join('\n') : value;
   }
 
@@ -7846,16 +7877,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       input.name = 'gift-choice';
       input.value = option.value;
       input.checked = option.value===selected;
-      const copy = document.createElement('span');
       const caption = document.createElement('strong');
       caption.textContent = option.label;
-      copy.append(caption);
-      if (option.note) {
-        const detail = document.createElement('small');
-        detail.textContent = option.note;
-        copy.append(detail);
-      }
-      label.append(input,copy);
+      label.append(input,caption);
       group.append(label);
     }
     field.append(group);
@@ -7933,6 +7957,43 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     render();
   }
 
+  function summaryPeople() {
+    const roster = steps.find(item=>item.key==='people');
+    const occurrences = new Map();
+    return answerValue(roster).split('\n').filter(Boolean).map(name=>{
+      const occurrence = (occurrences.get(name) ?? 0)+1;
+      occurrences.set(name,occurrence);
+      return {name,key:JSON.stringify([name,occurrence])};
+    });
+  }
+
+  function renderSummary(item) {
+    const rows = document.createElement('div');
+    rows.className = 'gift-summary';
+    const values = draft.answers[item.storage] ??= {};
+    for (const {name,key} of summaryPeople()) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      label.textContent = name;
+      input.type = 'text';
+      input.maxLength = summaryEntryLimit;
+      input.value = values[key] ?? '';
+      input.setAttribute('aria-describedby','gift-hint gift-error');
+      input.addEventListener('input',()=>{
+        values[key] = input.value;
+        clearAnswerError(input);
+        updateQuestionAction(item);
+      });
+      label.append(input);
+      const row = document.createElement('div');
+      row.className = 'gift-summary-entry';
+      row.append(label);
+      addVoiceControl(input,row,name);
+      rows.append(row);
+    }
+    field.append(rows);
+  }
+
   function renderTextAnswer(item) {
     const input = document.createElement(item.short ? 'input' : 'textarea');
     input.id = 'gift-answer';
@@ -7951,8 +8012,247 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       update();
     });
     update();
-    field.append(input, count);
+    const tools = document.createElement('div');
+    tools.className = 'gift-answer-tools';
+    addVoiceControl(input,tools);
+    tools.append(count);
+    field.append(input,tools);
   }
+
+  async function voiceWav(recording) {
+    const context = new OfflineAudioContext(1,1,voiceSampleRate);
+    const decoded = await context.decodeAudioData(await recording.arrayBuffer());
+    const frames = Math.min(decoded.length,voiceSampleRate*voiceMaxSeconds);
+    if (frames<voiceSampleRate/5) throw new Error('voice_empty');
+    const channels = Array.from({length:decoded.numberOfChannels},(_,index)=>decoded.getChannelData(index));
+    const wave = new DataView(new ArrayBuffer(44+frames*2));
+    for (const [offset,tag] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']]) {
+      for (const [index,char] of [...tag].entries()) wave.setUint8(offset+index,char.charCodeAt(0));
+    }
+    wave.setUint32(4,wave.byteLength-8,true);
+    wave.setUint32(16,16,true);
+    wave.setUint16(20,1,true);
+    wave.setUint16(22,1,true);
+    wave.setUint32(24,voiceSampleRate,true);
+    wave.setUint32(28,voiceSampleRate*2,true);
+    wave.setUint16(32,2,true);
+    wave.setUint16(34,16,true);
+    wave.setUint32(40,frames*2,true);
+    for (let frame=0;frame<frames;frame++) {
+      let sample = 0;
+      for (const channel of channels) sample += channel[frame];
+      wave.setInt16(44+frame*2,Math.min(32767,Math.max(-32768,sample/channels.length*32768)),true);
+    }
+    return wave.buffer;
+  }
+
+  const voiceErrors = {
+    NotAllowedError:'Разрешите доступ к микрофону в настройках сайта или введите ответ вручную.',
+    NotFoundError:'Микрофон не найден. Подключите его или введите ответ вручную.',
+    NotReadableError:'Микрофон сейчас недоступен. Попробуйте ещё раз или введите ответ вручную.',
+    voice_empty:'Речь не разобрана. Попробуйте записать ответ ещё раз.',
+    voice_offline:'Для голосового ввода нужен ключ Polza.ai на сервере. Ответ можно ввести вручную.',
+    voice_key:'Polza.ai не принял ключ. Ответ можно ввести вручную.',
+    voice_balance:'На балансе Polza.ai закончились средства. Ответ можно ввести вручную.',
+    voice_rate:'Достигнут лимит распознавания. Ответ можно ввести вручную.',
+    voice_size:'Запись слишком длинная. Попробуйте надиктовать ответ по частям.',
+    size:'Запись слишком длинная. Попробуйте надиктовать ответ по частям.',
+  };
+
+  function watchVoice(context,stream,canvas,timer) {
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const history = new Float32Array(64);
+    const painter = canvas.getContext('2d');
+    if (!painter) return ()=>source.disconnect();
+    const color = getComputedStyle(canvas).color;
+    const scale = Math.min(window.devicePixelRatio || 1,2);
+    const started = performance.now();
+    let last = 0, frame = 0, head = 0;
+
+    function draw(now) {
+      frame = requestAnimationFrame(draw);
+      if (now-last<40) return;
+      last = now;
+      analyser.getFloatTimeDomainData(samples);
+      let power = 0;
+      for (const sample of samples) power += sample*sample;
+      const rms = Math.sqrt(power/samples.length);
+      history[head] = Math.min(1,Math.sqrt(Math.max(0,rms-.003))*3.3);
+      head = (head+1)%history.length;
+
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const pixels = Math.round(width*scale);
+      if (canvas.width!==pixels || canvas.height!==Math.round(height*scale)) {
+        canvas.width = pixels;
+        canvas.height = Math.round(height*scale);
+      }
+      painter.setTransform(scale,0,0,scale,0,0);
+      painter.clearRect(0,0,width,height);
+      painter.strokeStyle = color;
+      painter.lineWidth = 2;
+      painter.lineCap = 'round';
+      const count = Math.min(history.length,Math.floor(width/4));
+      for (let index=0;index<count;index++) {
+        const position = (head-count+index+history.length)%history.length;
+        const half = .55+history[position]*(height/2-2);
+        const x = width-(count-index)*4+2;
+        painter.globalAlpha = .35+.65*(index+1)/count;
+        painter.beginPath();
+        painter.moveTo(x,height/2-half);
+        painter.lineTo(x,height/2+half);
+        painter.stroke();
+      }
+      const seconds = Math.floor((now-started)/1000);
+      const time = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+      if (timer.textContent!==time) timer.textContent = time;
+    }
+
+    timer.textContent = '0:00';
+    frame = requestAnimationFrame(draw);
+    return ()=>{
+      cancelAnimationFrame(frame);
+      source.disconnect();
+    };
+  }
+
+  const voiceGlyphs = {
+    idle:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3"/>',
+    recording:'<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
+    cancel:'<path d="m7 7 10 10M17 7 7 17"/>',
+  };
+
+  function addVoiceControl(input,parent,person='') {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.OfflineAudioContext) return;
+    const container = document.createElement('div');
+    container.className = 'gift-voice';
+    const button = document.createElement('button');
+    button.className = 'gift-voice-button';
+    button.type = 'button';
+    const wave = document.createElement('canvas');
+    wave.className = 'gift-voice-wave';
+    wave.setAttribute('aria-hidden','true');
+    const timer = document.createElement('span');
+    timer.className = 'gift-voice-timer';
+    timer.setAttribute('aria-hidden','true');
+    const status = document.createElement('span');
+    status.className = 'gift-voice-status';
+    status.setAttribute('role','status');
+    const show = (state,message='',failed=false) => {
+      const action = {idle:'Надиктовать',recording:'Остановить',starting:'Отменить',processing:'Отменить'}[state];
+      const glyph = voiceGlyphs[state] || voiceGlyphs.cancel;
+      button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${glyph}</svg><span class="gift-voice-label">${action}</span>`;
+      button.setAttribute('aria-label',person ? `${action} для участника «${person}»` : action);
+      container.dataset.state = state;
+      status.toggleAttribute('data-error',failed);
+      status.textContent = message;
+    };
+    show('idle');
+    container.append(button,timer,wave,status);
+    parent.append(container);
+
+    button.addEventListener('click',async()=>{
+      if (activeVoice?.button===button) {
+        if (activeVoice.recording()) activeVoice.finish();
+        else activeVoice.cancel();
+        return;
+      }
+      activeVoice?.cancel();
+      if (input.value.length>=input.maxLength) {
+        show('idle','В поле больше нет места. Сократите ответ, чтобы добавить запись.',true);
+        return;
+      }
+
+      const controller = new AbortController();
+      const chunks = [];
+      let stream, recorder, limit, timeout, monitor, stopMeter;
+      const release = () => {
+        clearTimeout(limit);
+        stopMeter?.();
+        stopMeter = null;
+        if (monitor && monitor.state!=='closed') monitor.close().catch(()=>{});
+        monitor = null;
+        stream?.getTracks().forEach(track=>track.stop());
+      };
+      const job = {
+        button,
+        recording:()=>recorder?.state==='recording',
+        finish() {
+          show('processing','Распознаём речь…');
+          recorder.stop();
+          release();
+        },
+        cancel() {
+          activeVoice = null;
+          controller.abort();
+          if (recorder?.state==='recording') recorder.stop();
+          release();
+          clearTimeout(timeout);
+          show('idle');
+        },
+      };
+      activeVoice = job;
+      const fail = reason => {
+        if (activeVoice!==job) return;
+        job.cancel();
+        show('idle',voiceErrors[reason?.message] || voiceErrors[reason?.name] ||
+          'Не удалось расшифровать запись. Попробуйте ещё раз или введите ответ вручную.',true);
+      };
+      show('starting','Включаем микрофон…');
+      try {
+        const AudioMonitor = window.AudioContext || window.webkitAudioContext;
+        if (AudioMonitor) {
+          monitor = new AudioMonitor();
+          monitor.resume().catch(()=>{});
+        }
+        stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1}});
+        if (activeVoice!==job) { release(); return; }
+        recorder = new MediaRecorder(stream);
+        recorder.addEventListener('dataavailable',event=>{ if (event.data.size) chunks.push(event.data); });
+        recorder.addEventListener('error',event=>fail(event.error));
+        recorder.addEventListener('stop',async()=>{
+          release();
+          if (activeVoice!==job) return;
+          if (container.dataset.state!=='processing') show('processing','Распознаём речь…');
+          try {
+            if (!chunks.length) throw new Error('voice_empty');
+            const wav = await voiceWav(new Blob(chunks,{type:recorder.mimeType}));
+            if (activeVoice!==job) return;
+            timeout = setTimeout(()=>controller.abort(),58000);
+            const response = await fetch('/api/voice/transcribe',{method:'POST',headers:{'Content-Type':'audio/wav'},
+              body:wav,signal:controller.signal});
+            const result = await response.json().catch(()=>({}));
+            if (!response.ok || typeof result.text!=='string') throw new Error(result.error || 'voice_unavailable');
+            if (activeVoice!==job || !input.isConnected) return;
+            const text = result.text.trim().replace(input.tagName==='INPUT'?/\s+/gu:/\r\n?/gu,input.tagName==='INPUT'?' ':'\n');
+            if (!text) throw new Error('voice_empty');
+            const value = input.value;
+            const space = value && !/\s$/u.test(value) ? ' ' : '';
+            const room = Math.max(0,input.maxLength-value.length-space.length);
+            const insertion = text.slice(0,room).replace(/[\uD800-\uDBFF]$/u,'').trimEnd();
+            job.cancel();
+            if (insertion) {
+              input.setRangeText(space+insertion,value.length,value.length,'end');
+              input.dispatchEvent(new Event('input',{bubbles:true}));
+            }
+            const shortened = insertion.length<text.length;
+            show('idle',shortened?'В поле поместилась только часть записи.':'Текст добавлен.',shortened);
+          } catch (error) { fail(error); }
+          finally { clearTimeout(timeout); }
+        });
+        recorder.start();
+        limit = setTimeout(()=>{ if (job.recording()) job.finish(); },voiceMaxSeconds*1000);
+        show('recording',`Идёт запись · до ${voiceMaxSeconds} секунд`);
+        if (monitor) stopMeter = watchVoice(monitor,stream,wave,timer);
+      } catch (error) { fail(error); }
+    });
+  }
+
+  window.addEventListener('pagehide',()=>activeVoice?.cancel());
 
   function stopQuestionTransition() {
     questionEffects.forEach(effect=>effect.cancel());
@@ -8031,12 +8331,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     }
     const picker = document.createElement('label');
     picker.className = 'gift-pick';
-    picker.innerHTML = '<span class="gift-pick-symbol" aria-hidden="true">＋</span><span><strong></strong><small>Один снимок · JPG, PNG или WebP</small></span>';
-    const target = isCover ? 'для обложки' : 'к этому ответу';
-    picker.querySelector('strong').textContent = limited ? `Уже добавлено ${photoLimit} фото`
-      : (photo ? 'Заменить фото ' : 'Добавить фото ') + target;
-    if (limited) picker.querySelector('small').textContent = 'Уберите один из снимков, чтобы добавить новый.';
-    else if (item.optional) picker.querySelector('small').textContent = 'JPG, PNG или WebP. Войдёт в выпуск вместе с ответом.';
+    picker.innerHTML = '<span class="gift-pick-symbol" aria-hidden="true">＋</span><strong></strong>';
+    const target = isCover ? ' для обложки' : '';
+    picker.querySelector('strong').textContent = limited ? `Добавлено ${photoLimit} из ${photoLimit} фото`
+      : (photo ? 'Заменить фото' : 'Добавить фото') + target;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.jpg,.jpeg,.png,.webp';
@@ -8082,9 +8380,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     stopQuestionTransition();
     draft.editing = false;
     setView('review');
-    byId('review-copy').textContent = draft.subject==='group'
-      ? 'Сверьте ответы и материалы. Polza.ai оформит статьи в стиле выпуска, проверит список участников и сохранит цитаты дословно.'
-      : 'Сверьте ответы и материалы. Polza.ai оформит статьи в стиле выпуска и сохранит цитаты дословно.';
     const rows = steps.map((item,index)=>{
       const {label,optional} = item;
       const row = document.createElement('div');
@@ -8115,9 +8410,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const gallery = byId('review-photos');
     const photos = selectedPhotos(true);
     const printChecks = photoPrintChecks(photos);
-    byId('review-photo-note').textContent = photos.length
-      ? 'При сборке снимки отправятся в Polza.ai для создания пятисекундных роликов. В PDF останутся исходные фото. Используйте снимки, которые вы вправе передавать.'
-      : 'До шести фотографий можно добавить к обложке и историям, которые войдут в выпуск.';
+    byId('review-photo-note').hidden = !photos.length;
     gallery.replaceChildren(...photos.map((photo,index)=>{
       const card = document.createElement('figure');
       card.className = 'gift-review-photo';
@@ -8222,7 +8515,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const pages = [];
     const illustratedSpreads = new Set();
     const articleItems = steps.filter(item=>item.article && answers[item.key]);
-    const {name,occasion,intro,sender} = answers;
+    const {name,occasion,intro='',sender} = answers;
     let marks, cursor;
 
     function measure(value,size,bold=false) {
@@ -8282,8 +8575,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const initial = lead ? lead[1]+lead[2] : '';
       const initialSize = size*2.65;
       const inset = initial ? measure(initial,initialSize,true)+5 : 0;
-      const rows = wrap(lead ? lead[3] : source,columnWidth,size,false,inset);
       const leading = size*(roster?1.57:1.31);
+      let rows = wrap(lead ? lead[3] : source,columnWidth,size,false,inset);
+      if (roster && columns===2 && source.includes('\n')) {
+        const people = source.split('\n').filter(row=>row.trim());
+        const cut = Math.ceil(people.length/2);
+        const left = wrap(people.slice(0,cut).join('\n'),columnWidth,size);
+        const right = wrap(people.slice(cut).join('\n'),columnWidth,size);
+        const columnRows = Math.max(left.length,right.length);
+        if (cut<people.length && columnRows*leading<pageBottom-pageTop-135) {
+          rows = left.concat(Array(columnRows-left.length).fill(''),right);
+          rows.length = columnRows*2;
+          rows.fill('',columnRows+right.length);
+        }
+      }
       const rowsPerColumn = Math.max(initial?2:1,Math.ceil(rows.length/columns));
       return {value,rows,rowsPerColumn,leading,size,initial,initialSize,inset,columnWidth,
         height:size+(rowsPerColumn-1)*leading+4};
@@ -8300,7 +8605,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         const row = offset%rowsPerColumn;
         const left = x+column*(columnWidth+columnGap);
         if (column && row===0) line(left-columnGap/2,top,left-columnGap/2,bottom);
-        text(rows[index],left+(index<2?inset:0),top+size+row*leading,size,ink,false,
+        if (rows[index]) text(rows[index],left+(index<2?inset:0),top+size+row*leading,size,ink,false,
           index===0 ? copy.value : '');
       }
       return bottom;
@@ -8330,10 +8635,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       cursor=pageTop;
     }
 
-    function framed(image,x,y,w,h) {
+    function framed(image,x,y,w,h,illustration='plate',crop=false) {
       rect(x,y,w,h,wash);
-      marks.push(image>=0 ? {type:'photo',index:image,x:x+3,y:y+3,w:w-6,h:h-6}
-        : {type:'plate',x:x+3,y:y+3,w:w-6,h:h-6});
+      marks.push(image>=0 ? {type:'photo',index:image,x:x+3,y:y+3,w:w-6,h:h-6,crop}
+        : {type:illustration,x:x+3,y:y+3,w:w-6,h:h-6});
       line(x,y+h,x+w,y+h,ink,.62);
       if (image>=0) illustratedSpreads.add(spread());
     }
@@ -8357,6 +8662,186 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const photoIndex = key => photos.findIndex(photo=>photo.question===key);
     const headlineFor = item => item.headlines?.[theme] ?? headlines[item.key] ?? item.label;
 
+    function christmasPages() {
+      const gutter = 20;
+      const stories = articleItems.filter(item=>item.key!=='wish');
+      const letter = articleItems.find(item=>item.key==='wish');
+      const briefs = articleItems.slice(0,3);
+      const cover = photoIndex('name');
+      const hasPhoto = () => marks.some(mark=>mark.type==='photo');
+
+      function coverContents(x,y,w,stacked=false) {
+        line(x,y,x+w,y,accent,1.1);
+        text('В ЭТОМ ВЫПУСКЕ',x,y+19,9,accent,true);
+        const gap = stacked ? 0 : gutter;
+        const slot = stacked ? w : (w-gap*(briefs.length-1))/Math.max(briefs.length,1);
+        let headingTop = y+27;
+        for (const [index,item] of briefs.entries()) {
+          const left = stacked ? x : x+index*(slot+gap);
+          if (index && !stacked) line(left-gap/2,headingTop,left-gap/2,headingTop+43);
+          const heading = headlineFor(item);
+          const bottom = drawTitle(titlePlan(heading,slot,15),left,headingTop,heading);
+          if (stacked) headingTop = bottom+9;
+        }
+      }
+
+      newPage('Первая полоса');
+      const occasionBottom = drawTitle(titlePlan(occasion,width,12),margin,148,occasion);
+      const nameBottom = drawTitle(titlePlan(name,width,55,28),margin,occasionBottom+5,name);
+      const coverTop = nameBottom+29;
+      line(margin,coverTop-9,right,coverTop-9,accent,1.25);
+      const coverLimit = 652;
+      let coverCopy, coverEnd, coverColumns;
+      let contentsBesidePhoto = false;
+      if (cover>=0 && !landscape(cover)) {
+        const frame = photoFrame(cover,width*.46,coverLimit-coverTop);
+        framed(cover,margin,coverTop,frame.w,frame.h);
+        const left = margin+frame.w+gutter;
+        const available = width-frame.w-gutter;
+        if (intro) {
+          coverColumns = 1;
+          coverCopy = copyPlan(intro,available,coverColumns,13.8);
+          coverEnd = drawIntro(coverCopy,left,coverTop,coverLimit,coverColumns);
+        }
+        line(left-gutter/2,coverTop,left-gutter/2,Math.max(coverTop+frame.h,coverEnd?.bottom ?? coverTop));
+        const contentsTop = coverEnd ? coverEnd.bottom+22 : coverTop+18;
+        if ((!coverEnd || coverEnd.last===coverCopy.rows.length) && contentsTop+124<coverLimit) {
+          coverContents(left,contentsTop,available,true);
+          contentsBesidePhoto = true;
+        }
+      } else {
+        if (intro) {
+          coverColumns = intro.length<245 ? 1 : 2;
+          coverCopy = copyPlan(intro,width,coverColumns,13);
+        }
+        const imageHeight = coverCopy ? Math.min(cover>=0?276:326,Math.max(150,coverLimit-coverTop-coverCopy.height-19))
+          : coverLimit-coverTop;
+        const frame = cover>=0 ? photoFrame(cover,width,imageHeight) : {w:width,h:imageHeight};
+        framed(cover,margin+(width-frame.w)/2,coverTop,frame.w,frame.h,'scene');
+        if (coverCopy) coverEnd = drawIntro(coverCopy,margin,coverTop+frame.h+16,coverLimit,coverColumns);
+      }
+      if (!contentsBesidePhoto) coverContents(margin,672,width);
+
+      newPage('Истории выпуска');
+      let first = coverEnd?.last ?? 0;
+      while (coverCopy && first<coverCopy.rows.length) {
+        text('С ПЕРВОЙ ПОЛОСЫ',margin,pageTop+13,9,accent,true);
+        line(margin,pageTop+20,right,pageTop+20);
+        const {last,bottom} = drawIntro(coverCopy,margin,pageTop+30,pageBottom,coverColumns,first);
+        cursor = bottom+24;
+        first = last;
+        if (first<coverCopy.rows.length) newPage('Истории выпуска');
+      }
+
+      const shortStory = item=>item && !item.list && answers[item.key].length<=460;
+      for (let index=0;index<stories.length;index++) {
+        const item = stories[index];
+        const next = stories[index+1];
+        const image = photoIndex(item.key);
+        const nextImage = next ? photoIndex(next.key) : -1;
+        if (shortStory(item) && shortStory(next) && (image<0 || nextImage<0)) {
+          const openWidth = width-columnGap;
+          const leftWidth = openWidth*(image>=0?.59:nextImage>=0?.41:.5);
+          const rightWidth = openWidth-leftWidth;
+          const rightEdge = margin+leftWidth+columnGap;
+          const left = planArticle(item,leftWidth,image,true);
+          const rightPlan = planArticle(next,rightWidth,nextImage,true);
+          const height = Math.max(left.height,rightPlan.height);
+          if (height<=pageBottom-pageTop) {
+            if (cursor+height>pageBottom || (image>=0 || nextImage>=0) && hasPhoto()) newPage('Истории выпуска');
+            drawArticle(left,margin,cursor,leftWidth);
+            drawArticle(rightPlan,rightEdge,cursor,rightWidth);
+            line(rightEdge-columnGap/2,cursor,rightEdge-columnGap/2,cursor+height);
+            cursor += height+24;
+            index++;
+            continue;
+          }
+        }
+
+        let plan = planArticle(item,width,image);
+        const pageCapacity = pageBottom-pageTop;
+        if (plan.height>pageCapacity) plan = planArticle(item,width,image,false,true);
+        if (cursor>pageTop && (image>=0 && hasPhoto() || cursor+plan.height>pageBottom &&
+            (plan.height<=pageCapacity || cursor+plan.copyTop+plan.copy.leading*6>pageBottom))) newPage('Истории выпуска');
+        if (cursor+plan.height>pageBottom) continueArticle(plan);
+        else {
+          drawArticle(plan,margin,cursor,width);
+          cursor += plan.height+24;
+        }
+      }
+
+      if (letter) {
+        const image = photoIndex(letter.key);
+        const heading = headlineFor(letter);
+        const value = answers[letter.key];
+        const inset = 22;
+        const contentWidth = width-2*inset;
+        const title = titlePlan(heading,contentWidth,35,23);
+        const titleHeight = title.size+(title.rows.length-1)*title.leading;
+        const narrowWidth = contentWidth-158;
+        const narrow = copyPlan(value,narrowWidth,1,15.2);
+        const sideArt = narrow.height<335 && (image>=0 || value.length<480);
+        const signature = wrap(sender,sideArt?narrowWidth:contentWidth,12,true);
+        const frame = image>=0 ? photoFrame(image,sideArt?140:contentWidth,sideArt?224:136)
+          : sideArt ? {w:130,h:210} : null;
+        const above = frame && !sideArt ? frame.h+13 : 0;
+        const headHeight = 44+titleHeight;
+        let copy = sideArt ? narrow : copyPlan(value,contentWidth,1,15.2);
+        const signatureSpace = 44+signature.length*15;
+        const letterHeight = () => headHeight+above+Math.max(copy.height+signatureSpace,sideArt?frame.h+24:0);
+        const twoColumns = letterHeight()>pageBottom-pageTop;
+        if (twoColumns) copy = copyPlan(value,contentWidth,2,14.2,false,true);
+        if (cursor+letterHeight()>pageBottom || image>=0 && hasPhoto()) newPage('Заключительное слово');
+        const x = margin+inset;
+        let first = 0;
+        while (first<copy.rows.length) {
+          const art = first ? null : frame;
+          const header = first ? 43 : headHeight;
+          const photoHeight = art ? above : 0;
+          const copyTop = cursor+header+photoHeight;
+          const capacity = Math.floor((pageBottom-copyTop-copy.size-4-signatureSpace)/copy.leading)+1;
+          const columns = twoColumns ? 2 : 1;
+          const last = Math.min(first+capacity*columns,copy.rows.length);
+          const complete = last===copy.rows.length;
+          const rowsPerColumn = Math.max(2,Math.ceil((last-first)/columns));
+          const textHeight = copy.size+(rowsPerColumn-1)*copy.leading+4;
+          const bottom = copyTop+Math.max(textHeight+(complete?signatureSpace:18),art && sideArt ? art.h+24 : 0);
+          rect(margin,cursor,width,bottom-cursor,'#f0e5d2');
+          line(margin,cursor,right,cursor,accent,1.2);
+          text(first?'ПРОДОЛЖЕНИЕ ПИСЬМА':'ЗАКЛЮЧИТЕЛЬНОЕ СЛОВО',x,cursor+24,9,accent,true);
+          if (!first) drawTitle(title,x,cursor+32,heading);
+          if (art) framed(image,sideArt?right-inset-art.w:x+(contentWidth-art.w)/2,cursor+header,art.w,art.h);
+          const copyBottom = drawCopy({...copy,rowsPerColumn},x,copyTop,first,last);
+          if (complete) {
+            const signatureTop = copyBottom+17;
+            line(x,signatureTop-7,x+41,signatureTop-7,accent,.8);
+            signature.forEach((row,index)=>text(row,x,signatureTop+13+index*15,12,ink,true,index?'':sender));
+          }
+          line(margin,bottom,right,bottom,accent,.6);
+          first = last;
+          if (!complete) newPage('Заключительное слово');
+        }
+      }
+
+      if (pages.length%2) {
+        newPage('Об этом выпуске');
+        const title = titlePlan(name,width,44,24);
+        title.rows.forEach((row,index)=>text(row,(pageWidth-measure(row,title.size,true))/2,
+          165+index*title.leading,title.size,ink,true,index?'':name));
+        const artTop = 188+(title.rows.length-1)*title.leading;
+        const artHeight = 357;
+        framed(-1,margin,artTop,width,artHeight,'scene');
+        const credit = 'Выпуск подготовили';
+        text(credit,(pageWidth-measure(credit,10,true))/2,artTop+artHeight+38,10,accent,true);
+        const signature = titlePlan(sender,width,22);
+        signature.rows.forEach((row,index)=>text(row,(pageWidth-measure(row,signature.size,true))/2,
+          artTop+artHeight+67+index*signature.leading,signature.size,ink,true,index?'':sender));
+      }
+      return pages;
+    }
+
+    if (theme===0) return christmasPages();
+
     newPage('Первая полоса');
     const strap = draft.subject==='group'
       ? ['НАШИ БЛИЗКИЕ','ЛЮДИ ЭТОГО ВЫПУСКА','ГЕРОИ ПЕРВОЙ ПОЛОСЫ'][theme]
@@ -8375,8 +8860,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const leadSpace = leadBottom-top;
     let introRemainder;
     let leadWidth = (width-columnGap)*.49;
-    let leadCopy = copyPlan(intro,leadWidth,1,13.3);
-    if (cover>=0 && landscape(cover)) {
+    let leadCopy = intro ? copyPlan(intro,leadWidth,1,13.3) : null;
+    if (!leadCopy) {
+      const frame = cover>=0 ? photoFrame(cover,width,leadSpace) : {w:width,h:leadSpace};
+      framed(cover,margin+(width-frame.w)/2,top+(leadSpace-frame.h)/2,frame.w,frame.h);
+    } else if (cover>=0 && landscape(cover)) {
       leadCopy = copyPlan(intro,width,2,12.3);
       const minPhotoHeight = leadSpace*.60;
       if (leadCopy.height>leadSpace-minPhotoHeight-14) leadCopy = copyPlan(intro,width,2,12,false,true);
@@ -8436,35 +8924,54 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
     function planArticle(item,w,photo=-1,narrow=false,dense=false) {
       const heading = headlineFor(item);
-      const title = titlePlan(theme===1?heading.toLocaleUpperCase('ru'):heading,w,narrow?24:theme===2?37:34);
+      const christmas = theme===0;
+      const featured = christmas && narrow && photo>=0;
+      const note = christmas && narrow && photo<0 && {tradition:'#e6eadb',sayings:'#f3e4c8',ritual:'#f3e4c8'}[item.key];
+      const pad = note ? 13 : 0;
+      w -= 2*pad;
+      const title = titlePlan(theme===1?heading.toLocaleUpperCase('ru'):heading,w,narrow?(featured?30:24):theme===2?37:34);
       const value = answers[item.key];
-      const sidePhoto = photo>=0 && !landscape(photo) && value.length<=1000;
+      const crop = christmas && item.key==='memory' && photo>=0;
+      const sidePhoto = photo>=0 && !crop && !landscape(photo) && value.length<=1000 && (!christmas || !narrow && !dense);
       const frame = photo>=0
-        ? sidePhoto ? photoFrame(photo,(w-columnGap)*.48,315) : photoFrame(photo,w,295)
+        ? crop ? {w,h:Math.min(w*10/16,230),crop} : sidePhoto ? photoFrame(photo,(w-columnGap)*.48,christmas?250:315)
+          : photoFrame(photo,w,christmas?(featured?177:230):295)
         : null;
       const short = !item.list && value.length<155;
       const copyWidth = sidePhoto ? w-frame.w-columnGap : short && !narrow ? w*.73 : w;
-      const columns = narrow || sidePhoto || short ? 1 : theme===1 && value.length>=620 ? 3 : 2;
-      const copy = copyPlan(value,copyWidth,columns,dense?10.2:narrow?12.2:12.6,item.list,dense);
+      const columns = narrow || sidePhoto || short ? 1 : theme===1 && !item.summary && value.length>=620 ? 3 : 2;
+      const copy = copyPlan(value,copyWidth,columns,dense?(theme===0?11.6:10.2):narrow?12.2:12.6,item.list || item.summary,dense);
       const bodyTop = 37+title.size+(title.rows.length-1)*title.leading;
       const copyTop = frame && !sidePhoto ? bodyTop+frame.h+14 : bodyTop;
       const closing = item.key==='wish';
       const signature = closing ? 34+wrap(sender,copyWidth,11,true).length*13 : 0;
       const textHeight = copy.height+signature;
-      const height = copyTop+(sidePhoto ? Math.max(textHeight,frame.h) : textHeight);
-      return {item,heading,title,copy,copyWidth,bodyTop,copyTop,closing,photo,sidePhoto,frame,height};
+      const height = 2*pad+copyTop+(sidePhoto ? Math.max(textHeight,frame.h) : textHeight);
+      return {item,heading,title,copy,copyWidth,bodyTop,copyTop,closing,photo,sidePhoto,frame,height,note,pad};
     }
 
-    function drawArticle(plan,x,y,w) {
-      const {item,heading,title,copy,copyWidth,bodyTop,copyTop,closing,photo,sidePhoto,frame} = plan;
-      line(x,y,x+w,y,accent,1.05);
+    function drawArticleOpening(plan,x,y,w) {
+      const {item,heading,title,copyWidth,bodyTop,photo,sidePhoto,frame,note} = plan;
+      if (!note) line(x,y,x+w,y,accent,1.05);
       text(item.label.toLocaleUpperCase('ru'),x,y+15,9,accent,true);
       drawTitle(title,x,y+21,heading);
       if (frame) {
         const photoX = sidePhoto ? x+copyWidth+columnGap : x+(w-frame.w)/2;
         if (sidePhoto) line(photoX-columnGap/2,y+bodyTop,photoX-columnGap/2,y+bodyTop+frame.h);
-        framed(photo,photoX,y+bodyTop,frame.w,frame.h);
+        framed(photo,photoX,y+bodyTop,frame.w,frame.h,'plate',frame.crop);
       }
+    }
+
+    function drawArticle(plan,x,y,w) {
+      const {copy,copyWidth,copyTop,closing,note,pad,height} = plan;
+      if (note) {
+        rect(x,y,w,height,note);
+        line(x,y,x+w,y,ink,1.25);
+        x += pad;
+        y += pad;
+        w -= 2*pad;
+      }
+      drawArticleOpening(plan,x,y,w);
       const bottom = drawCopy(copy,x,y+copyTop);
       if (closing) {
         line(x,bottom+10,x+47,bottom+10,accent,.8);
@@ -8474,20 +8981,19 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     }
 
     function continueArticle(plan) {
-      const {item,heading,title,copy,copyTop,closing} = plan;
+      const {item,copy,copyTop,closing} = plan;
       const capacity = Math.max(2,Math.floor((pageBottom-cursor-copyTop-copy.size-8)/copy.leading));
-      const columns = theme===1 && copy.value.length>=620 ? 3 : 2;
+      const columns = theme===1 && !item.summary && copy.value.length>=620 ? 3 : 2;
       let first = 0;
       while (first<copy.rows.length) {
         const top = first ? pageTop+32 : cursor+copyTop;
         const run = first ? Math.max(2,Math.floor((pageBottom-top-copy.size-(closing?45:10))/copy.leading)) : capacity;
         const last = Math.min(first+run*columns,copy.rows.length);
-        line(margin,first?pageTop:cursor,right,first?pageTop:cursor,accent,1.05);
-        if (first) text('ПРОДОЛЖЕНИЕ  /  '+item.label.toLocaleUpperCase('ru'),margin,pageTop+16,9,accent,true);
-        else {
-          text(item.label.toLocaleUpperCase('ru'),margin,cursor+15,9,accent,true);
-          drawTitle(title,margin,cursor+21,heading);
+        if (first) {
+          line(margin,pageTop,right,pageTop,accent,1.05);
+          text('ПРОДОЛЖЕНИЕ  /  '+item.label.toLocaleUpperCase('ru'),margin,pageTop+16,9,accent,true);
         }
+        else drawArticleOpening(plan,margin,cursor,width);
         cursor = drawCopy({...copy,rowsPerColumn:Math.min(run,Math.max(2,Math.ceil((last-first)/columns)))},margin,top,first,last)+21;
         first=last;
         if (first<copy.rows.length) newPage(item.label);
@@ -8601,6 +9107,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     return {x:mark.x+(mark.w-w)/2,y:mark.y+(mark.h-h)/2,w,h};
   }
 
+  function photoPlacement(mark,width,height) {
+    if (!mark.crop) {
+      return {bounds:fitImage(mark,width,height),source:{x:0,y:0,w:width,h:height}};
+    }
+    const scale = Math.max(mark.w/width,mark.h/height);
+    const w = mark.w/scale;
+    const h = mark.h/scale;
+    return {bounds:mark,source:{x:(width-w)/2,y:(height-h)/2,w,h}};
+  }
+
   function photoPrintChecks(photos) {
     if (!photos.length) return [];
     printMetrics ??= makePrintDocument();
@@ -8610,27 +9126,27 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       for (const mark of marks) {
         if (mark.type!=='photo') continue;
         const photo = photos[mark.index];
-        const bounds = fitImage(mark,photo.width,photo.height);
-        resolution[mark.index] = Math.min(resolution[mark.index],photo.width*72/bounds.w);
+        const {bounds,source} = photoPlacement(mark,photo.width,photo.height);
+        resolution[mark.index] = Math.min(resolution[mark.index],source.w*72/bounds.w);
       }
     }
     return resolution;
   }
 
   async function drawPrintPhoto(photo,mark,context,pdf) {
-    const bounds = fitImage(mark,photo.width,photo.height);
     const bitmap = await createImageBitmap(photo.original);
+    const {bounds,source} = photoPlacement(mark,bitmap.width,bitmap.height);
     const tile = document.createElement('canvas');
     try {
-      const ratio = Math.min(1,bounds.w*printResolution/(72*bitmap.width));
-      tile.width = Math.max(1,Math.round(bitmap.width*ratio));
-      tile.height = Math.max(1,Math.round(bitmap.height*ratio));
+      const ratio = Math.min(1,bounds.w*printResolution/(72*source.w));
+      tile.width = Math.max(1,Math.round(source.w*ratio));
+      tile.height = Math.max(1,Math.round(source.h*ratio));
       const painter = tile.getContext('2d');
       painter.fillStyle = '#fff';
       painter.fillRect(0,0,tile.width,tile.height);
       painter.imageSmoothingQuality = 'high';
       if (theme) painter.filter = 'grayscale(1)';
-      painter.drawImage(bitmap,0,0,tile.width,tile.height);
+      painter.drawImage(bitmap,source.x,source.y,source.w,source.h,0,0,tile.width,tile.height);
       const {x,y,w,h} = bounds;
       context.drawImage(tile,x,y,w,h);
       pdf.addImage(tile.toDataURL('image/jpeg',.96),'JPEG',x,y,w,h,undefined,'MEDIUM');
@@ -8646,7 +9162,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const pdf = makePrintDocument();
     const pages = makePages(answers,photos,editions[theme],pdf);
     const art = {};
-    for (const key of ['mast','plate']) {
+    for (const key of new Set(pages.flatMap(page=>page.marks.map(mark=>mark.type)
+      .filter(type=>type==='mast' || type==='plate' || type==='scene')))) {
       const img = new Image();
       img.src = ISSUE_ART[theme][key];
       await img.decode();
@@ -8692,7 +9209,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             const right = Math.floor((fitted.x+fitted.w)*previewScale);
             const bottom = Math.floor((fitted.y+fitted.h)*previewScale);
             if (right>left && bottom>top) {
-              livingFrame = {x:left,y:top,w:right-left,h:bottom-top};
+              livingFrame = {x:left,y:top,w:right-left,h:bottom-top,...(mark.crop && {crop:true})};
               motionVideo = {file,grayscale:theme!==0};
             }
           }
@@ -8768,7 +9285,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const count = issue.previews.length;
     const pages = pageCountText(count);
     const sheets = {4:'одном листе',8:'двух листах',12:'трёх листах',16:'четырёх листах'}[count];
-    const fold = sheets
+    const fold = count===2
+      ? 'Если удобно, напечатайте на одном листе А4 с двух сторон. '
+      : sheets
       ? `Если возможна печать на ${sheets} А3 со сгибом до А4, пожалуйста, выполните спуск полос для двусторонней печати. `
       : 'Подскажите, можно ли собрать выпуск в брошюру со сгибом до А4. ';
     issue.letter = `Здравствуйте! Хочу напечатать один экземпляр подарочной газеты. Прикладываю PDF. В файле ${pages} формата А4 в порядке чтения. ${fold}Посоветуйте бумагу и подскажите стоимость и срок. Если вам нужен файл с другими техническими параметрами, сообщите их, пожалуйста.`;
