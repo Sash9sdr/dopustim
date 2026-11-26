@@ -1,6 +1,7 @@
 """Local server for the newspaper site, its email sign-in and private archive."""
 
 import argparse
+from array import array
 import base64
 from contextlib import closing
 from email.message import EmailMessage
@@ -10,6 +11,8 @@ import hmac
 from html import escape
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
@@ -18,8 +21,11 @@ import secrets
 import smtplib
 import sqlite3
 import ssl
+import sys
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
+import wave
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
 from newspaper_text import TextEditError, edit_answers
 
@@ -34,6 +40,14 @@ THEMES = ("christmas", "soviet-new-year", "hogwarts")
 LOGIN_AGE = 15 * 60
 SESSION_AGE = 30 * 24 * 60 * 60
 ORDER_LIMIT = 96 * 1024 * 1024
+VOICE_SAMPLE_RATE = 16000
+VOICE_SECONDS = 90
+VOICE_LIMIT = 44 + VOICE_SECONDS * VOICE_SAMPLE_RATE * 2
+SUBTITLE_CREDIT = re.compile(
+    r'(?<!\w)[«“"]?субтитры[ \t]+(?:сделал(?:а|и)?|подготовил(?:а|и)?|создал(?:а|и)?)[ \t]+'
+    r'(?:дима[ \t]*торзок|dima[ \t]*torzok)[»”"]?[.!…]*[ \t]*(?=\r?$)',
+    re.IGNORECASE | re.MULTILINE,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -46,6 +60,9 @@ CREATE TABLE IF NOT EXISTS challenges (
     expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sends (email TEXT NOT NULL, ip TEXT NOT NULL, sent INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS voice_usage (
+    day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
+);
 CREATE TABLE IF NOT EXISTS orders (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, title TEXT NOT NULL,
     theme TEXT NOT NULL, created INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (email,id)
@@ -56,6 +73,46 @@ CREATE TABLE IF NOT EXISTS orders (
 class RequestError(Exception):
     def __init__(self, status, code):
         self.status, self.code = status, code
+
+
+def spoken_audio(recording):
+    try:
+        with wave.open(BytesIO(recording), "rb") as audio:
+            frames = audio.getnframes()
+            if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, VOICE_SAMPLE_RATE):
+                raise RequestError(400, "voice_format")
+            if not VOICE_SAMPLE_RATE // 5 <= frames <= VOICE_SAMPLE_RATE * VOICE_SECONDS:
+                raise RequestError(400, "voice_empty")
+            pcm = audio.readframes(frames)
+            if len(recording) != 44 + frames * 2 or len(pcm) != frames * 2:
+                raise RequestError(400, "voice_format")
+    except (wave.Error, EOFError):
+        raise RequestError(400, "voice_format") from None
+
+    samples = array("h", pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    window_size = VOICE_SAMPLE_RATE // 50
+    audible = []
+    for start in range(0, frames, window_size):
+        window = samples[start:start + window_size]
+        mean = sum(window) / len(window)
+        signal_power = sum(value * value for value in window) / len(window) - mean * mean
+        if signal_power >= 100**2:
+            audible.append(start)
+    if len(audible) < 4:
+        raise RequestError(422, "voice_empty")
+
+    padding = VOICE_SAMPLE_RATE // 4
+    start = max(0, audible[0] - padding)
+    end = min(frames, audible[-1] + window_size + padding)
+    if start == 0 and end == frames:
+        return recording
+    trimmed = BytesIO()
+    with wave.open(trimmed, "wb") as audio:
+        audio.setparams((1, 2, VOICE_SAMPLE_RATE, 0, "NONE", "not compressed"))
+        audio.writeframes(pcm[start * 2:end * 2])
+    return trimmed.getvalue()
 
 
 def digest(value):
@@ -137,7 +194,10 @@ def validate_cover_video(video):
     if (any(type(n) is not int for n in (x,y,w,h)) or min(x,y) < 0
             or min(w,h) < 1 or x+w > width or y+h > height):
         raise RequestError(400, "video")
-    return {"mp4": mp4, "frame": {"x": x, "y": y, "w": w, "h": h}}
+    bounds = {"x": x, "y": y, "w": w, "h": h}
+    if frame.get("crop") is True:
+        bounds["crop"] = True
+    return {"mp4": mp4, "frame": bounds}
 
 
 class SiteServer(ThreadingHTTPServer):
@@ -164,6 +224,7 @@ class SiteServer(ThreadingHTTPServer):
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
         key = os.environ.get("POLZA_API_KEY")
         self.polza = Polza(key) if key else None
+        self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
         self.videos = VideoQueue(self.connect, video_provider or self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
@@ -232,19 +293,61 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, data, status=200, cookie=None):
         self.reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", cookie)
 
-    def body(self, limit=4096):
-        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
-            raise RequestError(415, "content")
+    def read_body(self, limit):
         size = self.headers.get("Content-Length", "")
         if not size.isdecimal() or len(size) > 9 or int(size) > limit:
             raise RequestError(413, "size")
+        return self.rfile.read(int(size))
+
+    def body(self, limit=4096):
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            raise RequestError(415, "content")
         try:
-            data = json.loads(self.rfile.read(int(size)))
+            data = json.loads(self.read_body(limit))
         except (ValueError, UnicodeError, RecursionError):
             raise RequestError(400, "content") from None
         if not isinstance(data, dict):
             raise RequestError(400, "content")
         return data
+
+    def transcribe_answer(self):
+        if self.server.polza is None:
+            raise RequestError(503, "voice_offline")
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "audio/wav":
+            raise RequestError(415, "voice_format")
+        recording = spoken_audio(self.read_body(VOICE_LIMIT))
+
+        address = self.client_address[0]
+        if not self.server.demo:
+            try:
+                address = str(ip_address(self.headers.get("X-Real-IP", "")))
+            except ValueError:
+                pass
+        client = digest(address)
+        day = int(time.time()) // 86400
+        with closing(self.server.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM voice_usage WHERE day<?", (day,))
+            total, own = db.execute(
+                "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(CASE WHEN client=? THEN requests END),0) "
+                "FROM voice_usage WHERE day=?", (client, day),
+            ).fetchone()
+            if total >= self.server.daily_voice_requests or own >= 40:
+                raise RequestError(429, "voice_rate")
+            db.execute("INSERT INTO voice_usage VALUES (?,?,1) "
+                       "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
+        try:
+            result = self.server.polza.transcribe(recording)
+        except HTTPError as error:
+            code = {401: "voice_key", 403: "voice_key", 402: "voice_balance", 429: "voice_rate"}
+            raise RequestError(502, code.get(error.code, "voice_unavailable")) from None
+        except (OSError, ValueError):
+            raise RequestError(502, "voice_unavailable") from None
+        text = result.get("text") if isinstance(result, dict) else None
+        clean = SUBTITLE_CREDIT.sub("", text).strip() if isinstance(text, str) else ""
+        if not clean or not any(char.isalnum() for char in clean):
+            raise RequestError(422, "voice_empty")
+        self.send_json({"text": clean})
 
     def session_token(self):
         cookies = SimpleCookie()
@@ -352,6 +455,9 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(403, "origin")
         if method == "POST" and path == "/api/text-edit":
             self.send_json(edit_answers(self.server.polza,self.body(128*1024)))
+            return
+        if method == "POST" and path == "/api/voice/transcribe":
+            self.transcribe_answer()
             return
         if path.startswith("/api/photo-generations/"):
             parts = path.split("/")[3:]
