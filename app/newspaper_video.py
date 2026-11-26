@@ -20,7 +20,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MODEL = "grok-imagine-video-1-5"
 MEDIA_API = "https://polza.ai/api/v1/media"
-VOICE_MODEL = "openai/whisper-large-v3-turbo"
+VOICE_MODEL = "openai/gpt-transcribe"
 VOICE_API = "https://polza.ai/api/v1/audio/transcriptions"
 PROMPT = (
     "Use the input photograph as the opening and closing composition of a subtle five-second loop. "
