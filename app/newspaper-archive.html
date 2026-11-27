@@ -1,6 +1,145 @@
 <!doctype html>
 <html lang="ru">
 <head>
+<template id="admin-passkey-client">
+<script nonce="ADMIN_NONCE">
+(() => {
+  function decode(text) {
+    return Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')), char => char.charCodeAt(0));
+  }
+
+  function encode(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+
+  function toCredential(credential, registration) {
+    if (credential.toJSON) return credential.toJSON();
+    const response = credential.response;
+    const names = registration ? ['attestationObject'] : ['authenticatorData','signature','userHandle'];
+    return {
+      id:credential.id, rawId:encode(credential.rawId), type:credential.type,
+      response:Object.fromEntries(['clientDataJSON', ...names].filter(name => response[name]).map(name => [name,encode(response[name])]))
+    };
+  }
+
+  async function post(path, data) {
+    const result = await fetch('/api/admin/' + path, {
+      method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+    });
+    if (!result.ok) throw new Error((await result.json()).error || 'request');
+    return result.json();
+  }
+
+  async function passkey(action, setup) {
+    if (!window.PublicKeyCredential || !navigator.credentials) throw new Error('unsupported');
+    const registration = action === 'register';
+    const {flow, options} = await post(action + '/begin', setup ? {setup} : {});
+    options.challenge = decode(options.challenge);
+    if (registration) options.user.id = decode(options.user.id);
+    const descriptors = registration ? options.excludeCredentials : options.allowCredentials;
+    for (const entry of descriptors || []) entry.id = decode(entry.id);
+    const credential = await navigator.credentials[registration ? 'create' : 'get']({publicKey:options});
+    if (!credential) throw new Error('admin_proof');
+    return post(action + '/finish', {flow, credential:toCredential(credential, registration)});
+  }
+
+  const messages = {
+    unsupported:'Этот браузер не поддерживает ключи доступа. Откройте страницу в Safari, Chrome или Edge.',
+    admin_setup:'Код настройки или сеанс больше не действуют. Обновите страницу и проверьте код.',
+    admin_key_missing:'Ключ доступа ещё не настроен.',
+    admin_key_limit:'Достигнут предел сохранённых ключей.',
+    admin_reauthenticate:'Подтвердите вход действующим ключом и повторите добавление.',
+    admin_attempts:'Слишком много попыток. Повторите через три минуты.',
+    admin_proof:'Ключ не подтверждён. Попробуйте ещё раз.'
+  };
+  window.adminPasskey = {
+    run:passkey,
+    message:error => error.name === 'NotAllowedError' ? 'Подтверждение не завершено. Можно повторить.'
+      : error.name === 'InvalidStateError' ? 'Этот ключ уже добавлен.'
+      : messages[error.message] || 'Не удалось связаться с сервером. Попробуйте ещё раз.'
+  };
+})();
+</script>
+</template>
+<template id="admin-login-template">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#f4f0e8">
+<title>Вход владельца | Допустим,</title>
+<style nonce="ADMIN_NONCE">
+  :root { color-scheme:light; color:#1c1a17; background:#f4f0e8; font:100%/1.5 system-ui,sans-serif; }
+  *, *::before, *::after { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; }
+  a { color:#233f9a; text-underline-offset:.2em; display:inline-flex; align-items:center; min-height:44px; }
+  :focus-visible { outline:2px solid #233f9a; outline-offset:3px; }
+  main { width:min(100% - 2rem,28rem); margin:clamp(3rem,10vh,8rem) auto 2rem; }
+  h1 { margin:0 0 .7rem; font-size:clamp(1.85rem,7vw,2.25rem); line-height:1.15; letter-spacing:-.024em; }
+  p { margin:0 0 1rem; color:#625b50; }
+  button,input { font:inherit; min-height:44px; padding:.55rem .85rem; border-radius:.4rem; }
+  button { border:1px solid #233f9a; background:#233f9a; color:white; font-weight:640; cursor:pointer; }
+  button:hover:enabled { background:#192e78; }
+  button:disabled { opacity:.7; cursor:wait; }
+  label { display:grid; gap:.25rem; margin-bottom:.75rem; font-weight:640; }
+  input { width:100%; border:1px solid #a9a294; background:#fffdf8; color:#1c1a17; }
+  #login-status { margin-block:1rem; color:#902d24; }
+  #login-status:empty { display:none; }
+</style>
+<!-- admin-login-body -->
+<main data-mode="ADMIN_ACCESS_MODE">
+  <h1>Вход владельца</h1>
+  <div id="passkey-login" hidden>
+    <button type="button" id="use-passkey">Войти с ключом доступа</button>
+  </div>
+  <div id="passkey-setup" hidden>
+    <p>Первый вход. Введите одноразовый код настройки и создайте ключ доступа на своём устройстве.</p>
+    <form id="setup-form">
+      <label for="setup-code">Код настройки
+        <input type="password" id="setup-code" required maxlength="32" minlength="32" autocomplete="one-time-code">
+      </label>
+      <button type="submit" id="create-passkey">Создать ключ доступа</button>
+    </form>
+  </div>
+  <div id="passkey-locked" hidden>
+    <p>Для первого входа подтвердите почту владельца в «Моих газетах» и вернитесь сюда с кодом настройки.</p>
+    <a href="/newspaper">Открыть «Мои газеты»</a>
+  </div>
+  <p id="login-status" role="status"></p>
+  <noscript><p>Для входа с ключом доступа включите JavaScript.</p></noscript>
+</main>
+<!-- admin-passkey-client -->
+<script nonce="ADMIN_NONCE">
+(() => {
+  const get = id => document.getElementById(id);
+  const mode = document.querySelector('main').dataset.mode;
+  get('passkey-' + mode).hidden = false;
+  async function begin(action, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    get('login-status').textContent = '';
+    try {
+      const setup = action === 'register' ? get('setup-code').value.trim() : undefined;
+      await window.adminPasskey.run(action, setup);
+      get('setup-code').value = '';
+      location.replace('/admin');
+    } catch (error) {
+      get('login-status').textContent = window.adminPasskey.message(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  get('use-passkey').onclick = () => begin('authenticate', get('use-passkey'));
+  get('setup-form').onsubmit = event => {
+    event.preventDefault();
+    begin('register', get('create-passkey'));
+  };
+})();
+</script>
+</template>
 <template id="private-admin-template">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -95,7 +234,10 @@
 <a href="#main" class="skip">К списку клиентов</a>
 <header><div class="wrap">
   <a class="brand" href="/newspaper">Допустим,</a>
-  <button id="logout" class="button quiet" type="button">Выйти</button>
+  <div class="controls">
+    <button id="add-passkey" class="button quiet" type="button">Добавить ключ</button>
+    <button id="logout" class="button quiet" type="button">Выйти</button>
+  </div>
 </div></header>
 <main id="main" class="wrap" tabindex="-1">
   <h1>Клиенты и заказы</h1>
@@ -146,6 +288,7 @@
     <dl class="answer-list" id="answers" hidden></dl>
   </section>
 </main>
+<!-- admin-passkey-client -->
 <script nonce="ADMIN_NONCE">
 (() => {
   const get = id => document.getElementById(id);
@@ -197,7 +340,7 @@
       if (error.message === 'missing') {
         for (const id of panels) get(id).hidden = true;
         get('page-image').removeAttribute('src');
-        message('Сеанс закончился. Войдите через «Мои газеты» и снова откройте админку.', true);
+        location.replace('/admin');
       } else {
         message(error.message === 'admin_record' ? 'Запись больше недоступна.' : 'Не удалось загрузить данные. Попробуйте ещё раз.', true);
       }
@@ -326,9 +469,19 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   });
+  get('add-passkey').onclick = () => act(async () => {
+    try {
+      await window.adminPasskey.run('authenticate');
+      await window.adminPasskey.run('register');
+      get('add-passkey').textContent = 'Ключ добавлен';
+      setTimeout(() => { get('add-passkey').textContent = 'Добавить ключ'; }, 2500);
+    } catch (error) {
+      setTimeout(() => message(window.adminPasskey.message(error), true), 0);
+    }
+  });
   get('logout').onclick = () => act(async () => {
-    await request('/api/logout', {});
-    location.replace('/newspaper');
+    await request('/api/admin/logout', {});
+    location.replace('/admin');
   });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   act(() => showRegistry());

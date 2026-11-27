@@ -27,6 +27,7 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 import wave
+from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
 from newspaper_text import TextEditError, edit_answers
 
@@ -195,11 +196,14 @@ def site_templates():
     picker, page = extract_template(SITE.read_bytes(), b"gift-picker-template")
     shelf, page = extract_template(page, b"bookshelf-template")
     admin, page = extract_template(page, b"private-admin-template")
+    admin_login, page = extract_template(page, b"admin-login-template")
+    passkey_client, page = extract_template(page, b"admin-passkey-client")
     return (
         full_page(picker, b"<!-- gift-picker-body -->"),
         full_page(shelf, b"<!-- books-page-body -->"),
         page,
-        full_page(admin, b"<!-- private-admin-body -->"),
+        full_page(admin.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- private-admin-body -->"),
+        full_page(admin_login.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- admin-login-body -->"),
     )
 
 
@@ -307,6 +311,7 @@ class SiteServer(ThreadingHTTPServer):
         self.demo = demo
         admin = os.environ.get("NEWSPAPER_ADMIN_EMAIL", "").strip()
         self.admin_email = email_address(admin) if admin else None
+        self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
         self.database = data / ("demo.sqlite3" if demo else "site.sqlite3")
         self.inbox = data / "demo-mail"
         if demo:
@@ -321,6 +326,7 @@ class SiteServer(ThreadingHTTPServer):
         with closing(self.connect()) as db, db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            db.executescript(ADMIN_SCHEMA)
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
         key = os.environ.get("POLZA_API_KEY")
@@ -452,13 +458,13 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(422, "voice_empty")
         self.send_json({"text": clean})
 
-    def session_token(self):
+    def session_token(self, name="newspaper_session"):
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
         except CookieError:
             return ""
-        token = cookies.get("newspaper_session")
+        token = cookies.get(name)
         return digest(token.value) if token and TOKEN.fullmatch(token.value) else ""
 
     def session_cookie(self, token="", age=0):
@@ -587,18 +593,44 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(404, "missing")
 
     def admin(self, method, path, db):
-        owner = self.server.admin_email
-        if not owner or self.account(db) != owner:
+        keys = self.server.admin_keys
+        if not keys:
             raise RequestError(404, "missing")
+        secure = "; Secure" if self.server.secure else ""
+        name = "__Host-dopustim_admin" if secure else "dopustim_admin"
+        same_site = f"; Path=/; HttpOnly; SameSite=Strict{secure}"
+        session = self.session_token(name)
+        active = keys.is_active(db, session)
         if method == "GET" and path in ("/admin", "/admin/"):
             nonce = secrets.token_urlsafe(24)
             csp = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
                    f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:")
-            markup = site_templates()[3].replace(b"ADMIN_NONCE", nonce.encode())
+            markup = site_templates()[3 if active else 4].replace(b"ADMIN_NONCE", nonce.encode())
+            if not active:
+                mode = b"login" if keys.has_key(db) else b"setup" if keys.can_bootstrap(db, self.account(db)) else b"locked"
+                markup = markup.replace(b"ADMIN_ACCESS_MODE", mode)
             self.reply(200, markup, "text/html; charset=utf-8", headers=(
                 ("Content-Security-Policy", csp), ("X-Robots-Tag", "noindex, nofollow"),
             ))
             return
+        if method == "POST" and path in ("/api/admin/authenticate/begin", "/api/admin/authenticate/finish",
+                                          "/api/admin/register/begin", "/api/admin/register/finish"):
+            _, _, _, action, stage = path.split("/")
+            operation = keys.begin if stage == "begin" else keys.finish
+            result = operation(db, action, self.body(64 * 1024), session, self.account(db), self.session_token())
+            if stage == "begin":
+                self.send_json(result)
+            else:
+                cookie = f"{name}={result}; Max-Age={ADMIN_SESSION_AGE}{same_site}" if result else None
+                self.send_json({}, cookie=cookie)
+            return
+        if method == "POST" and path == "/api/admin/logout":
+            with db:
+                db.execute("DELETE FROM admin_sessions WHERE token=?", (session,))
+            self.send_json({}, cookie=f"{name}=; Max-Age=0{same_site}")
+            return
+        if not active:
+            raise RequestError(404, "missing")
         if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer",
                                             "/api/admin/order", "/api/admin/pdf", "/api/admin/brief"):
             raise RequestError(404, "missing")
@@ -750,7 +782,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self, method):
         try:
             self.dispatch(method)
-        except (RequestError, VideoError, TextEditError) as error:
+        except (RequestError, VideoError, TextEditError, PasskeyError) as error:
             self.close_connection = True
             self.send_json({"error": error.code}, error.status)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
@@ -766,10 +798,11 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="use a local test inbox for .test addresses")
+    parser.add_argument("--demo-host", choices=("127.0.0.1", "localhost"), default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     args = parser.parse_args()
-    origin = f"http://127.0.0.1:{args.port}" if args.demo else os.environ.get("NEWSPAPER_ORIGIN", "").rstrip("/")
+    origin = f"http://{args.demo_host}:{args.port}" if args.demo else os.environ.get("NEWSPAPER_ORIGIN", "").rstrip("/")
     parsed = urlsplit(origin)
     if not args.demo and (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
                           or parsed.path or parsed.query or parsed.fragment):

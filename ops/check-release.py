@@ -1,11 +1,14 @@
 """Exercise the catalog, book page and account storage in an isolated demo."""
 
+from contextlib import closing
 from http.cookiejar import CookieJar
 import base64
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -79,16 +82,37 @@ def check_books(origin, data):
 
 def check_admin(origin, data):
     customer_email = "book-owner@example.test"
-    administrator = build_opener(HTTPCookieProcessor(CookieJar()))
+    owner_cookies = CookieJar()
+    administrator = build_opener(HTTPCookieProcessor(owner_cookies))
     customer = build_opener(HTTPCookieProcessor(CookieJar()))
     login(administrator, origin, data, ADMIN)
     login(customer, origin, data, "newspaper-owner@example.test")
     assert api(administrator, origin, "/api/orders") == {"orders": []}
-    for client in (build_opener(), customer):
-        for path in ("/admin", "/admin/"):
-            assert api(client, origin, path, status=404) == {"error": "missing"}
+    for client in (build_opener(), customer, administrator):
+        with client.open(origin + "/admin", timeout=5) as response:
+            page = response.read().decode()
+            assert 'id="use-passkey"' in page and 'id="customers"' not in page
         for kind in ("customers", "customer", "order", "pdf", "brief"):
             assert api(client, origin, f"/api/admin/{kind}", {}, 404) == {"error": "missing"}
+    assert api(administrator, origin, "/api/admin/authenticate/begin", {}, 404) == {"error": "admin_key_missing"}
+    setup = "a" * 32
+    expiry = int(time.time()) + 60
+    with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db, db:
+        db.execute("INSERT INTO settings VALUES ('admin_setup',?)", (f"{sha256(setup.encode()).hexdigest()}:{expiry}",))
+    assert api(customer, origin, "/api/admin/register/begin", {"setup": setup}, 403) == {"error": "admin_setup"}
+    assert api(administrator, origin, "/api/admin/register/begin", {"setup": "b" * 32}, 403) == {"error": "admin_setup"}
+    enrollment = api(administrator, origin, "/api/admin/register/begin", {"setup": setup})
+    assert enrollment["options"]["authenticatorSelection"]["userVerification"] == "required"
+    assert api(customer, origin, "/api/admin/register/finish", {"flow": enrollment["flow"], "credential": {}}, 403) == {"error": "admin_setup"}
+    assert api(administrator, origin, "/api/admin/register/finish", {"flow": enrollment["flow"], "credential": {}}, 400) == {"error": "admin_proof"}
+
+    # The data-path checks use an isolated fixture. Browser coverage exercises WebAuthn end to end.
+    token = "x" * 43
+    with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db, db:
+        db.execute("INSERT INTO admin_sessions VALUES (?,?,?)", (sha256(token.encode()).hexdigest(), ADMIN, expiry))
+    customer_token = next(cookie.value for cookie in owner_cookies if cookie.name == "newspaper_session")
+    headers = {"Cookie": f"dopustim_admin={token}; newspaper_session={customer_token}"}
+    administrator.addheaders = list(headers.items())
     with administrator.open(origin + "/admin", timeout=5) as response:
         csp = response.headers["Content-Security-Policy"]
         nonce = csp.split("'nonce-", 1)[1].split("'", 1)[0]
@@ -112,7 +136,7 @@ def check_admin(origin, data):
     assert api(administrator, origin, "/api/admin/order", keys)["page"] == snapshot["pages"][0]
     assert api(administrator, origin, "/api/admin/order", {**keys, "email": customer_email}, 404) == {"error": "admin_record"}
     assert api(administrator, origin, "/api/admin/order", {**keys, "page": -1}, 400) == {"error": "admin_query"}
-    headers = {"Content-Type": "application/json", "Origin": origin}
+    headers.update({"Content-Type": "application/json", "Origin": origin})
     with administrator.open(Request(origin + "/api/admin/pdf", json.dumps(keys).encode(), headers), timeout=5) as response:
         assert response.headers.get_content_type() == "application/pdf"
         assert response.headers["Content-Disposition"].startswith("attachment;") and response.read() == pdf
@@ -123,8 +147,9 @@ def check_admin(origin, data):
         assert error.code == 403
     else:
         raise AssertionError("Admin data accepted a foreign origin")
-    api(administrator, origin, "/api/logout", {})
+    api(administrator, origin, "/api/admin/logout", {})
     assert api(administrator, origin, "/api/admin/customers", {}, 404) == {"error": "missing"}
+    assert api(administrator, origin, "/api/session")["email"] == ADMIN
 
 
 root = Path(__file__).resolve().parents[1]
