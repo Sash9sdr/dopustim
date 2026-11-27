@@ -761,11 +761,16 @@
       .then(() => location.assign(href), () => location.assign(href));
   }
 
-  volumes.forEach((volume, index) => volume.addEventListener('click', () => {
+  shelf.addEventListener('click', event => {
     if (Date.now() < clickBlockUntil || opening) return;
+    // Transformed spines can be visible where the pointer hits the 3D stage instead of the button.
+    const book = event.target.closest('button.volume') ||
+      document.elementsFromPoint(event.clientX, event.clientY)
+        .map(element => element.closest('button.volume')).find(Boolean);
+    const index = volumes.indexOf(book);
     if (index === selected) openQuestionnaire();
-    else select(index);
-  }));
+    else if (index !== -1) select(index);
+  });
   markers.forEach((marker, index) => marker.addEventListener('click', () => { if (!opening) select(index); }));
   previous.addEventListener('click', () => { if (!opening) snap(Math.round(target) - 1); });
   next.addEventListener('click', () => { if (!opening) snap(Math.round(target) + 1); });
