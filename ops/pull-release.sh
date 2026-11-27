@@ -16,6 +16,9 @@ export GIT_SSH_COMMAND="ssh -F /dev/null -i $keydir/release_ed25519 -o Identitie
 git --git-dir="$repo" fetch --no-tags origin refs/heads/deploy
 revision=$(git --git-dir="$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
 [[ $revision =~ ^[0-9a-f]{40}$ ]]
+if git --git-dir="$repo" cat-file -e "$revision:app/admin_passkey.py"; then
+    files+=(admin_passkey.py)
+fi
 next="$app/releases/$revision"
 current=$(readlink -f "$app/current")
 
