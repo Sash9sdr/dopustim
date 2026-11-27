@@ -31,6 +31,12 @@ from newspaper_text import TextEditError, edit_answers
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
+BOOK_LIMITS = {
+    "recipient": 4, "hero": 90, "age": 3, "occasion": 180, "character": 1800,
+    "house": 32, "magic": 1800, "people": 1800, "memories": 1800,
+    "adventure": 1800, "boundaries": 1800, "dedication": 1800,
+}
+BOOK_HOUSES = ("", "Гриффиндор", "Когтевран", "Пуффендуй", "Слизерин", "Пусть выберет автор")
 DEFAULT_DATA = SITE.parent.parent / "work" / "accounts"
 EMAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 KEY = re.compile(r"[A-Za-z0-9_-]{22}")
@@ -66,6 +72,10 @@ CREATE TABLE IF NOT EXISTS voice_usage (
 CREATE TABLE IF NOT EXISTS orders (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, title TEXT NOT NULL,
     theme TEXT NOT NULL, created INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (email,id)
+);
+CREATE TABLE IF NOT EXISTS book_briefs (
+    email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, hero TEXT NOT NULL,
+    created INTEGER NOT NULL, answers TEXT NOT NULL, PRIMARY KEY (email,id)
 );
 """
 
@@ -113,6 +123,45 @@ def spoken_audio(recording):
         audio.setparams((1, 2, VOICE_SAMPLE_RATE, 0, "NONE", "not compressed"))
         audio.writeframes(pcm[start * 2:end * 2])
     return trimmed.getvalue()
+
+
+def validate_book_brief(body):
+    identifier = body.get("id")
+    answers = body.get("answers")
+    if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier) or not isinstance(answers, dict):
+        raise RequestError(400, "book_answers")
+
+    prepared = {}
+    for key, limit in BOOK_LIMITS.items():
+        value = answers.get(key, "")
+        if not isinstance(value, str):
+            raise RequestError(400, "book_answers")
+        value = value.strip()
+        if len(value) > limit:
+            raise RequestError(400, "book_answers")
+        try:
+            value.encode("utf-8")
+        except UnicodeError:
+            raise RequestError(400, "book_answers") from None
+        prepared[key] = value
+
+    if (prepared["recipient"] not in ("self", "gift") or len(prepared["hero"]) < 2
+            or not prepared["character"] or prepared["house"] not in BOOK_HOUSES):
+        raise RequestError(400, "book_answers")
+    age = prepared["age"]
+    if age and (not re.fullmatch(r"[0-9]{1,3}", age) or not 1 <= int(age) <= 120):
+        raise RequestError(400, "book_answers")
+    if prepared["recipient"] == "self":
+        prepared["occasion"] = ""
+    return identifier, prepared
+
+
+def book_page():
+    return (SITE.read_bytes()
+            .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
+            .replace(b"<title>", "<title>Анкета для книги — ".encode(), 1)
+            .replace(b'id="book-workspace" hidden', b'id="book-workspace"', 1))
+
 
 
 def digest(value):
@@ -370,7 +419,9 @@ class Handler(BaseHTTPRequestHandler):
         return row["email"] if row else None
 
     def request_login(self, db):
-        address = email_address(self.body().get("email"))
+        request = self.body()
+        address = email_address(request.get("email"))
+        return_path = "/book" if request.get("returnTo") == "book" else "/"
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
@@ -390,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
                        (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
         try:
-            self.server.send_login(address, code, f"{self.server.origin}/#/login/{challenge}/{link_token}")
+            self.server.send_login(address, code, f"{self.server.origin}{return_path}#/login/{challenge}/{link_token}")
         except (OSError, smtplib.SMTPException):
             with db:
                 db.execute("DELETE FROM challenges WHERE id=?", (challenge,))
@@ -441,12 +492,43 @@ class Handler(BaseHTTPRequestHandler):
                 '<p><a href="/demo-mail">Обновить</a></p><ul>' + (rows or '<li>Писем пока нет.</li>') + '</ul>')
         self.reply(200, page.encode(), "text/html; charset=utf-8")
 
+    def book_briefs(self, method, path, db):
+        owner = self.account(db, required=True)
+        if path == "/api/book-briefs" and method == "GET":
+            rows = db.execute("SELECT id,hero,created FROM book_briefs WHERE email=? ORDER BY created DESC,id DESC", (owner,))
+            self.send_json({"briefs": [dict(row) for row in rows]})
+        elif path == "/api/book-briefs" and method == "POST":
+            body = self.body(64 * 1024)
+            if body.get("owner") != owner:
+                raise RequestError(409, "account_changed")
+            identifier, answers = validate_book_brief(body)
+            content = json.dumps(answers, ensure_ascii=False)
+            with db:
+                db.execute("INSERT OR IGNORE INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
+                           (owner, identifier, answers["hero"], int(time.time()), content))
+                record = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?",
+                                    (owner, identifier)).fetchone()
+                if record["answers"] != content:
+                    raise RequestError(409, "book_conflict")
+            self.send_json({"id": identifier, "created": record["created"]})
+        elif method == "GET" and ORDER_ID.fullmatch(path.removeprefix("/api/book-briefs/")):
+            identifier = path.removeprefix("/api/book-briefs/")
+            row = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?", (owner, identifier)).fetchone()
+            if not row:
+                raise RequestError(404, "book_missing")
+            self.send_json({"id": identifier, "created": row["created"], "answers": json.loads(row["answers"])})
+        else:
+            raise RequestError(404, "missing")
+
     def dispatch(self, method):
         if self.headers.get("Host") != self.server.host_header:
             raise RequestError(421, "host")
         path = urlsplit(self.path).path
         if method == "GET" and path in ("/", "/newspaper-archive.html"):
             self.reply(200, SITE.read_bytes(), "text/html; charset=utf-8")
+            return
+        if method == "GET" and path in ("/book", "/book/"):
+            self.reply(200, book_page(), "text/html; charset=utf-8")
             return
         if method == "GET" and path == "/demo-mail" and self.server.demo:
             self.demo_mail()
@@ -485,6 +567,8 @@ class Handler(BaseHTTPRequestHandler):
                 with db:
                     db.execute("DELETE FROM sessions WHERE token=?", (self.session_token(),))
                 self.send_json({}, cookie=self.session_cookie())
+            elif path == "/api/book-briefs" or path.startswith("/api/book-briefs/"):
+                self.book_briefs(method, path, db)
             elif (method, path) == ("GET", "/api/orders"):
                 account = self.account(db, required=True)
                 rows = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC", (account,))

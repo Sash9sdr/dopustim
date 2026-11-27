@@ -842,6 +842,8 @@ a { text-decoration:none }
   text-decoration:underline;text-underline-offset:.35em;text-decoration-thickness:1px;
 }
 .landing-hero-cta:hover {color:var(--hero-accent)}
+.landing-edition-links {display:flex;flex-wrap:wrap;column-gap:clamp(18px,3vw,36px)}
+@media (max-width:410px) {.landing-edition-links .landing-hero-cta {font-size:.95rem}}
 .landing-papers {
   position:relative;display:block;width:100%;min-width:0;height:min(49vw,72svh,720px);
   touch-action:pan-y;cursor:grab;visibility:hidden;
@@ -1275,7 +1277,7 @@ a { text-decoration:none }
 .gift-list [data-complete]::before {background:#d9a978}
 .gift-list [aria-current=step] {font-weight:700;color:#fff8e9}
 .gift-list [aria-current=step]::before {background:#f8e7c8;box-shadow:0 0 0 3px #eacfaa68}
-#gift-form,.gift-result-intro,.gift-review {
+.gift-question-form,.gift-result-intro,.gift-review {
   min-width:0;color:var(--studio-ink);
   background:
     radial-gradient(ellipse at 5% 0%,#fff9efbb,transparent 65%),
@@ -1283,7 +1285,7 @@ a { text-decoration:none }
   border:1px solid #fff1d577;
   box-shadow:0 0 0 1px #43261772,3px 5px 0 #c2ae90,6px 9px 0 #6a5948,0 22px 75px #0b0907ad;
 }
-#gift-form {
+.gift-question-form {
   position:relative;display:grid;grid-template-rows:auto minmax(220px,1fr) auto auto;
   min-height:clamp(440px,65svh,610px);gap:22px;
   padding:clamp(25px,4vw,61px);
@@ -1537,7 +1539,7 @@ a { text-decoration:none }
   .gift-sample {width:41px;flex:0 0 41px;margin:0 4px 0 0}
   .gift-list {display:none}
   .gift-theme {font-size:21px}
-  #gift-form {min-height:min(470px,63svh);grid-template-rows:auto minmax(160px,1fr) auto auto;gap:17px;padding:22px 19px}
+  .gift-question-form {min-height:min(470px,63svh);grid-template-rows:auto minmax(160px,1fr) auto auto;gap:17px;padding:22px 19px}
   .gift-form-bar {padding:10px 0}
   .gift-workspace h1 {font-size:clamp(30px,9.4vw,43px)}
   .gift-hint {font-size:15px;margin:11px 0 16px}
@@ -1738,6 +1740,65 @@ a { text-decoration:none }
 }
 
 </style>
+<style id="book-questionnaire-style">
+html[data-book-route] {overflow:hidden}
+html[data-book-route] #storefront {display:none}
+#book-workspace {--cobalt:#55402e}
+#book-workspace .gift-bar :is(a,button) {color:var(--studio-light)}
+#book-workspace .gift-bar .wordmark {display:block}
+.book-bar-tools {display:flex;justify-self:end;align-items:center;gap:clamp(12px,2vw,30px)}
+.book-bar-tools :is(a,button) {
+  display:inline-flex;align-items:center;gap:6px;min-height:44px;text-decoration:none;
+  white-space:nowrap;font:650 14px/1.2 var(--sans)
+}
+.book-bar-tools :is(a,button):hover {text-decoration:underline;text-underline-offset:.25em}
+#book-workspace .gift-layout {
+  grid-template-rows:1fr auto;row-gap:14px;padding-block-end:clamp(24px,4vh,50px)
+}
+.book-cover {
+  position:relative;display:grid;justify-items:center;align-content:center;gap:10px;
+  width:clamp(116px,13vw,176px);margin:4px 0 10px 5px;aspect-ratio:.74;padding:15px;
+  transform:rotate(-5deg);border:1px solid #9b7e50;border-left:8px solid #3e2c21;
+  border-radius:3px 5px 5px 3px;background:#51402d;color:#ebcc8e;text-align:center;text-shadow:none;
+  box-shadow:3px 3px 0 #d2be92,5px 5px 0 #886c46,7px 7px 0 #3c2e20
+}
+.book-cover::before {
+  content:"";position:absolute;inset:9px 7px 9px 6px;border:1px solid #b89a61;
+  border-radius:50% 50% 43% 43% / 22% 22% 17% 17%;pointer-events:none
+}
+.book-cover-star {
+  width:clamp(28px,3vw,47px);aspect-ratio:1;background:currentColor;
+  clip-path:polygon(50% 0,63% 36%,100% 50%,63% 64%,50% 100%,37% 64%,0 50%,37% 36%)
+}
+#book-cover-name {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  overflow-wrap:anywhere;font:700 clamp(13px,1.65vw,23px)/1.05 var(--studio-display)
+}
+#book-step {white-space:nowrap}
+.book-back {min-height:44px}
+.book-next {margin-inline-start:auto}
+.book-question-extra {display:grid;gap:6px;margin-top:12px;font-size:14px;font-weight:650}
+.gift-field .book-question-extra input {min-height:44px;padding-block:8px}
+.book-draft {grid-column:2;min-height:1.5em;margin:0;color:var(--studio-light);font-size:13px}
+.book-review #book-saved-answers > div {grid-template-columns:minmax(90px,.62fr) minmax(0,1.85fr)}
+#book-workspace .gift-bar :is(a,button):focus-visible {outline:2px solid #ebcc8e;outline-offset:4px}
+
+@media (max-width:767px) {
+  #book-workspace .gift-layout {
+    grid-template-rows:auto auto auto;align-content:start;padding-bottom:max(28px,var(--safe-bottom))
+  }
+  #book-workspace .gift-aside {min-height:53px}
+  #book-workspace .gift-bar {gap:8px}
+  .book-bar-tools :is(a,button) {font-size:13px}
+  .book-cover {width:35px;flex:0 0 35px;margin:0 4px 0 0;border-left-width:3px;padding:1px}
+  .book-cover::before {inset:4px 3px}
+  .book-cover-star {width:14px}
+  #book-cover-name {display:none}
+  .book-draft {grid-column:1}
+}
+
+.book-choice-hint {display:block;margin-top:4px;font-size:13px;line-height:1.35;color:var(--studio-soft)}
+</style>
 </head>
 <body>
 <main id="storefront">
@@ -1754,9 +1815,12 @@ a { text-decoration:none }
     </h1>
     <p class="landing-tagline">Персональная газета <strong class="landing-emphasis">всего за 7 минут</strong></p>
     <p class="landing-instructions">Выберите понравившийся дизайн и&nbsp;расскажите, что хотите видеть на&nbsp;её страницах.</p>
+    <div class="landing-edition-links">
     <a class="landing-hero-cta" href="#archive">Выбрать стиль газеты
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15m-5-5 5 5 5-5"/></svg>
     </a>
+    <a class="landing-hero-cta" href="/book">Создать книгу</a>
+    </div>
   </div>
   <div class="landing-papers">
     <span class="landing-paper-spread">
@@ -1836,7 +1900,7 @@ a { text-decoration:none }
       </div>
       <ol class="gift-list" id="gift-list"></ol>
     </aside>
-    <form id="gift-form" novalidate>
+    <form class="gift-question-form" id="gift-form" novalidate>
       <div class="gift-form-bar">
         <span class="gift-topic" id="gift-topic"></span>
         <p class="gift-meta" id="gift-step"></p>
@@ -1941,6 +2005,78 @@ a { text-decoration:none }
   </dialog>
 </section>
 
+<main id="book-workspace" hidden class="gift-workspace" data-theme="2" aria-labelledby="book-page-title">
+  <div class="gift-scene" aria-hidden="true"></div>
+  <header class="gift-bar">
+    <a class="wordmark" href="/" aria-label="Допустим, — главная"></a>
+    <span class="gift-bar-title">Анкета для книги</span>
+    <div class="book-bar-tools">
+      <button type="button" id="book-library">Мои анкеты</button>
+      <a href="/"><span aria-hidden="true">←</span> На главную</a>
+    </div>
+  </header>
+  <div class="gift-layout">
+    <aside class="gift-aside">
+      <div class="book-cover" aria-hidden="true">
+        <span class="book-cover-star"></span>
+        <span id="book-cover-name"></span>
+      </div>
+      <div class="gift-edition">
+        <p>Анкета для книги</p>
+        <strong class="gift-theme" id="book-page-title">Волшебная история</strong>
+      </div>
+      <ol class="gift-list" id="book-list" aria-label="Разделы анкеты"></ol>
+    </aside>
+    <form class="gift-question-form" id="book-form" novalidate>
+      <div class="gift-form-bar">
+        <span class="gift-topic" id="book-topic"></span>
+        <p class="gift-meta" id="book-step"></p>
+      </div>
+      <div class="gift-question-stage">
+        <div class="gift-question" id="book-question">
+          <h1 id="book-heading" tabindex="-1">Для кого эта книга?</h1>
+          <p class="gift-hint" id="book-hint">Расскажите о человеке, который станет главным героем.</p>
+          <div class="gift-field" id="book-field"></div>
+          <p class="gift-error" id="book-error" role="alert"></p>
+        </div>
+      </div>
+      <div class="gift-actions">
+        <button class="gift-link book-back" type="button" id="book-back" hidden>← Назад</button>
+        <button class="gift-primary book-next" type="submit" id="book-next" disabled>Далее</button>
+      </div>
+      <div class="gift-progress" aria-hidden="true" id="book-progress"></div>
+    </form>
+    <section class="gift-review book-review" id="book-review" aria-labelledby="book-review-title" hidden>
+      <h1 id="book-review-title" tabindex="-1">Проверьте анкету</h1>
+      <p class="gift-hint">Эти детали помогут написать книгу про вашего героя. Ответы можно исправить перед сохранением.</p>
+      <dl class="gift-review-answers" id="book-review-answers"></dl>
+      <p class="gift-error" id="book-save-error" role="alert"></p>
+      <div class="gift-actions">
+        <button class="gift-link book-back" id="book-review-back" type="button">← К вопросам</button>
+        <button class="gift-primary book-next" id="book-save" type="button">Сохранить анкету</button>
+      </div>
+    </section>
+    <section class="gift-review book-review" id="book-saved" aria-labelledby="book-saved-title" hidden>
+      <h1 id="book-saved-title" tabindex="-1">Анкета сохранена</h1>
+      <p class="gift-hint" id="book-saved-hint"></p>
+      <dl class="gift-review-answers" id="book-saved-answers"></dl>
+      <div class="gift-actions">
+        <button class="gift-link book-back" id="book-saved-back" type="button">К моим анкетам</button>
+        <a class="gift-primary book-next" href="/">На главную</a>
+      </div>
+    </section>
+    <section class="gift-review book-review" id="book-history" aria-labelledby="book-history-title" hidden>
+      <h1 id="book-history-title" tabindex="-1">Мои анкеты</h1>
+      <p class="gift-hint" id="book-history-hint"></p>
+      <ul class="account-orders" id="book-history-list"></ul>
+      <p class="gift-error" id="book-history-error" role="alert"></p>
+      <div class="gift-actions">
+        <button class="gift-primary book-next" id="book-history-back" type="button">К анкете</button>
+      </div>
+    </section>
+    <p class="book-draft" id="book-draft" role="status"></p>
+  </div>
+</main>
 <dialog id="account-dialog" aria-labelledby="account-title">
   <header class="account-bar">
     <span class="wordmark" role="img" aria-label="Допустим,"></span>
@@ -6852,7 +6988,7 @@ function hideEdition() {
   sceneAnimation.onfinish = finish;
 }
 function syncRoute({requestedTransition=false}={}) {
-  if (window.giftStudio?.busy || location.hash.startsWith('#/login/')) return;
+  if (document.documentElement.hasAttribute("data-book-route") || window.giftStudio?.busy || location.hash.startsWith('#/login/')) return;
   const match = /^#\/issue\/([^/]+)(\/create)?\/?$/.exec(location.hash);
   const index = match ? issueSlugs.indexOf(match[1]) : -1;
   if (!match?.[2] || index!==editionIndex) pendingStudio = null;
@@ -7047,7 +7183,7 @@ window.addEventListener('pointercancel',event=>{
 });
 window.addEventListener('blur',()=>{swipe = null;});
 document.addEventListener('keydown',event=>{
-  if (!studio().hidden || event.target.closest('#account-dialog')) return;
+  if (document.documentElement.hasAttribute('data-book-route') || !studio().hidden || event.target.closest('#account-dialog')) return;
   if (detailState!=='closed') {
     if (event.key==='Escape') closeDetail();
     if (event.key==='Tab') {
@@ -9716,6 +9852,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   window.giftStudio = {
     open:openStudio, close:closeStudio,
     openSaved:openSavedIssue,
+    loadFonts, addVoiceControl,
+    cancelVoice(){activeVoice?.cancel();},
     get busy(){return busy;}, get closing(){return studioClosing;}
   };
   createButtons.forEach(button=>button.addEventListener('click',()=>{
@@ -9788,7 +9926,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   const codeInput = node('code');
   const panels = [...dialog.querySelectorAll('[data-account-panel]')];
   let available = false, session, panel, locked = false, saving = false;
-  let address, challenge, linkProof, pendingSave;
+  let address, challenge, linkProof, pendingSave, pendingBookAction;
+  const bookRoute = document.documentElement.hasAttribute('data-book-route');
 
   const messages = {
     email:'Проверьте адрес электронной почты.',
@@ -9831,6 +9970,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     challenge = null;
     node('email-hint').textContent = session.demo
       ? 'Тестовый режим. Введите адрес с окончанием .test, например reader@example.test.'
+      : pendingBookAction
+        ? 'Войдите по почте, чтобы открыть или сохранить анкету книги.'
       : pendingSave
         ? 'Войдите по почте, чтобы сохранить готовый выпуск.'
         : 'Пришлём письмо со ссылкой и кодом для входа.';
@@ -9857,7 +9998,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   async function sendLetter(email, resend=false) {
-    const result = await api('/login/request',{email});
+    const result = await api('/login/request',bookRoute ? {email, returnTo:'book'} : {email});
     address = email;
     challenge = result.challenge;
     node('address').textContent = address;
@@ -9929,6 +10070,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   async function afterLogin() {
+    if (pendingBookAction) {
+      const action = pendingBookAction;
+      pendingBookAction = null;
+      dialog.close();
+      await action(session.email);
+      return;
+    }
+    if (bookRoute) {
+      dialog.close();
+      return;
+    }
     if (!pendingSave) return showOrders();
     const job = pendingSave;
     pendingSave = null;
@@ -9938,6 +10090,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   window.giftAccount = {
     get available(){return available;},
+    async withBookAccount(action) {
+      if (locked) return;
+      session = await api('/session');
+      if (session.email) return action(session.email);
+      pendingBookAction = action;
+      emailForm();
+    },
     showSavedStatus,
     async save(issue,exportIssue) {
       if (saving || locked) return;
@@ -9967,6 +10126,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   dialog.addEventListener('cancel',event=>{if (locked) event.preventDefault();});
   dialog.addEventListener('close',()=>{
     pendingSave = null;
+    pendingBookAction = null;
     linkProof = null;
     codeInput.value = '';
   });
@@ -9996,7 +10156,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     dialog.close();
   }));
   window.addEventListener('focus',()=>{
-    if (!dialog.open || panel!=='code' || locked || !pendingSave) return;
+    if (!dialog.open || panel!=='code' || locked || (!pendingSave && !pendingBookAction)) return;
     inDialog(async ()=>{
       const current = await api('/session');
       if (current.email===address) {
@@ -10010,7 +10170,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const incoming = /^#\/login\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{43})$/.exec(location.hash);
     if (!incoming) return;
     linkProof = {challenge:incoming[1],link:incoming[2]};
-    const restore = previousHash.startsWith('#/issue/') ? previousHash : '#archive';
+    const restore = bookRoute ? '' : previousHash.startsWith('#/issue/') ? previousHash : '#archive';
     history.replaceState(null,'',location.pathname+location.search+restore);
     if (restore === '#archive') archive.scrollIntoView({behavior:'instant'});
     if (available) showPanel('link','Вход по письму');
@@ -10377,6 +10537,455 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     paintScroll();
     storefront.setAttribute('data-transition-ready','');
   });
+})();
+</script>
+<script id="book-questionnaire-script">
+(() => {
+  'use strict';
+  if (!document.documentElement.hasAttribute('data-book-route')) return;
+  const node = name => document.getElementById('book-' + name);
+  const pane = node('workspace');
+  const form = node('form');
+  const question = node('heading');
+  const field = node('field');
+  const next = node('next');
+  const back = node('back');
+  const save = node('save');
+  const storageKey = 'dopustim.book-questionnaire.v1';
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const studio = window.giftStudio;
+  const dateFormat = new Intl.DateTimeFormat('ru-RU', {dateStyle:'long'});
+
+  const steps = [
+    {key:'recipient', label:'Получатель', title:'Для кого эта книга?', hint:'Расскажите о человеке, который станет главным героем.', choices:[
+      {value:'self', label:'Для себя', detail:'Я хочу стать героем своей истории.'},
+      {value:'gift', label:'В подарок', detail:'Главным героем станет близкий человек.'},
+    ]},
+    {key:'hero', label:'Имя героя', title:'Как зовут героя?', hint:'Подойдёт настоящее имя, прозвище или имя, придуманное для книги.', limit:90, short:true},
+    {key:'occasion', label:'Повод', title:'К какому случаю готовим книгу?', hint:'Например, к дню рождения, выпускному или просто так.', limit:180, short:true, giftOnly:true},
+    {key:'character', label:'Характер', title:'Какой ваш герой?', hint:'Опишите его характер, увлечения или привычку, по которой его сразу узнают.', limit:1800},
+    {key:'house', label:'Факультет', title:'Какой факультет ему ближе?', hint:'Если выбор ещё не сделан, оставьте его автору.', choices:
+      ['Гриффиндор','Когтевран','Пуффендуй','Слизерин','Пусть выберет автор'].map(label => ({value:label,label})), optional:true},
+    {key:'magic', label:'Магический дар', title:'Какой дар подошёл бы герою?', hint:'Например, понимать сов, находить потерянное или видеть вещие сны.', limit:1800, optional:true},
+    {key:'people', label:'Близкие', title:'Кого возьмём в приключение?', hint:'Назовите друзей, родных или питомцев и расскажите, кем они приходятся герою.', limit:1800, optional:true},
+    {key:'memories', label:'Воспоминания', title:'Что хочется перенести в книгу?', hint:'Подойдёт реальный случай, семейная шутка, любимая фраза или знакомое место.', limit:1800, optional:true},
+    {key:'adventure', label:'Приключение', title:'Какой будет эта история?', hint:'Можно описать настроение, мечту героя, желанную сцену или финал.', limit:1800, optional:true},
+    {key:'boundaries', label:'Границы', title:'Каких тем лучше избегать?', hint:'Укажите всё, что важно учесть. Например, не включать гибель питомцев или страшные сцены.', limit:1800, optional:true},
+    {key:'dedication', label:'Посвящение', title:'Что написать в посвящении?', hint:'Несколько слов для того, кто откроет книгу. Можно добавить подпись.', limit:1800, optional:true},
+  ];
+  const screens = {form, review:node('review'), saved:node('saved'), history:node('history')};
+  const activeSteps = (data = answers) => steps.filter(item => !item.giftOnly || data.recipient === 'gift');
+  const caption = name => { node('cover-name').textContent = name || 'Волшебная история'; };
+
+  let answers = {};
+  let step = 0;
+  let screen = 'form';
+  let editing = false;
+  let id = '';
+  let busy = false;
+  let storageAvailable = true;
+  let questionMotion;
+
+  function problem(item, data = answers) {
+    const value = data[item.key]?.trim() || '';
+    if (item.key === 'hero') {
+      if (value.length < 2) return 'Укажите имя героя — хотя бы два символа.';
+      const age = data.age?.trim();
+      if (age && (!/^[0-9]{1,3}$/.test(age) || Number(age) < 1 || Number(age) > 120)) {
+        return 'Укажите возраст от 1 до 120 лет или оставьте поле пустым.';
+      }
+    }
+    if (!item.optional && !item.giftOnly && !value) {
+      return item.choices ? 'Выберите один вариант.' : 'Напишите хотя бы несколько слов.';
+    }
+    return '';
+  }
+
+  function saveDraft() {
+    if (storageAvailable) {
+      try {
+        if (Object.values(answers).some(Boolean)) {
+          const view = screen === 'form' || screen === 'review' ? screen : 'form';
+          localStorage.setItem(storageKey, JSON.stringify({answers, step:activeSteps()[step]?.key, view, id}));
+        } else {
+          localStorage.removeItem(storageKey);
+        }
+      } catch {
+        storageAvailable = false;
+      }
+    }
+    const message = !storageAvailable ? 'Черновик в этом браузере недоступен.'
+      : Object.values(answers).some(Boolean) ? 'Черновик сохранён в этом браузере.'
+      : 'Черновик будет сохраняться в этом браузере.';
+    if (node('draft').textContent !== message) node('draft').textContent = message;
+  }
+
+  function restoreDraft() {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      for (const item of [...steps, {key:'age',limit:3}]) {
+        const value = draft?.answers?.[item.key];
+        if (typeof value !== 'string') continue;
+        if (item.choices && !item.choices.some(choice => choice.value === value)) continue;
+        answers[item.key] = value.slice(0,item.limit);
+      }
+      id = typeof draft.id === 'string' ? draft.id : '';
+      const active = activeSteps();
+      const firstMissing = active.findIndex(item => problem(item));
+      step = Math.max(0, active.findIndex(item => item.key === draft.step));
+      if (firstMissing >= 0) step = Math.min(step, firstMissing);
+      if (draft.view === 'review' && firstMissing < 0) screen = 'review';
+    } catch {
+      storageAvailable = false;
+    }
+  }
+
+  function setAnswer(key, value) {
+    if (answers[key] !== value) id = '';
+    answers[key] = value;
+    node('error').textContent = '';
+    field.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+    if (key === 'hero') caption(value.trim());
+    updateAction(activeSteps()[step]);
+    saveDraft();
+  }
+
+  function updateAction(item) {
+    const optional = item.optional || item.giftOnly;
+    next.textContent = editing ? 'К проверке'
+      : optional && !answers[item.key]?.trim() ? 'Пропустить'
+      : step === activeSteps().length - 1 ? 'К проверке' : 'Далее';
+  }
+
+  function track(current) {
+    const active = activeSteps();
+    node('list').replaceChildren(...active.map((item, index) => {
+      const row = document.createElement('li');
+      row.textContent = item.label;
+      if (index === current) row.setAttribute('aria-current','step');
+      if (index < current) row.dataset.complete = '';
+      return row;
+    }));
+    node('progress').replaceChildren(...active.map((_, index) => {
+      const bar = document.createElement('span');
+      if (index <= current) bar.dataset.done = '';
+      return bar;
+    }));
+  }
+
+  function show(name, title, focus = true) {
+    studio.cancelVoice();
+    screen = name;
+    for (const [key, element] of Object.entries(screens)) element.hidden = key !== name;
+    node('draft').hidden = name === 'saved' || name === 'history';
+    if (focus) {
+      pane.scrollTop = 0;
+      title.focus({preventScroll:true});
+    }
+  }
+
+  function addAge() {
+    const label = document.createElement('label');
+    label.className = 'book-question-extra';
+    label.textContent = 'Возраст героя (по желанию)';
+    const age = document.createElement('input');
+    age.type = 'text';
+    age.inputMode = 'numeric';
+    age.maxLength = 3;
+    age.placeholder = 'Например, 24';
+    age.value = answers.age || '';
+    age.setAttribute('aria-describedby','book-error');
+    age.addEventListener('input', () => setAnswer('age',age.value));
+    label.append(age);
+    field.append(label);
+  }
+
+  function renderInput(item) {
+    if (item.choices) {
+      const group = document.createElement('div');
+      group.className = 'gift-choices';
+      group.setAttribute('role','radiogroup');
+      group.setAttribute('aria-labelledby','book-heading');
+      for (const {value,label,detail} of item.choices) {
+        const choice = document.createElement('label');
+        const input = document.createElement('input');
+        const copy = document.createElement('span');
+        input.type = 'radio';
+        input.name = item.key;
+        input.value = value;
+        input.checked = answers[item.key] === value;
+        input.addEventListener('change', () => {
+          setAnswer(item.key,value);
+          track(step);
+        });
+        copy.textContent = label;
+        if (detail) {
+          const about = document.createElement('small');
+          about.className = 'book-choice-hint';
+          about.textContent = detail;
+          copy.append(about);
+        }
+        choice.append(input,copy);
+        group.append(choice);
+      }
+      field.append(group);
+      return;
+    }
+    const input = document.createElement(item.short ? 'input' : 'textarea');
+    if (item.short) input.type = 'text';
+    input.maxLength = item.limit;
+    input.value = answers[item.key] || '';
+    input.setAttribute('aria-labelledby','book-heading');
+    input.setAttribute('aria-describedby','book-hint book-error');
+    const tools = document.createElement('div');
+    tools.className = 'gift-answer-tools';
+    studio.addVoiceControl(input,tools);
+    const count = document.createElement('p');
+    count.className = 'gift-count';
+    const counter = () => { count.textContent = input.value.length + ' / ' + item.limit; };
+    input.addEventListener('input', () => {
+      setAnswer(item.key,input.value);
+      counter();
+    });
+    counter();
+    tools.append(count);
+    field.append(input,tools);
+    if (item.key === 'hero') addAge();
+  }
+
+  function renderStep({focus = true, motion = 0} = {}) {
+    const active = activeSteps();
+    const item = active[step];
+    show('form',question,false);
+    question.textContent = item.title;
+    node('topic').textContent = item.label;
+    node('step').textContent = 'Вопрос ' + (step + 1) + ' из ' + active.length;
+    node('hint').textContent = item.hint;
+    node('error').textContent = '';
+    field.replaceChildren();
+    renderInput(item);
+    track(step);
+    updateAction(item);
+    back.hidden = !step && !editing;
+    back.textContent = editing ? '← К проверке' : '← Назад';
+    next.disabled = false;
+    caption(answers.hero?.trim());
+    saveDraft();
+    if (focus) {
+      pane.scrollTop = 0;
+      question.focus({preventScroll:true});
+    }
+    questionMotion?.cancel();
+    if (motion && !reduceMotion.matches) {
+      questionMotion = node('question').animate([
+        {opacity:.2,transform:'translateX(' + 17 * motion + 'px)'},
+        {opacity:1,transform:'none'},
+      ], {duration:300,easing:'ease-out'});
+    }
+  }
+
+  function renderAnswers(target, data, allowEdit = false) {
+    const rows = activeSteps(data).map(item => {
+      const row = document.createElement('div');
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      const value = data[item.key]?.trim() || '';
+      term.textContent = item.label;
+      description.textContent = item.choices ? item.choices.find(choice => choice.value === value)?.label || '—'
+        : value || '—';
+      if (item.key === 'hero' && data.age?.trim()) description.textContent += ' · Возраст: ' + data.age.trim();
+      row.append(term,description);
+      if (allowEdit) {
+        const action = document.createElement('dd');
+        const button = document.createElement('button');
+        button.className = 'gift-link';
+        button.type = 'button';
+        button.textContent = 'Изменить';
+        button.setAttribute('aria-label','Изменить: ' + item.label);
+        button.addEventListener('click', () => {
+          editing = true;
+          step = activeSteps().indexOf(item);
+          renderStep();
+        });
+        action.append(button);
+        row.append(action);
+      }
+      return row;
+    });
+    target.replaceChildren(...rows);
+  }
+
+  function review(focus = true) {
+    editing = false;
+    show('review',node('review-title'),focus);
+    node('save-error').textContent = '';
+    caption(answers.hero?.trim());
+    track(activeSteps().length);
+    renderAnswers(node('review-answers'),answers,true);
+    saveDraft();
+  }
+
+  async function api(path, data) {
+    const options = data ? {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data),
+    } : {};
+    const response = await fetch('/api/book-briefs' + path,{...options,cache:'no-store'});
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error);
+    return body;
+  }
+
+  function status(reason) {
+    return ({
+      login:'Сессия закончилась. Войдите снова.',
+      account_changed:'Аккаунт сменился. Повторите действие.',
+      book_missing:'Анкета недоступна в этом аккаунте.',
+      book_answers:'Проверьте ответы и попробуйте снова.',
+      book_conflict:'Анкета с этим номером уже сохранена. Проверьте раздел «Мои анкеты».',
+    })[reason.message] || 'Не удалось выполнить действие. Попробуйте ещё раз.';
+  }
+
+  function saved(data, createdNow) {
+    node('saved-title').textContent = createdNow ? 'Анкета сохранена' : 'Анкета героя';
+    node('saved-hint').textContent = createdNow
+      ? 'Ответы сохранены в вашем аккаунте «Допустим,». Их можно открыть в разделе «Мои анкеты».'
+      : 'Сохранено ' + dateFormat.format(new Date(data.created * 1000)) + '.';
+    renderAnswers(node('saved-answers'),data.answers);
+    caption(data.answers.hero);
+    show('saved',node('saved-title'));
+  }
+
+  async function saveAnswers(owner) {
+    if (busy) return;
+    busy = true;
+    const actions = [...node('review').querySelectorAll('button'),node('library')];
+    for (const action of actions) action.disabled = true;
+    save.textContent = 'Сохраняем…';
+    try {
+      id ||= crypto.randomUUID();
+      saveDraft();
+      const submission = {...answers};
+      if (submission.recipient !== 'gift') delete submission.occasion;
+      const record = await api('',{id,owner,answers:submission});
+      answers = {};
+      step = 0;
+      id = '';
+      saveDraft();
+      saved({...record,answers:submission},true);
+    } catch (reason) {
+      node('save-error').textContent = status(reason);
+    } finally {
+      for (const action of actions) action.disabled = false;
+      save.textContent = 'Сохранить анкету';
+      busy = false;
+    }
+  }
+
+  async function showHistory() {
+    if (busy) return;
+    node('history-hint').textContent = 'Загружаем анкеты…';
+    node('history-error').textContent = '';
+    node('history-list').replaceChildren();
+    show('history',node('history-title'));
+    try {
+      await window.giftAccount.withBookAccount(async () => {
+        try {
+          const {briefs} = await api('');
+          if (screen !== 'history') return;
+          node('history-hint').textContent = briefs.length ? 'Выберите анкету, чтобы посмотреть ответы.' : 'У вас пока нет сохранённых анкет.';
+          node('history-list').replaceChildren(...briefs.map(brief => {
+            const item = document.createElement('li');
+            const button = document.createElement('button');
+            const name = document.createElement('b');
+            const date = document.createElement('small');
+            button.type = 'button';
+            name.textContent = brief.hero;
+            date.textContent = dateFormat.format(new Date(brief.created * 1000));
+            button.append(name,date);
+            button.addEventListener('click',async () => {
+              button.disabled = true;
+              try {
+                const record = await api('/' + brief.id);
+                if (screen === 'history') saved(record,false);
+              } catch (reason) {
+                node('history-error').textContent = status(reason);
+              } finally {
+                button.disabled = false;
+              }
+            });
+            item.append(button);
+            return item;
+          }));
+        } catch (reason) {
+          node('history-hint').textContent = '';
+          node('history-error').textContent = status(reason);
+        }
+      });
+      if (document.getElementById('account-dialog').open) {
+        node('history-hint').textContent = 'Войдите по почте, чтобы открыть сохранённые анкеты.';
+      }
+    } catch (reason) {
+      node('history-hint').textContent = '';
+      node('history-error').textContent = status(reason);
+    }
+  }
+
+  form.addEventListener('submit',event => {
+    event.preventDefault();
+    const issue = problem(activeSteps()[step]);
+    if (issue) {
+      node('error').textContent = issue;
+      const invalid = field.querySelector(issue.startsWith('Укажите возраст') ? '.book-question-extra input' : 'input,textarea');
+      invalid?.setAttribute('aria-invalid','true');
+      invalid?.focus();
+      return;
+    }
+    if (editing) {
+      const missing = activeSteps().findIndex(item => problem(item));
+      if (missing < 0) return review();
+      step = missing;
+      return renderStep({motion:1});
+    }
+    if (step === activeSteps().length - 1) return review();
+    step++;
+    renderStep({motion:1});
+  });
+  back.addEventListener('click', () => {
+    if (editing && !activeSteps().some(item => problem(item))) return review();
+    if (editing) editing = false;
+    step = Math.max(0,step - 1);
+    renderStep({motion:-1});
+  });
+  node('review-back').addEventListener('click',() => {
+    step = activeSteps().length - 1;
+    renderStep({motion:-1});
+  });
+  save.addEventListener('click',async () => {
+    if (busy || save.disabled) return;
+    node('save-error').textContent = '';
+    save.disabled = true;
+    try {
+      await window.giftAccount.withBookAccount(saveAnswers);
+    } catch (reason) {
+      node('save-error').textContent = status(reason);
+    } finally {
+      if (!busy) save.disabled = false;
+    }
+  });
+  node('library').addEventListener('click',showHistory);
+  node('saved-back').addEventListener('click',showHistory);
+  node('history-back').addEventListener('click',() => {
+    if (answers.recipient && !activeSteps().some(item => problem(item)) && step === activeSteps().length - 1) review();
+    else renderStep();
+  });
+
+  pane.querySelector('.gift-scene').style.setProperty('--studio-scene','url("' + ISSUE_ART[2].scene + '")');
+  studio.loadFonts().catch(() => {});
+  restoreDraft();
+  if (screen === 'review') review(false);
+  else renderStep({focus:false});
 })();
 </script>
 </body>
