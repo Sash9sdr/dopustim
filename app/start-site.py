@@ -61,6 +61,7 @@ THEMES = ("christmas", "soviet-new-year", "hogwarts")
 LOGIN_AGE = 15 * 60
 SESSION_AGE = 30 * 24 * 60 * 60
 ORDER_LIMIT = 96 * 1024 * 1024
+ADMIN_PAGE_SIZE = 30
 VOICE_SAMPLE_RATE = 16000
 VOICE_SECONDS = 90
 VOICE_LIMIT = 44 + VOICE_SECONDS * VOICE_SAMPLE_RATE * 2
@@ -193,10 +194,12 @@ def full_page(template, body_marker):
 def site_templates():
     picker, page = extract_template(SITE.read_bytes(), b"gift-picker-template")
     shelf, page = extract_template(page, b"bookshelf-template")
+    admin, page = extract_template(page, b"private-admin-template")
     return (
         full_page(picker, b"<!-- gift-picker-body -->"),
         full_page(shelf, b"<!-- books-page-body -->"),
         page,
+        full_page(admin, b"<!-- private-admin-body -->"),
     )
 
 
@@ -302,6 +305,8 @@ class SiteServer(ThreadingHTTPServer):
         self.host_header = urlsplit(origin).netloc
         self.secure = origin.startswith("https://")
         self.demo = demo
+        admin = os.environ.get("NEWSPAPER_ADMIN_EMAIL", "").strip()
+        self.admin_email = email_address(admin) if admin else None
         self.database = data / ("demo.sqlite3" if demo else "site.sqlite3")
         self.inbox = data / "demo-mail"
         if demo:
@@ -371,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def reply(self, status, data, kind, cookie=None):
+    def reply(self, status, data, kind, cookie=None, headers=()):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
@@ -383,6 +388,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Strict-Transport-Security", "max-age=31536000")
         if cookie:
             self.send_header("Set-Cookie", cookie)
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -579,6 +586,84 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise RequestError(404, "missing")
 
+    def admin(self, method, path, db):
+        owner = self.server.admin_email
+        if not owner or self.account(db) != owner:
+            raise RequestError(404, "missing")
+        if method == "GET" and path in ("/admin", "/admin/"):
+            nonce = secrets.token_urlsafe(24)
+            csp = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
+                   f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:")
+            markup = site_templates()[3].replace(b"ADMIN_NONCE", nonce.encode())
+            self.reply(200, markup, "text/html; charset=utf-8", headers=(
+                ("Content-Security-Policy", csp), ("X-Robots-Tag", "noindex, nofollow"),
+            ))
+            return
+        if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer",
+                                            "/api/admin/order", "/api/admin/pdf", "/api/admin/brief"):
+            raise RequestError(404, "missing")
+        body = self.body()
+        if path == "/api/admin/customers":
+            query, offset = body.get("query", ""), body.get("offset", 0)
+            if not isinstance(query, str) or len(query) > 254 or type(offset) is not int or not 0 <= offset <= 2147483647:
+                raise RequestError(400, "admin_query")
+            query = query.strip().lower()
+            rows = db.execute(
+                """SELECT c.email, c.created,
+                          (SELECT COUNT(*) FROM orders WHERE email=c.email) AS newspapers,
+                          (SELECT COUNT(*) FROM book_briefs WHERE email=c.email) AS books
+                   FROM customers c WHERE instr(c.email, ?) > 0
+                   ORDER BY c.created DESC, c.email LIMIT ? OFFSET ?""",
+                (query, ADMIN_PAGE_SIZE + 1, offset),
+            ).fetchall()
+            counts = db.execute("""SELECT (SELECT COUNT(*) FROM customers) AS customers,
+                                          (SELECT COUNT(*) FROM orders) AS newspapers,
+                                          (SELECT COUNT(*) FROM book_briefs) AS books""").fetchone()
+            self.send_json({"customers": [dict(row) for row in rows[:ADMIN_PAGE_SIZE]], "totals": dict(counts),
+                            "pageSize": ADMIN_PAGE_SIZE, "more": len(rows) > ADMIN_PAGE_SIZE})
+            return
+        email = email_address(body.get("email"))
+        if path == "/api/admin/customer":
+            customer = db.execute("SELECT email,created FROM customers WHERE email=?", (email,)).fetchone()
+            if not customer:
+                raise RequestError(404, "admin_record")
+            orders = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC,id DESC", (email,))
+            briefs = db.execute("SELECT id,hero,created FROM book_briefs WHERE email=? ORDER BY created DESC,id DESC", (email,))
+            self.send_json({"customer": dict(customer), "orders": [dict(row) for row in orders],
+                            "briefs": [dict(row) for row in briefs]})
+            return
+        identifier = body.get("id")
+        if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier):
+            raise RequestError(400, "admin_query")
+        if path == "/api/admin/brief":
+            row = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?", (email, identifier)).fetchone()
+            if not row:
+                raise RequestError(404, "admin_record")
+            answers = json.loads(row["answers"])
+            volume = BOOK_VOLUMES[book_volume(answers.get("volume"))][0]
+            self.send_json({"volume": volume, "answers": answers})
+            return
+        if path == "/api/admin/pdf":
+            row = db.execute("SELECT json_extract(content, '$.pdf') AS pdf FROM orders WHERE email=? AND id=?",
+                             (email, identifier)).fetchone()
+            if not row or not row["pdf"]:
+                raise RequestError(404, "admin_record")
+            self.reply(200, base64.b64decode(row["pdf"]), "application/pdf", headers=(
+                ("Content-Disposition", f'attachment; filename="newspaper-{identifier}.pdf"'),
+            ))
+            return
+        page = body.get("page", 0)
+        if type(page) is not int or not 0 <= page < 20:
+            raise RequestError(400, "admin_query")
+        row = db.execute(
+            """SELECT title,theme,created,json_array_length(content, '$.pages') AS total,
+                      json_extract(content, ?) AS page FROM orders WHERE email=? AND id=?""",
+            (f"$.pages[{page}]", email, identifier),
+        ).fetchone()
+        if not row or row["page"] is None:
+            raise RequestError(404, "admin_record")
+        self.send_json({**dict(row), "page": json.loads(row["page"])})
+
     def dispatch(self, method):
         if self.headers.get("Host") != self.server.host_header:
             raise RequestError(421, "host")
@@ -624,7 +709,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "missing")
             return
         with closing(self.server.connect()) as db:
-            if (method, path) == ("GET", "/api/session"):
+            if path in ("/admin", "/admin/") or path.startswith("/api/admin/"):
+                self.admin(method, path, db)
+            elif (method, path) == ("GET", "/api/session"):
                 self.send_json({"email": self.account(db), "demo": self.server.demo})
             elif (method, path) == ("POST", "/api/login/request"):
                 self.request_login(db)
