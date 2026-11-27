@@ -26,14 +26,18 @@ def api(client, origin, path, body=None, status=200):
         return json.load(response)
 
 
-def login(client, origin, data, email, return_to=None):
+def login(client, origin, data, email, return_to=None, volume=None):
     request = {"email": email}
     if return_to:
         request["returnTo"] = return_to
+    if volume:
+        request["volume"] = volume
     challenge = api(client, origin, "/api/login/request", request)["challenge"]
     letters = Path(data, "demo-mail").glob("*.json")
     message = next(item for letter in letters if (item := json.loads(letter.read_text(encoding="utf-8")))["email"] == email)
     return_path = "/book" if return_to == "book" else "/newspaper"
+    if volume:
+        return_path += "?volume=" + volume
     assert message["link"].startswith(origin + return_path + "#/login/")
     assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
 
@@ -46,14 +50,15 @@ def check_books(origin, data):
     first = build_opener(HTTPCookieProcessor(CookieJar()))
     second = build_opener(HTTPCookieProcessor(CookieJar()))
     owner = "book-owner@example.test"
-    login(first, origin, data, owner, "book")
+    login(first, origin, data, owner, "book", "chamber-of-secrets")
     login(second, origin, data, "another-reader@example.test")
 
-    answers = {"recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
+    answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
                "occasion": "День рождения", "house": "Когтевран", "magic": "Понимать сов"}
     payload = {"id": str(uuid4()), "owner": owner, "answers": answers}
     saved_path = library + "/" + payload["id"]
     assert api(first, origin, library, {**payload, "answers": {**answers, "age": "121"}}, 400) == {"error": "book_answers"}
+    assert api(first, origin, library, {**payload, "answers": {**answers, "volume": "missing"}}, 400) == {"error": "book_answers"}
     record = api(first, origin, library, payload)
     assert api(first, origin, library, payload) == record
     assert api(first, origin, library, {**payload, "answers": {**answers, "hero": "Другое имя"}}, 409) == {"error": "book_conflict"}
@@ -61,9 +66,12 @@ def check_books(origin, data):
     assert api(second, origin, saved_path, status=404) == {"error": "book_missing"}
     assert api(second, origin, library) == {"briefs": []}
     assert api(first, origin, "/api/orders") == {"orders": []}
-    assert api(first, origin, library)["briefs"] == [{**record, "hero": answers["hero"]}]
+    assert api(first, origin, library)["briefs"] == [{**record, "hero": answers["hero"], "volume": answers["volume"]}]
     stored = api(first, origin, saved_path)["answers"]
     assert all(stored[key] == value for key, value in answers.items())
+    legacy = {key: value for key, value in answers.items() if key != "volume"}
+    saved = api(first, origin, library, {**payload, "id": str(uuid4()), "answers": legacy})
+    assert api(first, origin, library + "/" + saved["id"])["answers"]["volume"] == "philosophers-stone"
 
 
 root = Path(__file__).resolve().parents[1]
@@ -95,7 +103,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 assert "<h1>Выберите подарок</h1>" in page
-                assert page.index('href="/book"') < page.index('href="/newspaper"')
+                assert page.index('href="/books"') < page.index('href="/newspaper"')
                 assert 'id="storefront"' not in page
             for path in ("/newspaper", "/newspaper-archive.html"):
                 with urlopen(origin + path, timeout=5) as response:
@@ -104,10 +112,25 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     assert "Рождество в Хогвартсе" in page
                     assert 'id="storefront"' in page
                     assert "<h1>Выберите подарок</h1>" not in page
-            with urlopen(origin + "/book", timeout=5) as response:
+            titles = {
+                "philosophers-stone": "Философский камень",
+                "chamber-of-secrets": "Тайная комната",
+                "prisoner-of-azkaban": "Узник Азкабана",
+                "goblet-of-fire": "Кубок огня",
+                "order-of-the-phoenix": "Орден Феникса",
+                "half-blood-prince": "Принц-полукровка",
+                "deathly-hallows": "Дары Смерти",
+            }
+            with urlopen(origin + "/books", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                assert 'id="book-workspace" class=' in page
-                assert '<title>Анкета для книги' in page
+                assert "<h1" in page and "Выберите книгу" in page
+                assert 'id="book-workspace"' not in page
+                assert [page.index(f'data-key="{key}"') for key in titles] == sorted(page.index(f'data-key="{key}"') for key in titles)
+            for volume, title in titles.items():
+                with urlopen(origin + "/book?volume=" + volume, timeout=5) as response:
+                    page = response.read().decode("utf-8")
+                    assert 'id="book-workspace" class=' in page
+                    assert f'<title>Анкета для книги «{title}»' in page
             check_books(origin, data)
         finally:
             if app.poll() is None:

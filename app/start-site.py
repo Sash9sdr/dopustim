@@ -25,7 +25,7 @@ import ssl
 import sys
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 import wave
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
 from newspaper_text import TextEditError, edit_answers
@@ -38,6 +38,20 @@ BOOK_LIMITS = {
     "adventure": 1800, "boundaries": 1800, "dedication": 1800,
 }
 BOOK_HOUSES = ("", "Гриффиндор", "Когтевран", "Пуффендуй", "Слизерин", "Пусть выберет автор")
+BOOK_VOLUMES = {
+    "philosophers-stone": ("Философский камень", "Например, первое письмо из школы магии, неожиданная дружба или тайна старинного камня."),
+    "chamber-of-secrets": ("Тайная комната", "Например, тайное послание, загадка школьных подземелий или странный голос за стеной."),
+    "prisoner-of-azkaban": ("Узник Азкабана", "Например, встреча под полной луной, тайна прошлого или необычное путешествие во времени."),
+    "goblet-of-fire": ("Кубок огня", "Например, неожиданное испытание, соперничество между школами или дружба на турнире."),
+    "order-of-the-phoenix": ("Орден Феникса", "Например, тайное общество, урок защиты или смелый поступок ради друзей."),
+    "half-blood-prince": ("Принц-полукровка", "Например, пометки в старом учебнике, трудное зелье или загадка из прошлого."),
+    "deathly-hallows": ("Дары Смерти", "Например, поиски древних реликвий, путешествие с друзьями или решающий выбор."),
+}
+BOOK_DEFAULT_VOLUME = next(iter(BOOK_VOLUMES))
+
+
+def book_volume(value):
+    return value if isinstance(value, str) and value in BOOK_VOLUMES else BOOK_DEFAULT_VOLUME
 DEFAULT_DATA = SITE.parent.parent / "work" / "accounts"
 EMAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 KEY = re.compile(r"[A-Za-z0-9_-]{22}")
@@ -132,7 +146,10 @@ def validate_book_brief(body):
     if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier) or not isinstance(answers, dict):
         raise RequestError(400, "book_answers")
 
-    prepared = {}
+    selected = answers.get("volume", BOOK_DEFAULT_VOLUME)
+    if not isinstance(selected, str) or selected not in BOOK_VOLUMES:
+        raise RequestError(400, "book_answers")
+    prepared = {"volume": selected}
     for key, limit in BOOK_LIMITS.items():
         value = answers.get(key, "")
         if not isinstance(value, str):
@@ -157,32 +174,41 @@ def validate_book_brief(body):
     return identifier, prepared
 
 
-def gift_picker_source():
-    before, _, tail = SITE.read_bytes().partition(b'<template id="gift-picker-template">')
-    picker, _, after = tail.partition(b"</template>")
-    return picker, before + after
+def extract_template(page, template_id):
+    before, marker, tail = page.partition(b'<template id="' + template_id + b'">')
+    template, end, after = tail.partition(b"</template>")
+    if not marker or not end:
+        raise RuntimeError("Missing site template: " + template_id.decode())
+    return template, before + after
+
+
+def full_page(template, body_marker):
+    head, marker, body = template.partition(body_marker)
+    if not marker:
+        raise RuntimeError("The site template has no body")
+    return b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>"
 
 
 @cache
-def gift_picker_page():
-    picker, _ = gift_picker_source()
-    head, marker, body = picker.partition(b"<!-- gift-picker-body -->")
-    if not marker:
-        raise RuntimeError("The homepage template has no body")
-    return (b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>")
+def site_templates():
+    picker, page = extract_template(SITE.read_bytes(), b"gift-picker-template")
+    shelf, page = extract_template(page, b"bookshelf-template")
+    return (
+        full_page(picker, b"<!-- gift-picker-body -->"),
+        full_page(shelf, b"<!-- books-page-body -->"),
+        page,
+    )
 
 
-def newspaper_page():
-    _, page = gift_picker_source()
-    return page
-
-
-def book_page():
-    return (newspaper_page()
+def book_page(volume):
+    settings = {"selected": volume, "default": BOOK_DEFAULT_VOLUME, "volumes": BOOK_VOLUMES}
+    selection = b'<script type="application/json" id="book-selection">' + json.dumps(settings, ensure_ascii=False).encode() + b"</script>"
+    title = f"<title>Анкета для книги «{BOOK_VOLUMES[volume][0]}» — ".encode()
+    return (site_templates()[2]
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
-            .replace(b"<title>", "<title>Анкета для книги — ".encode(), 1)
+            .replace(b"<title>", title, 1)
+            .replace(b"<!-- book-selection -->", selection, 1)
             .replace(b'id="book-workspace" hidden', b'id="book-workspace"', 1))
-
 
 
 def digest(value):
@@ -442,7 +468,11 @@ class Handler(BaseHTTPRequestHandler):
     def request_login(self, db):
         request = self.body()
         address = email_address(request.get("email"))
-        return_path = "/book" if request.get("returnTo") == "book" else "/newspaper"
+        return_path = "/newspaper"
+        if request.get("returnTo") == "book":
+            return_path = "/book"
+            if "volume" in request:
+                return_path += "?volume=" + book_volume(request["volume"])
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
@@ -516,7 +546,11 @@ class Handler(BaseHTTPRequestHandler):
     def book_briefs(self, method, path, db):
         owner = self.account(db, required=True)
         if path == "/api/book-briefs" and method == "GET":
-            rows = db.execute("SELECT id,hero,created FROM book_briefs WHERE email=? ORDER BY created DESC,id DESC", (owner,))
+            rows = db.execute(
+                """SELECT id,hero,created,COALESCE(json_extract(answers, '$.volume'), ?) AS volume
+                   FROM book_briefs WHERE email=? ORDER BY created DESC,id DESC""",
+                (BOOK_DEFAULT_VOLUME, owner),
+            )
             self.send_json({"briefs": [dict(row) for row in rows]})
         elif path == "/api/book-briefs" and method == "POST":
             body = self.body(64 * 1024)
@@ -529,7 +563,9 @@ class Handler(BaseHTTPRequestHandler):
                            (owner, identifier, answers["hero"], int(time.time()), content))
                 record = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?",
                                     (owner, identifier)).fetchone()
-                if record["answers"] != content:
+                stored = json.loads(record["answers"])
+                stored.setdefault("volume", BOOK_DEFAULT_VOLUME)
+                if stored != answers:
                     raise RequestError(409, "book_conflict")
             self.send_json({"id": identifier, "created": record["created"]})
         elif method == "GET" and ORDER_ID.fullmatch(path.removeprefix("/api/book-briefs/")):
@@ -537,22 +573,29 @@ class Handler(BaseHTTPRequestHandler):
             row = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?", (owner, identifier)).fetchone()
             if not row:
                 raise RequestError(404, "book_missing")
-            self.send_json({"id": identifier, "created": row["created"], "answers": json.loads(row["answers"])})
+            answers = json.loads(row["answers"])
+            answers.setdefault("volume", BOOK_DEFAULT_VOLUME)
+            self.send_json({"id": identifier, "created": row["created"], "answers": answers})
         else:
             raise RequestError(404, "missing")
 
     def dispatch(self, method):
         if self.headers.get("Host") != self.server.host_header:
             raise RequestError(421, "host")
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if method == "GET" and path == "/":
-            self.reply(200, gift_picker_page(), "text/html; charset=utf-8")
+            self.reply(200, site_templates()[0], "text/html; charset=utf-8")
+            return
+        if method == "GET" and path in ("/books", "/books/"):
+            self.reply(200, site_templates()[1], "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
-            self.reply(200, newspaper_page(), "text/html; charset=utf-8")
+            self.reply(200, site_templates()[2], "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/book", "/book/"):
-            self.reply(200, book_page(), "text/html; charset=utf-8")
+            chosen = parse_qs(url.query).get("volume", [None])[0]
+            self.reply(200, book_page(book_volume(chosen)), "text/html; charset=utf-8")
             return
         if method == "GET" and path == "/demo-mail" and self.server.demo:
             self.demo_mail()
