@@ -228,8 +228,12 @@
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; background: var(--ground); }
-  body { color: var(--ink); font-family: var(--sans); }
+  html, body { margin: 0; background: var(--ground); overscroll-behavior: none; }
+  html { overflow: hidden; }
+  body {
+    height: 100dvh; overflow: clip; touch-action: pinch-zoom;
+    color: var(--ink); font-family: var(--sans);
+  }
   a { color: inherit; text-decoration: none; }
   button { color: inherit; font: inherit; cursor: pointer; }
   :focus-visible { outline: 2px solid #ffdf9e; outline-offset: 5px; }
@@ -288,9 +292,6 @@
     opacity: .58;
   }
   .hall-light:not(.hall-light--floating)::after { opacity: .36; }
-  .hall-light--floating::after {
-    filter: drop-shadow(0 0 calc(var(--wick-size) * .48) #ff9b456e);
-  }
   @keyframes candle-drift {
     0%, 100% { transform: translate3d(0, 0, 0) rotate(-2deg); }
     34% { transform: translate3d(calc(var(--drift) * .56), calc(var(--lift) * -.81), 0) rotate(3.5deg); }
@@ -318,7 +319,7 @@
     .hall-light::before {
       animation: candle-glow calc(var(--flicker, 1.6s) * 1.39) ease-in-out var(--phase) infinite;
     }
-    .hall-light::after {
+    .hall-light--floating::after {
       animation: candle-flame var(--flicker, 1.6s) ease-in-out var(--phase) infinite;
     }
   }
@@ -336,7 +337,7 @@
   .shelf-back:hover { text-decoration: underline; text-underline-offset: .27em; }
   main {
     display: flex; flex-direction: column;
-    min-height: calc(100svh - var(--header-h));
+    min-height: calc(100dvh - var(--header-h));
     padding: clamp(12px, 3svh, 33px) 0 clamp(28px, 6svh, 67px);
     text-align: center;
   }
@@ -354,7 +355,6 @@
     overflow: clip;
     perspective: 1350px;
     perspective-origin: center 48%;
-    touch-action: pan-y;
     user-select: none;
     cursor: grab;
   }
@@ -367,8 +367,6 @@
   }
   .spines { position: absolute; inset: 0; transform-style: preserve-3d; }
   .volume {
-    --light: 1;
-    --lettering: 1;
     position: absolute; left: 50%; top: 48%;
     width: var(--book-w); height: var(--book-h);
     padding: 0; border: 0; background: transparent;
@@ -396,7 +394,6 @@
       var(--cloth);
     box-shadow: inset 4px 0 #4a2b1a80, 0 12px 25px -9px #090403b8;
     overflow: hidden;
-    filter: brightness(var(--light));
   }
   .volume-face::before {
     content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -408,7 +405,6 @@
     grid-template: 1fr auto / minmax(0, 1fr);
     justify-items: center;
     align-items: center; gap: 4%;
-    opacity: var(--cover-ink, 1);
     width: 100%; height: 100%; padding: 12% 8% 13%;
     border: 1px solid color-mix(in srgb, var(--foil), transparent 44%);
     border-radius: 48% 48% 45% 45% / 13% 13% 10% 10%;
@@ -441,13 +437,16 @@
         transparent 88% 92.5%, #ffe2a04f 92.5% 93%, transparent 93%),
       var(--cloth);
     box-shadow: 0 12px 22px -7px #09040396;
-    filter: brightness(var(--light));
+  }
+  .volume .volume-spine { background-color: color-mix(in srgb, var(--cloth), #100807 14%); }
+  .volume-echo .volume-spine {
+    background-color: color-mix(in srgb, var(--cloth), #100807 31%);
+    box-shadow: none;
   }
   .spine-name {
     writing-mode: vertical-rl;
     font: 500 clamp(.82rem, calc(var(--book-w) * .068), 1rem)/1 var(--serif);
     letter-spacing: .04em;
-    opacity: var(--lettering);
     white-space: nowrap;
   }
   .volume-pages {
@@ -457,7 +456,6 @@
     border: 3px solid var(--cloth);
     border-radius: 2px;
     background: repeating-linear-gradient(90deg, #847050 0 1px, #bcaa86 1px 2px);
-    filter: brightness(var(--light));
   }
   .selection {
     position: relative;
@@ -495,15 +493,16 @@
     width: min(900px, calc(100% - 2 * clamp(12px, 5vw, 68px)));
     margin: auto auto 0;
   }
-  .volumes-nav::before, .volumes-nav::after {
-    content: ""; position: absolute; z-index: 1; top: 9px; pointer-events: none;
+  .volumes-nav::before, .volumes-progress {
+    position: absolute; z-index: 1; top: 9px; pointer-events: none;
   }
   .volumes-nav::before {
+    content: "";
     inset-inline: calc(100% / 14);
     height: 1px; background: #cba57462;
   }
-  .volumes-nav::after {
-    left: var(--marker, 7.14286%); width: 9px; height: 9px; border-radius: 50%;
+  .volumes-progress {
+    left: calc(100% / 14); width: 9px; height: 9px; border-radius: 50%;
     translate: -50% -44%; background: #ffdda0; box-shadow: 0 0 13px #f6b3507d;
   }
   .volume-marker {
@@ -532,6 +531,35 @@
     .step-arrow { width: 44px; height: 44px; margin-top: 2px; }
     .book-action { min-height: 46px; padding-inline: 14px; }
     .selection-row { min-height: 54px; margin-top: 3px; }
+  }
+  @media (max-height: 680px) {
+    :root { --header-h: 50px; --book-h: clamp(118px, min(45svh, 63vw), 305px); }
+    main { padding: 8px 0 11px; }
+    .shelf { margin-block-start: 8px; height: calc(var(--book-h) + 21px); }
+    .selection { margin-bottom: 10px; }
+    .selection h2 { font-size: clamp(1.4rem, 4.5vw, 2.35rem); }
+    .selection-row { min-height: 47px; margin-top: 3px; }
+    .book-action { min-height: 44px; }
+  }
+  @media (max-height: 480px) {
+    :root { --header-h: 44px; --book-h: clamp(72px, calc(100svh - 227px), 235px); }
+    main { padding: 4px 0 7px; }
+    .shelf { margin-block-start: 5px; height: calc(var(--book-h) + 14px); }
+    .volume-face { padding: clamp(3px, calc(var(--book-w) * .07), 9px); }
+    .cover-name { font-size: clamp(.45rem, calc(var(--book-w) * .13), 1.2rem); }
+    .volume[data-key="philosophers-stone"] .cover-name {
+      font-size: clamp(.42rem, calc(var(--book-w) * .109), 1.12rem);
+    }
+    .spine-name { font-size: clamp(.56rem, calc(var(--book-w) * .08), .82rem); }
+    .selection { margin-bottom: 3px; }
+    .selection h2 { min-height: 1em; }
+    .selection-row { min-height: 44px; margin-top: 0; }
+  }
+  @media (max-height: 400px) {
+    .spine-name { display: none; }
+  }
+  @media (max-height: 300px) {
+    h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   }
   @keyframes arrive-on-shelf {
     from { opacity: .65; translate: 0 10px; }
@@ -709,6 +737,7 @@
     <button type="button" class="step-arrow" id="next-volume" aria-label="Следующая книга" hidden>›</button>
   </div>
   <nav class="volumes-nav wrap" id="volume-markers" aria-label="Выбрать том" hidden>
+    <span class="volumes-progress" aria-hidden="true"></span>
     <button type="button" class="volume-marker" aria-label="Том 1. Философский камень">I</button>
     <button type="button" class="volume-marker" aria-label="Том 2. Тайная комната">II</button>
     <button type="button" class="volume-marker" aria-label="Том 3. Узник Азкабана">III</button>
@@ -730,6 +759,9 @@
   const previous = document.getElementById('previous-volume');
   const next = document.getElementById('next-volume');
   const markerBar = document.getElementById('volume-markers');
+  const progressDot = markerBar.querySelector('.volumes-progress');
+  const coverArt = volumes.map(volume => volume.querySelector('.front-gold'));
+  const spineLabels = volumes.map(volume => volume.querySelector('.spine-name'));
   const title = document.getElementById('selected-title');
   const open = document.getElementById('open-questionnaire');
   const announcement = document.getElementById('volume-announcement');
@@ -747,6 +779,7 @@
     const binding = document.createElement('span');
     binding.className = 'volume volume-echo';
     binding.setAttribute('aria-hidden', 'true');
+    binding.hidden = true;
     binding.style.cssText = volume.style.cssText;
     const spine = document.createElement('span');
     spine.className = 'volume-spine';
@@ -756,7 +789,8 @@
   }));
 
   let position = initial, target = initial, selected = initial;
-  let width = 0, height = 0, spineWidth = 0;
+  let width = 0, height = 0, spineWidth = 0, markerStep = 0;
+  let echoLimit = 0, openingSpread = 0, compression = 0, trackSpread = 0;
   let frame = 0, lastFrame = 0, gesture, wheelTimer;
   let clickBlockUntil = 0, titleMotion, opening;
 
@@ -764,19 +798,27 @@
     width = volumes[0].offsetWidth;
     height = volumes[0].offsetHeight;
     spineWidth = volumes[0].querySelector('.volume-spine').offsetWidth;
+    markerStep = markerBar.clientWidth / count;
+    echoLimit = shelf.clientWidth / 2 + spineWidth;
+    openingSpread = (width - spineWidth) * .53;
+    compression = compact.matches ? .175 : .115;
+    trackSpread = spineWidth * (compact.matches ? 1.18 : 1.31) / compression;
     draw();
   }
 
-  function place(book, offset) {
+  function place(book, offset, echo = false) {
     const distance = Math.abs(offset);
     const side = Math.sign(offset);
+    const openingGap = openingSpread * (1 - Math.exp(-2.3 * distance));
+    const track = trackSpread * (1 - Math.exp(-compression * distance));
+    if (echo) {
+      const outside = openingGap + track > echoLimit;
+      if (book.hidden !== outside) book.hidden = outside;
+      if (outside) return;
+    }
     const reveal = Math.max(0, 1 - distance);
     const face = reveal * reveal * (3 - 2 * reveal);
     const viewScale = Math.exp(-distance * .159);
-    const openingGap = (width - spineWidth) * .53 * (1 - Math.exp(-2.3 * distance));
-    const compression = compact.matches ? .175 : .115;
-    const step = spineWidth * (compact.matches ? 1.18 : 1.31);
-    const track = step * (1 - Math.exp(-compression * distance)) / compression;
     const angle = (90 - side * Math.min(15, 6 + distance * 1.8)) * (1 - face);
     const radians = angle * Math.PI / 180;
     const spinePivot = -width * .5 * (1 - face);
@@ -785,9 +827,11 @@
     const y = height * .113 * (1 - viewScale) / viewScale;
     const z = perspective * (1 - 1 / viewScale) + spinePivot * Math.sin(radians) - coverPivot * Math.cos(radians) + face * 27;
     book.style.transform = 'translate(-50%, -50%) translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,' + z.toFixed(2) + 'px) rotateY(' + angle.toFixed(2) + 'deg)';
-    book.style.setProperty('--light', (1.06 - (1 - viewScale) * .51).toFixed(3));
-    book.style.setProperty('--cover-ink', Math.min(1, reveal * 3).toFixed(3));
-    book.style.setProperty('--lettering', Math.min(1, Math.max(0, (3.55 - distance) * 1.75)));
+  }
+
+  function setOpacity(element, value) {
+    const opacity = String(Math.round(Math.max(0, Math.min(1, value)) * 100) / 100);
+    if (element.style.opacity !== opacity) element.style.opacity = opacity;
   }
 
   function draw() {
@@ -795,25 +839,28 @@
     volumes.forEach((volume, index) => {
       const offset = relative(index, position);
       place(volume, offset);
-      place(wings[index][0], offset - count);
-      place(wings[index][1], offset + count);
+      place(wings[index][0], offset - count, true);
+      place(wings[index][1], offset + count, true);
+      const distance = Math.abs(offset);
+      setOpacity(coverArt[index], (1 - distance) * 3);
+      setOpacity(spineLabels[index], (3.55 - distance) * 1.75);
     });
     const wrapped = wrap(position);
     const mark = wrapped >= count - .5 ? 0 : Math.min(count - 1, wrapped);
-    markerBar.style.setProperty('--marker', ((mark + .5) / count * 100).toFixed(3) + '%');
+    progressDot.style.transform = 'translate3d(' + (mark * markerStep).toFixed(2) + 'px,0,0)';
   }
 
   function animate(now) {
     frame = 0;
     const dt = Math.min(48, lastFrame ? now - lastFrame : 16);
     const step = target - position;
-    if (Math.abs(step) < .0015 || reduced.matches) {
+    if (gesture?.dragging || Math.abs(step) < .0015 || reduced.matches) {
       position = target;
       lastFrame = 0;
       draw();
       return;
     }
-    position += step * (1 - Math.exp(-dt / (gesture?.dragging ? 30 : 115)));
+    position += step * (1 - Math.exp(-dt / 115));
     lastFrame = now;
     draw();
     frame = requestAnimationFrame(animate);
@@ -923,11 +970,14 @@
     gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, origin: position, dragging: false};
   });
   shelf.addEventListener('pointermove', event => {
-    if (!gesture || gesture.id !== event.pointerId) return;
+    if (!gesture || gesture.id !== event.pointerId || gesture.vertical) return;
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
     if (!gesture.dragging) {
-      if (Math.abs(dy) > 11 && Math.abs(dy) > Math.abs(dx)) { gesture = null; return; }
+      if (Math.abs(dy) > 11 && Math.abs(dy) > Math.abs(dx)) {
+        gesture.vertical = true;
+        return;
+      }
       if (Math.abs(dx) <= 9) return;
       clearTimeout(wheelTimer);
       gesture.dragging = true;
@@ -940,10 +990,10 @@
   });
   function release(event) {
     if (!gesture || gesture.id !== event.pointerId) return;
-    const {dragging} = gesture;
+    const {dragging, vertical} = gesture;
     gesture = null;
+    if (dragging || vertical) clickBlockUntil = Date.now() + 220;
     if (!dragging) return;
-    clickBlockUntil = Date.now() + 220;
     shelf.classList.remove('dragging');
     snap(Math.round(target));
   }
@@ -955,8 +1005,7 @@
   shelf.addEventListener('wheel', event => {
     if (event.ctrlKey || opening || gesture?.dragging) return;
     const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
-    const pageCanScroll = document.documentElement.scrollHeight > innerHeight + 2;
-    if (!horizontal && !event.shiftKey && (compact.matches || pageCanScroll)) return;
+    if (!horizontal && !event.shiftKey && compact.matches) return;
     event.preventDefault();
     const raw = (horizontal ? event.deltaX : event.deltaY) * (event.deltaMode === 1 ? 18 : 1);
     const amount = raw / Math.max(width * .62, 110);
