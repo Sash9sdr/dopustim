@@ -1,5 +1,6 @@
-"""Exercise the catalog and session endpoint on an isolated demo instance."""
+"""Exercise the catalog, book page and account storage in an isolated demo."""
 
+from http.cookiejar import CookieJar
 import json
 import os
 from pathlib import Path
@@ -8,8 +9,57 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
+from uuid import uuid4
+
+
+def api(client, origin, path, body=None, status=200):
+    headers = {"Content-Type": "application/json", "Origin": origin} if body is not None else {}
+    request = Request(origin + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+    try:
+        response = client.open(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    with response:
+        assert response.status == status, (path, status, response.status)
+        return json.load(response)
+
+
+def login(client, origin, data, email):
+    challenge = api(client, origin, "/api/login/request", {"email": email, "returnTo": "book"})["challenge"]
+    letters = Path(data, "demo-mail").glob("*.json")
+    message = next(item for letter in letters if (item := json.loads(letter.read_text(encoding="utf-8")))["email"] == email)
+    assert message["link"].startswith(origin + "/book#/login/")
+    assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
+
+
+def check_books(origin, data):
+    library = "/api/book-briefs"
+    guest = build_opener()
+    assert api(guest, origin, library, status=401) == {"error": "login"}
+
+    first = build_opener(HTTPCookieProcessor(CookieJar()))
+    second = build_opener(HTTPCookieProcessor(CookieJar()))
+    owner = "book-owner@example.test"
+    login(first, origin, data, owner)
+    login(second, origin, data, "another-reader@example.test")
+
+    answers = {"recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
+               "occasion": "День рождения", "house": "Когтевран", "magic": "Понимать сов"}
+    payload = {"id": str(uuid4()), "owner": owner, "answers": answers}
+    saved_path = library + "/" + payload["id"]
+    assert api(first, origin, library, {**payload, "answers": {**answers, "age": "121"}}, 400) == {"error": "book_answers"}
+    record = api(first, origin, library, payload)
+    assert api(first, origin, library, payload) == record
+    assert api(first, origin, library, {**payload, "answers": {**answers, "hero": "Другое имя"}}, 409) == {"error": "book_conflict"}
+    assert api(second, origin, library, payload, 409) == {"error": "account_changed"}
+    assert api(second, origin, saved_path, status=404) == {"error": "book_missing"}
+    assert api(second, origin, library) == {"briefs": []}
+    assert api(first, origin, "/api/orders") == {"orders": []}
+    assert api(first, origin, library)["briefs"] == [{**record, "hero": answers["hero"]}]
+    stored = api(first, origin, saved_path)["answers"]
+    assert all(stored[key] == value for key, value in answers.items())
 
 
 root = Path(__file__).resolve().parents[1]
@@ -19,7 +69,6 @@ with socket.socket() as listener:
 origin = f"http://127.0.0.1:{port}"
 
 with TemporaryDirectory(prefix="dopustim-release-") as data:
-    # Run the check without credentials for external services.
     env = {key: value for key, value in os.environ.items() if key != "POLZA_API_KEY"}
     args = [
         sys.executable, "-B", str(root / "app" / "start-site.py"),
@@ -43,6 +92,13 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                 page = response.read().decode("utf-8")
                 assert "Советский Новый год" in page
                 assert "Рождество в Хогвартсе" in page
+                assert 'href="/book">Создать книгу' in page
+                assert 'id="book-workspace" hidden' in page
+            with urlopen(origin + "/book", timeout=5) as response:
+                page = response.read().decode("utf-8")
+                assert 'id="book-workspace" class=' in page
+                assert '<title>Анкета для книги' in page
+            check_books(origin, data)
         finally:
             if app.poll() is None:
                 app.terminate()
