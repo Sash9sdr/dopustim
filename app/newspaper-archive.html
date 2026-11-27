@@ -1,6 +1,340 @@
 <!doctype html>
 <html lang="ru">
 <head>
+<template id="private-admin-template">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#f4f0e8">
+<title>Клиенты и заказы | Допустим,</title>
+<style nonce="ADMIN_NONCE">
+  :root {
+    color-scheme: light;
+    --paper:#f4f0e8; --sheet:#fffdf8; --ink:#1c1a17; --quiet:#625b50;
+    --line:#d8d0c3; --accent:#233f9a; --tint:#ecedf7; --error:#902d24;
+    font: 100%/1.5 system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  ::selection { background: #d9e0fa; color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  a { color: var(--accent); text-underline-offset: .2em; }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .65; }
+  h1,h2,h3,p,dl,dd,ul { margin: 0; }
+  h1,h2,h3 { line-height: 1.15; letter-spacing: -.024em; overflow-wrap: anywhere; }
+  h1 { font-size: 2.25rem; margin-block-end: .65rem; }
+  h2 { font-size: 1.65rem; }
+  h3 { font-size: 1.12rem; }
+  .wrap { width: min(100% - 2rem, 68rem); margin-inline: auto; }
+  .skip { position: absolute; top: .5rem; left: 1rem; padding: .65rem; background: var(--sheet); z-index: 1; }
+  .skip:not(:focus) { clip-path: inset(50%); }
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; min-height: 4.25rem; padding-block: .35rem; }
+  .brand { font-weight: 750; text-decoration: none; color: var(--ink); font-size: 1.12rem; display: inline-flex; align-items: center; min-height: 2.75rem; }
+  main { padding-block: 2.5rem 4rem; }
+  .totals { display: flex; flex-wrap: wrap; gap: .35rem 1.5rem; color: var(--quiet); }
+  .totals b { color: var(--ink); margin-inline-start: .35rem; font-variant-numeric: tabular-nums; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+  form.controls { margin-block: 1.8rem 1rem; }
+  label { display: grid; gap: .25rem; flex: 1 1 15rem; max-width: 30rem; font-size: .9rem; font-weight: 640; }
+  input { width: 100%; min-height: 2.75rem; padding: .55rem .75rem; border: 1px solid #a9a294; border-radius: .4rem; color: var(--ink); background: var(--sheet); caret-color: var(--accent); }
+  .button { min-height: 2.75rem; padding: .48rem .85rem; border: 1px solid #a9a294; border-radius: .4rem; color: var(--ink); background: var(--sheet); font-weight: 620; transition: background-color .15s, color .15s; }
+  .button:hover:enabled { background: var(--tint); }
+  .primary { color: white; background: var(--accent); border-color: var(--accent); }
+  .primary:hover:enabled { background: #192e78; }
+  .quiet { background: transparent; border-color: transparent; color: var(--accent); }
+  #status { margin-block: 1rem; color: var(--quiet); }
+  #status.error { color: var(--error); }
+  #status:empty { display: none; }
+  .ledger { border-block: 1px solid var(--line); background: var(--sheet); }
+  .list { list-style: none; padding: 0; }
+  .list li + li, .columns + .list { border-top: 1px solid var(--line); }
+  .columns, .customer-row { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(8rem,1fr) 5rem 6rem; gap: .8rem; align-items: center; }
+  .columns { padding: .5rem .9rem; font-size: .875rem; color: var(--quiet); background: var(--paper); }
+  .row { text-align: start; width: 100%; min-height: 3.35rem; padding: .65rem .9rem; border: 0; color: var(--ink); background: transparent; transition: background-color .15s; }
+  .row:hover, .row:focus-visible { background: var(--tint); }
+  .row:focus-visible { outline-offset: -2px; }
+  .row b { color: var(--accent); overflow-wrap: anywhere; }
+  .row span { color: var(--quiet); font-variant-numeric: tabular-nums; }
+  .label-small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .empty { padding: 1rem .9rem; color: var(--quiet); }
+  #pagination { justify-content: space-between; margin-block-start: .8rem; }
+  .meta { margin-block-start: .5rem; color: var(--quiet); }
+  .back { margin: 0 0 1rem -.7rem; }
+  .subsection { margin-top: 1.6rem; }
+  .subsection h3 { margin-bottom: .55rem; }
+  .record-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
+  #reader { margin-top: 1.25rem; }
+  #reader-controls { justify-content: space-between; margin-block: .85rem; align-items: center; }
+  #page-image { display: block; margin-inline: auto; width: min(100%, 46rem); height: auto; background: var(--sheet); }
+  details { margin-block: 1rem; }
+  summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: var(--accent); }
+  .answer-list { max-width: 72ch; margin-block: 1rem; }
+  .answer-list div { border-bottom: 1px solid var(--line); padding-block: .7rem; }
+  .answer-list dt { font-weight: 700; }
+  .answer-list dd, #page-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+  #page-text { max-width: 72ch; }
+  @media (max-width: 42rem) {
+    main { padding-block-start: 1.6rem; }
+    h1 { font-size: 1.85rem; }
+    h2 { font-size: 1.35rem; }
+    .columns { display: none; }
+    .columns + .list { border-top: 0; }
+    .customer-row { grid-template-columns: 1fr 1fr; gap: .22rem .4rem; }
+    .customer-row > :nth-child(-n+2) { grid-column: 1 / -1; }
+    .label-small { position: static; width: auto; height: auto; clip-path: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+</style>
+<!-- private-admin-body -->
+<a href="#main" class="skip">К списку клиентов</a>
+<header><div class="wrap">
+  <a class="brand" href="/newspaper">Допустим,</a>
+  <button id="logout" class="button quiet" type="button">Выйти</button>
+</div></header>
+<main id="main" class="wrap" tabindex="-1">
+  <h1>Клиенты и заказы</h1>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="registry" aria-label="Клиенты">
+    <div class="totals" id="totals" hidden aria-label="Всего на сайте">
+      <span>Аккаунты <b id="total-customers"></b></span>
+      <span>Газеты <b id="total-newspapers"></b></span>
+      <span>Анкеты <b id="total-books"></b></span>
+    </div>
+    <form class="controls" id="search">
+      <label for="query">Поиск по почте<input id="query" type="search" maxlength="254" autocomplete="off" spellcheck="false"></label>
+      <button type="submit" class="button primary">Найти</button>
+      <button id="reset-search" type="button" class="button" hidden>Сбросить</button>
+    </form>
+    <div class="ledger" id="ledger" hidden>
+      <div class="columns" aria-hidden="true"><span>Почта</span><span>Подтверждена</span><span>Газеты</span><span>Анкеты</span></div>
+      <ul id="customers" class="list"></ul>
+    </div>
+    <p id="empty-registry" class="empty" hidden></p>
+    <nav class="controls" id="pagination" aria-label="Страницы списка" hidden>
+      <button class="button" id="prev-list" type="button" aria-label="Предыдущая страница списка">Назад</button>
+      <span id="page-list"></span>
+      <button class="button" id="next-list" type="button" aria-label="Следующая страница списка">Далее</button>
+    </nav>
+  </section>
+  <section id="customer" aria-labelledby="customer-title" hidden>
+    <button class="button quiet back" id="back-list" type="button">К списку клиентов</button>
+    <h2 id="customer-title" tabindex="-1"></h2>
+    <p id="customer-meta" class="meta"></p>
+    <div class="subsection"><h3>Сохранённые газеты</h3><ul class="list ledger" id="customer-orders"></ul></div>
+    <div class="subsection"><h3>Анкеты для книг</h3><ul class="list ledger" id="customer-briefs"></ul></div>
+  </section>
+  <section id="record" aria-labelledby="record-title" hidden>
+    <button class="button quiet back" id="back-customer" type="button">К карточке клиента</button>
+    <h2 id="record-title" tabindex="-1"></h2>
+    <p id="record-meta" class="meta"></p>
+    <div id="reader" hidden>
+      <button class="button primary" id="download" type="button">Скачать PDF</button>
+      <nav class="controls" id="reader-controls" aria-label="Страницы выпуска">
+        <button class="button" id="prev-page" type="button" aria-label="Предыдущая страница выпуска">Назад</button>
+        <span id="page-count" aria-live="polite"></span>
+        <button class="button" id="next-page" type="button" aria-label="Следующая страница выпуска">Далее</button>
+      </nav>
+      <img id="page-image" alt="">
+      <details><summary>Текст страницы</summary><p id="page-text"></p></details>
+    </div>
+    <dl class="answer-list" id="answers" hidden></dl>
+  </section>
+</main>
+<script nonce="ADMIN_NONCE">
+(() => {
+  const get = id => document.getElementById(id);
+  const date = new Intl.DateTimeFormat('ru-RU', {dateStyle:'medium', timeStyle:'short'});
+  const dateText = timestamp => date.format(timestamp * 1000);
+  const themes = {'christmas':'Рождественская газета', 'soviet-new-year':'Советский Новый год', 'hogwarts':'Рождество в Хогвартсе'};
+  const fields = {
+    recipient:'Для кого книга', hero:'Герой', age:'Возраст', occasion:'Повод', character:'Характер и увлечения',
+    house:'Факультет', magic:'Магическая способность', people:'Другие герои', memories:'Воспоминания',
+    adventure:'Приключение', boundaries:'Что исключить из истории', dedication:'Посвящение'
+  };
+  const panels = ['registry','customer','record'];
+  let offset = 0, query = '', currentCustomer, currentOrder, page = 0, busy = false;
+  let customerButton, recordButton;
+
+  function make(tag, text, className) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function panel(name, focus) {
+    for (const id of panels) get(id).hidden = id !== name;
+    if (focus) focus.focus();
+  }
+
+  function message(text, error = false) {
+    get('status').textContent = text;
+    get('status').classList.toggle('error', error);
+  }
+
+  async function request(path, payload, binary = false) {
+    const response = await fetch(path, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), cache:'no-store'
+    });
+    if (!response.ok) throw new Error((await response.json()).error || 'request');
+    return binary ? response.blob() : response.json();
+  }
+
+  async function act(task) {
+    if (busy) return;
+    busy = true;
+    const pending = setTimeout(() => message('Загрузка…'), 250);
+    try {
+      await task();
+      message('');
+    } catch (error) {
+      if (error.message === 'missing') {
+        for (const id of panels) get(id).hidden = true;
+        get('page-image').removeAttribute('src');
+        message('Сеанс закончился. Войдите через «Мои газеты» и снова откройте админку.', true);
+      } else {
+        message(error.message === 'admin_record' ? 'Запись больше недоступна.' : 'Не удалось загрузить данные. Попробуйте ещё раз.', true);
+      }
+    } finally {
+      clearTimeout(pending);
+      busy = false;
+    }
+  }
+
+  function row(className, cells, open) {
+    const item = make('li', '');
+    const button = make('button', '', 'row ' + className);
+    button.type = 'button';
+    button.append(...cells);
+    button.addEventListener('click', () => act(() => open(button)));
+    item.append(button);
+    return item;
+  }
+
+  function countCell(count, title) {
+    const cell = make('span', '');
+    cell.append(make('span', title + ' ', 'label-small'), document.createTextNode(count));
+    return cell;
+  }
+
+  async function showRegistry(nextQuery = query, nextOffset = offset) {
+    const data = await request('/api/admin/customers', {query:nextQuery, offset:nextOffset});
+    query = nextQuery;
+    offset = nextOffset;
+    for (const name of ['customers','newspapers','books']) get('total-' + name).textContent = data.totals[name];
+    const rows = data.customers.map(customer => row('customer-row', [
+      make('b', customer.email), make('span', dateText(customer.created)),
+      countCell(customer.newspapers,'Газеты'), countCell(customer.books,'Анкеты')
+    ], button => showCustomer(customer.email, button)));
+    get('customers').replaceChildren(...rows);
+    get('totals').hidden = false;
+    get('ledger').hidden = !rows.length;
+    get('empty-registry').hidden = !!rows.length;
+    get('empty-registry').textContent = query ? 'По этому адресу ничего не найдено.' : 'Пока никто не подтвердил почту.';
+    get('reset-search').hidden = !query;
+    get('pagination').hidden = !offset && !data.more;
+    get('page-list').textContent = 'Страница ' + (1 + offset / data.pageSize);
+    get('prev-list').disabled = !offset;
+    get('next-list').disabled = !data.more;
+    get('prev-list').onclick = () => act(() => showRegistry(query, offset - data.pageSize));
+    get('next-list').onclick = () => act(() => showRegistry(query, offset + data.pageSize));
+  }
+
+  async function showCustomer(email, button) {
+    const {customer, orders, briefs} = await request('/api/admin/customer', {email});
+    currentCustomer = customer;
+    customerButton = button;
+    get('customer-title').textContent = customer.email;
+    get('customer-meta').textContent = 'Почта подтверждена ' + dateText(customer.created);
+    const orderRows = orders.map(order => row('record-row', [
+      make('b', order.title), make('span', (themes[order.theme] || order.theme) + ' · ' + dateText(order.created))
+    ], cell => showOrder(order, cell)));
+    const briefRows = briefs.map(brief => row('record-row', [make('b', brief.hero), make('span', dateText(brief.created))],
+      cell => showBrief(brief, cell)));
+    get('customer-orders').replaceChildren(...(orderRows.length ? orderRows : [make('li','Выпусков пока нет.','empty')]));
+    get('customer-briefs').replaceChildren(...(briefRows.length ? briefRows : [make('li','Анкет пока нет.','empty')]));
+    panel('customer', get('customer-title'));
+  }
+
+  function openRecord(title, info, button, newspaper) {
+    recordButton = button;
+    get('record-title').textContent = title;
+    get('record-meta').textContent = info;
+    get('reader').hidden = !newspaper;
+    get('answers').hidden = newspaper;
+    panel('record', get('record-title'));
+  }
+
+  async function showBrief(brief, button) {
+    const data = await request('/api/admin/brief', {email:currentCustomer.email, id:brief.id});
+    const entries = Object.entries(fields).filter(([key]) => data.answers[key]).map(([key, label]) => {
+      const answer = data.answers[key];
+      const entry = make('div', '');
+      entry.append(make('dt',label), make('dd',key === 'recipient' ? (answer === 'self' ? 'Для себя' : 'В подарок') : answer));
+      return entry;
+    });
+    get('answers').replaceChildren(...entries);
+    openRecord('Анкета — ' + brief.hero, data.volume + ' · ' + dateText(brief.created), button, false);
+  }
+
+  async function readPage(index) {
+    const data = await request('/api/admin/order', {email:currentCustomer.email, id:currentOrder.id, page:index});
+    page = index;
+    get('page-image').alt = data.page.alt || 'Страница ' + (page + 1);
+    get('page-image').src = 'data:image/jpeg;base64,' + data.page.jpeg;
+    get('page-text').textContent = data.page.text || 'Текст сохранён на изображении.';
+    get('page-count').textContent = (page + 1) + ' из ' + data.total;
+    get('prev-page').disabled = page === 0;
+    get('next-page').disabled = page + 1 >= data.total;
+  }
+
+  async function showOrder(order, button) {
+    currentOrder = order;
+    await readPage(0);
+    openRecord(order.title, (themes[order.theme] || order.theme) + ' · ' + dateText(order.created), button, true);
+  }
+
+  get('search').addEventListener('submit', event => {
+    event.preventDefault();
+    act(() => showRegistry(get('query').value.trim(), 0));
+  });
+  get('reset-search').onclick = () => act(async () => {
+    await showRegistry('', 0);
+    get('query').value = '';
+    get('query').focus();
+  });
+  get('back-list').onclick = () => panel('registry', customerButton);
+  get('back-customer').onclick = () => {
+    if (busy) return;
+    get('page-image').removeAttribute('src');
+    panel('customer', recordButton);
+  };
+  get('prev-page').onclick = () => act(() => readPage(page - 1));
+  get('next-page').onclick = () => act(() => readPage(page + 1));
+  get('download').onclick = () => act(async () => {
+    const pdf = await request('/api/admin/pdf', {email:currentCustomer.email, id:currentOrder.id}, true);
+    const url = URL.createObjectURL(pdf);
+    const link = make('a','');
+    link.href = url;
+    link.download = 'newspaper-' + currentOrder.id + '.pdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+  get('logout').onclick = () => act(async () => {
+    await request('/api/logout', {});
+    location.replace('/newspaper');
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  act(() => showRegistry());
+})();
+</script>
+</template>
 <template id="gift-picker-template">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
