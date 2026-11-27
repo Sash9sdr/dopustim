@@ -26,11 +26,15 @@ def api(client, origin, path, body=None, status=200):
         return json.load(response)
 
 
-def login(client, origin, data, email):
-    challenge = api(client, origin, "/api/login/request", {"email": email, "returnTo": "book"})["challenge"]
+def login(client, origin, data, email, return_to=None):
+    request = {"email": email}
+    if return_to:
+        request["returnTo"] = return_to
+    challenge = api(client, origin, "/api/login/request", request)["challenge"]
     letters = Path(data, "demo-mail").glob("*.json")
     message = next(item for letter in letters if (item := json.loads(letter.read_text(encoding="utf-8")))["email"] == email)
-    assert message["link"].startswith(origin + "/book#/login/")
+    return_path = "/book" if return_to == "book" else "/newspaper"
+    assert message["link"].startswith(origin + return_path + "#/login/")
     assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
 
 
@@ -42,7 +46,7 @@ def check_books(origin, data):
     first = build_opener(HTTPCookieProcessor(CookieJar()))
     second = build_opener(HTTPCookieProcessor(CookieJar()))
     owner = "book-owner@example.test"
-    login(first, origin, data, owner)
+    login(first, origin, data, owner, "book")
     login(second, origin, data, "another-reader@example.test")
 
     answers = {"recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
@@ -90,10 +94,16 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
 
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                assert "Советский Новый год" in page
-                assert "Рождество в Хогвартсе" in page
-                assert 'href="/book">Создать книгу' in page
-                assert 'id="book-workspace" hidden' in page
+                assert "<h1>Выберите подарок</h1>" in page
+                assert page.index('href="/book"') < page.index('href="/newspaper"')
+                assert 'id="storefront"' not in page
+            for path in ("/newspaper", "/newspaper-archive.html"):
+                with urlopen(origin + path, timeout=5) as response:
+                    page = response.read().decode("utf-8")
+                    assert "Советский Новый год" in page
+                    assert "Рождество в Хогвартсе" in page
+                    assert 'id="storefront"' in page
+                    assert "<h1>Выберите подарок</h1>" not in page
             with urlopen(origin + "/book", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 assert 'id="book-workspace" class=' in page

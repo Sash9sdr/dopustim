@@ -6,6 +6,7 @@ import base64
 from contextlib import closing
 from email.message import EmailMessage
 from email.utils import formataddr
+from functools import cache
 from hashlib import sha256
 import hmac
 from html import escape
@@ -156,8 +157,28 @@ def validate_book_brief(body):
     return identifier, prepared
 
 
+def gift_picker_source():
+    before, _, tail = SITE.read_bytes().partition(b'<template id="gift-picker-template">')
+    picker, _, after = tail.partition(b"</template>")
+    return picker, before + after
+
+
+@cache
+def gift_picker_page():
+    picker, _ = gift_picker_source()
+    head, marker, body = picker.partition(b"<!-- gift-picker-body -->")
+    if not marker:
+        raise RuntimeError("The homepage template has no body")
+    return (b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>")
+
+
+def newspaper_page():
+    _, page = gift_picker_source()
+    return page
+
+
 def book_page():
-    return (SITE.read_bytes()
+    return (newspaper_page()
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
             .replace(b"<title>", "<title>Анкета для книги — ".encode(), 1)
             .replace(b'id="book-workspace" hidden', b'id="book-workspace"', 1))
@@ -421,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
     def request_login(self, db):
         request = self.body()
         address = email_address(request.get("email"))
-        return_path = "/book" if request.get("returnTo") == "book" else "/"
+        return_path = "/book" if request.get("returnTo") == "book" else "/newspaper"
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
@@ -524,8 +545,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.host_header:
             raise RequestError(421, "host")
         path = urlsplit(self.path).path
-        if method == "GET" and path in ("/", "/newspaper-archive.html"):
-            self.reply(200, SITE.read_bytes(), "text/html; charset=utf-8")
+        if method == "GET" and path == "/":
+            self.reply(200, gift_picker_page(), "text/html; charset=utf-8")
+            return
+        if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
+            self.reply(200, newspaper_page(), "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/book", "/book/"):
             self.reply(200, book_page(), "text/html; charset=utf-8")
