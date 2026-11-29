@@ -161,7 +161,7 @@
   ::selection { background: #d9e0fa; color: var(--ink); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   a { color: var(--accent); text-underline-offset: .2em; }
-  button, input { font: inherit; }
+  button, input, select { font: inherit; }
   button { cursor: pointer; }
   button:disabled { cursor: default; opacity: .65; }
   h1,h2,h3,p,dl,dd,ul { margin: 0; }
@@ -181,7 +181,7 @@
   .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
   form.controls { margin-block: 1.8rem 1rem; }
   label { display: grid; gap: .25rem; flex: 1 1 15rem; max-width: 30rem; font-size: .9rem; font-weight: 640; }
-  input { width: 100%; min-height: 2.75rem; padding: .55rem .75rem; border: 1px solid #a9a294; border-radius: .4rem; color: var(--ink); background: var(--sheet); caret-color: var(--accent); }
+  input, select { width: 100%; min-height: 2.75rem; padding: .55rem .75rem; border: 1px solid #a9a294; border-radius: .4rem; color: var(--ink); background: var(--sheet); caret-color: var(--accent); }
   .button { min-height: 2.75rem; padding: .48rem .85rem; border: 1px solid #a9a294; border-radius: .4rem; color: var(--ink); background: var(--sheet); font-weight: 620; transition: background-color .15s, color .15s; }
   .button:hover:enabled { background: var(--tint); }
   .primary { color: white; background: var(--accent); border-color: var(--accent); }
@@ -218,6 +218,27 @@
   .answer-list dt { font-weight: 700; }
   .answer-list dd, #page-text { overflow-wrap: anywhere; white-space: pre-wrap; }
   #page-text { max-width: 72ch; }
+  .admin-nav { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin-block: 1rem 1.3rem; }
+  .admin-nav button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; }
+  .admin-nav button[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .book-row { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1.65fr) 7rem 10rem; align-items: center; gap: .7rem; }
+  .book-row > * { overflow-wrap: anywhere; min-width: 0; }
+  .book-row b, .book-row small { display: block; }
+  .book-row small { margin-top: .15rem; }
+  .stage { display: inline-block; width: fit-content; border: 1px solid var(--line); padding: .12rem .45rem; border-radius: .25rem; font-size: .875rem; font-weight: 650; }
+  .row .stage[data-stage="new"] { background: #e9eef9; border-color: #c2cce6; color: #233f9a; }
+  .row .stage[data-stage="ready"] { background: #e8efe6; border-color: #bbcfb8; color: #264d2a; }
+  #book-queue-tools { margin-block: 1rem; }
+  #book-filter-label { flex: 0 1 10rem; }
+  #book-pages { justify-content: space-between; margin-block-start: .8rem; }
+  #book-editor { margin-block: 1.3rem; max-width: 44rem; }
+  #book-editor h3 { margin-bottom: .65rem; }
+  #book-editor input[type="file"] { overflow: hidden; }
+  #book-editor label { flex: 0 1 auto; max-width: none; margin-bottom: .7rem; }
+  #book-id, #book-editor a, .source-file { overflow-wrap: anywhere; }
+  .source-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; padding: .65rem .9rem; }
+  .source-file span { min-width: 0; }
+  #book-timeline .source-file { color: var(--quiet); }
   @media (max-width: 42rem) {
     main { padding-block-start: 1.6rem; }
     h1 { font-size: 1.85rem; }
@@ -226,12 +247,15 @@
     .columns + .list { border-top: 0; }
     .customer-row { grid-template-columns: 1fr 1fr; gap: .22rem .4rem; }
     .customer-row > :nth-child(-n+2) { grid-column: 1 / -1; }
+    .book-row { grid-template-columns: minmax(0,1fr) auto; gap: .3rem .5rem; }
+    .book-row > :first-child { grid-column: 1 / -1; }
+    .book-row > :last-child { grid-column: 1 / -1; }
     .label-small { position: static; width: auto; height: auto; clip-path: none; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 </style>
 <!-- private-admin-body -->
-<a href="#main" class="skip">К списку клиентов</a>
+<a href="#main" class="skip">К заказам</a>
 <header><div class="wrap">
   <a class="brand" href="/newspaper">Допустим,</a>
   <div class="controls">
@@ -241,8 +265,32 @@
 </div></header>
 <main id="main" class="wrap" tabindex="-1">
   <h1>Клиенты и заказы</h1>
+  <nav class="admin-nav" aria-label="Разделы админки">
+    <button id="nav-books" class="button quiet" type="button" aria-current="page">Заказы книг</button>
+    <button id="nav-clients" class="button quiet" type="button">Клиенты</button>
+  </nav>
   <p id="status" role="status" aria-live="polite"></p>
-  <section id="registry" aria-label="Клиенты">
+  <section id="book-queue" aria-labelledby="queue-title">
+    <h2 id="queue-title" tabindex="-1">Заказы книг</h2>
+    <div id="book-totals" class="totals meta" hidden></div>
+    <form id="book-queue-tools" class="controls">
+      <label for="book-query">Почта, герой или номер заказа<input id="book-query" type="search" maxlength="254" autocomplete="off" spellcheck="false"></label>
+      <label id="book-filter-label" for="book-filter">Статус<select id="book-filter"><option value="">Все статусы</option></select></label>
+      <button type="submit" class="button primary">Найти</button>
+      <button type="button" id="refresh-books" class="button">Обновить</button>
+    </form>
+    <div id="book-ledger" class="ledger" hidden>
+      <div class="columns book-row" aria-hidden="true"><span>Книга и герой</span><span>Клиент</span><span>Статус</span><span>Получен</span></div>
+      <ul id="book-queue-list" class="list"></ul>
+    </div>
+    <p id="book-queue-empty" class="empty" hidden></p>
+    <nav class="controls" id="book-pages" aria-label="Страницы заказов" hidden>
+      <button class="button" id="prev-book-list" type="button" aria-label="Предыдущая страница заказов">Назад</button>
+      <span id="book-page-list"></span>
+      <button class="button" id="next-book-list" type="button" aria-label="Следующая страница заказов">Далее</button>
+    </nav>
+  </section>
+  <section id="registry" aria-label="Клиенты" hidden>
     <div class="totals" id="totals" hidden aria-label="Всего на сайте">
       <span>Аккаунты <b id="total-customers"></b></span>
       <span>Газеты <b id="total-newspapers"></b></span>
@@ -285,6 +333,31 @@
       <img id="page-image" alt="">
       <details><summary>Текст страницы</summary><p id="page-text"></p></details>
     </div>
+    <div id="book-editor" hidden>
+      <p class="meta" id="book-id"></p>
+      <form id="book-update" class="subsection">
+        <h3>Статус и готовые материалы</h3>
+        <label for="book-stage">Статус заказа<select id="book-stage"></select></label>
+        <label for="book-ready-file">PDF книги<input id="book-ready-file" type="file" accept="application/pdf,.pdf"></label>
+        <label for="book-gift-url">Подарочная ссылка<input id="book-gift-url" type="url" maxlength="2048" placeholder="https://" autocomplete="off"></label>
+        <div class="controls">
+          <button type="submit" class="button primary">Сохранить изменения</button>
+          <button type="button" class="button" id="refresh-book">Обновить карточку</button>
+          <button type="button" class="button" id="download-book" hidden>Скачать PDF книги</button>
+          <button type="button" class="button" id="copy-book-link" hidden>Копировать ссылку</button>
+        </div>
+        <p class="meta" id="book-update-status" role="status"></p>
+      </form>
+      <div class="subsection">
+        <h3>Исходные файлы</h3>
+        <ul id="book-files" class="list ledger"></ul>
+      </div>
+      <div class="subsection">
+        <h3>История статусов</h3>
+        <ul id="book-timeline" class="list ledger"></ul>
+      </div>
+      <div class="subsection controls"><h3>Ответы анкеты</h3><button type="button" class="button" id="export-brief">Скачать анкету</button></div>
+    </div>
     <dl class="answer-list" id="answers" hidden></dl>
   </section>
 </main>
@@ -295,14 +368,17 @@
   const date = new Intl.DateTimeFormat('ru-RU', {dateStyle:'medium', timeStyle:'short'});
   const dateText = timestamp => date.format(timestamp * 1000);
   const themes = {'christmas':'Рождественская газета', 'soviet-new-year':'Советский Новый год', 'hogwarts':'Рождество в Хогвартсе'};
+  const stages = {new:'Новый', in_progress:'В работе', ready:'Готов', sent:'Отправлен'};
   const fields = {
     recipient:'Для кого книга', hero:'Герой', age:'Возраст', occasion:'Повод', character:'Характер и увлечения',
     house:'Факультет', magic:'Магическая способность', people:'Другие герои', memories:'Воспоминания',
     adventure:'Приключение', boundaries:'Что исключить из истории', dedication:'Посвящение'
   };
-  const panels = ['registry','customer','record'];
+  const panels = ['book-queue','registry','customer','record'];
   let offset = 0, query = '', currentCustomer, currentOrder, page = 0, busy = false;
   let customerButton, recordButton;
+  let bookRecord, bookBack;
+  let bookView = {query:'', status:'', offset:0};
 
   function make(tag, text, className) {
     const node = document.createElement(tag);
@@ -313,6 +389,9 @@
 
   function panel(name, focus) {
     for (const id of panels) get(id).hidden = id !== name;
+    const books = name === 'book-queue' || (name === 'record' && bookBack === 'book-queue');
+    get('nav-books').setAttribute('aria-current', books ? 'page' : 'false');
+    get('nav-clients').setAttribute('aria-current', books ? 'false' : 'page');
     if (focus) focus.focus();
   }
 
@@ -327,6 +406,24 @@
     });
     if (!response.ok) throw new Error((await response.json()).error || 'request');
     return binary ? response.blob() : response.json();
+  }
+
+  function download(file, filename) {
+    const url = URL.createObjectURL(file);
+    const link = make('a','');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  function encodeFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(new Error('book_pdf'));
+      reader.readAsDataURL(file);
+    });
   }
 
   async function act(task) {
@@ -366,6 +463,40 @@
     return cell;
   }
 
+  function bookStage(value) {
+    const badge = make('span', stages[value], 'stage');
+    badge.dataset.stage = value;
+    return badge;
+  }
+
+  async function showBookQueue(view = bookView, focus = false) {
+    const data = await request('/api/admin/books', view);
+    bookView = view;
+    get('book-totals').replaceChildren(...Object.entries(stages).map(([key,label]) => {
+      const count = make('span', label);
+      count.append(make('b', data.totals[key]));
+      return count;
+    }));
+    get('book-totals').hidden = false;
+    const rows = data.orders.map(order => {
+      const name = make('span', '');
+      name.append(make('b', order.hero), make('small', order.volume));
+      return row('book-row', [name, make('span', order.email), bookStage(order.status), make('span', dateText(order.created))],
+        button => showBrief(order, button, 'book-queue'));
+    });
+    get('book-queue-list').replaceChildren(...rows);
+    get('book-ledger').hidden = !rows.length;
+    get('book-queue-empty').hidden = !!rows.length;
+    get('book-queue-empty').textContent = view.query || view.status ? 'Заказы по этому фильтру не найдены.' : 'Заказов на книги пока нет.';
+    get('book-pages').hidden = !view.offset && !data.more;
+    get('book-page-list').textContent = 'Страница ' + (1 + view.offset / data.pageSize);
+    get('prev-book-list').disabled = !view.offset;
+    get('next-book-list').disabled = !data.more;
+    get('prev-book-list').onclick = () => act(() => showBookQueue({...view, offset:view.offset - data.pageSize}));
+    get('next-book-list').onclick = () => act(() => showBookQueue({...view, offset:view.offset + data.pageSize}));
+    panel('book-queue', focus ? get('queue-title') : null);
+  }
+
   async function showRegistry(nextQuery = query, nextOffset = offset) {
     const data = await request('/api/admin/customers', {query:nextQuery, offset:nextOffset});
     query = nextQuery;
@@ -398,8 +529,8 @@
     const orderRows = orders.map(order => row('record-row', [
       make('b', order.title), make('span', (themes[order.theme] || order.theme) + ' · ' + dateText(order.created))
     ], cell => showOrder(order, cell)));
-    const briefRows = briefs.map(brief => row('record-row', [make('b', brief.hero), make('span', dateText(brief.created))],
-      cell => showBrief(brief, cell)));
+    const briefRows = briefs.map(brief => row('record-row', [make('b', brief.hero), bookStage(brief.status), make('span', dateText(brief.created))],
+      cell => showBrief(brief, cell, 'customer')));
     get('customer-orders').replaceChildren(...(orderRows.length ? orderRows : [make('li','Выпусков пока нет.','empty')]));
     get('customer-briefs').replaceChildren(...(briefRows.length ? briefRows : [make('li','Анкет пока нет.','empty')]));
     panel('customer', get('customer-title'));
@@ -411,19 +542,58 @@
     get('record-meta').textContent = info;
     get('reader').hidden = !newspaper;
     get('answers').hidden = newspaper;
+    get('book-editor').hidden = newspaper;
+    get('back-customer').textContent = !newspaper && bookBack === 'book-queue' ? 'К заказам' : 'К карточке клиента';
     panel('record', get('record-title'));
   }
 
-  async function showBrief(brief, button) {
-    const data = await request('/api/admin/brief', {email:currentCustomer.email, id:brief.id});
-    const entries = Object.entries(fields).filter(([key]) => data.answers[key]).map(([key, label]) => {
+  function bookReference(data = bookRecord) {
+    return {email:data.email, id:data.id};
+  }
+
+  function showBookDetails(data) {
+    bookRecord = data;
+    const entries = Object.entries(fields).map(([key, label]) => {
       const answer = data.answers[key];
       const entry = make('div', '');
-      entry.append(make('dt',label), make('dd',key === 'recipient' ? (answer === 'self' ? 'Для себя' : 'В подарок') : answer));
+      entry.append(make('dt',label), make('dd',!answer ? 'Без ответа' : key === 'recipient' ? (answer === 'self' ? 'Для себя' : 'В подарок') : answer));
       return entry;
     });
     get('answers').replaceChildren(...entries);
-    openRecord('Анкета — ' + brief.hero, data.volume + ' · ' + dateText(brief.created), button, false);
+    get('book-id').textContent = 'Заказ № ' + data.id;
+    get('book-stage').value = data.status;
+    get('book-gift-url').value = data.gift_url;
+    get('book-ready-file').value = '';
+    get('download-book').hidden = !data.has_pdf;
+    get('copy-book-link').hidden = !data.gift_url;
+    get('book-update-status').textContent = 'Обновлено ' + dateText(data.updated);
+    get('record-meta').textContent = data.email + ' · ' + data.volume + ' · ' + dateText(data.created);
+    const files = data.files.map(file => {
+      const item = make('li', '', 'source-file');
+      const label = make('span', file.name + ' · ' + Math.max(1,Math.round(file.size / 1024)) + ' КБ');
+      const button = make('button', 'Скачать', 'button');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Скачать ' + file.name);
+      button.onclick = () => act(async () => {
+        const blob = await request('/api/admin/book/source', {...bookReference(data), position:file.position}, true);
+        download(blob, file.name);
+      });
+      item.append(label, button);
+      return item;
+    });
+    get('book-files').replaceChildren(...(files.length ? files : [make('li', 'Клиент не прикрепил файлы.', 'empty')]));
+    get('book-timeline').replaceChildren(...data.history.map(event => {
+      const item = make('li', '', 'source-file');
+      item.append(make('span', stages[event.status]), make('span', dateText(event.updated)));
+      return item;
+    }));
+  }
+
+  async function showBrief(brief, button, originPanel) {
+    const data = await request('/api/admin/brief', bookReference(brief));
+    bookBack = originPanel;
+    showBookDetails(data);
+    openRecord(data.hero, get('record-meta').textContent, button, false);
   }
 
   async function readPage(index) {
@@ -438,10 +608,74 @@
   }
 
   async function showOrder(order, button) {
+    bookBack = null;
     currentOrder = order;
     await readPage(0);
     openRecord(order.title, (themes[order.theme] || order.theme) + ' · ' + dateText(order.created), button, true);
   }
+
+  for (const [value,label] of Object.entries(stages)) {
+    for (const id of ['book-stage','book-filter']) get(id).append(new Option(label,value));
+  }
+  get('nav-books').onclick = () => act(() => showBookQueue(bookView, true));
+  get('nav-clients').onclick = () => act(async () => {
+    await showRegistry();
+    panel('registry', get('query'));
+  });
+  get('book-queue-tools').onsubmit = event => {
+    event.preventDefault();
+    act(() => showBookQueue({query:get('book-query').value.trim(), status:get('book-filter').value, offset:0}));
+  };
+  get('book-filter').onchange = () => get('book-queue-tools').requestSubmit();
+  get('refresh-books').onclick = () => act(() => showBookQueue());
+  get('refresh-book').onclick = () => act(async () => showBookDetails(await request('/api/admin/brief', bookReference())));
+  get('download-book').onclick = () => act(async () => {
+    const file = await request('/api/admin/book/pdf', bookReference(), true);
+    download(file, 'book-' + bookRecord.id + '.pdf');
+  });
+  get('copy-book-link').onclick = () => act(async () => {
+    const input = get('book-gift-url');
+    try {
+      await navigator.clipboard.writeText(bookRecord.gift_url);
+      get('book-update-status').textContent = 'Подарочная ссылка скопирована.';
+    } catch {
+      input.focus();
+      if (input.value === bookRecord.gift_url) input.select();
+      get('book-update-status').textContent = 'Скопируйте сохранённую ссылку из поля.';
+    }
+  });
+  get('export-brief').onclick = () => {
+    const record = bookRecord;
+    const facts = ['Заказ № ' + record.id, record.email, record.volume, dateText(record.created), ''];
+    const answers = Object.entries(fields).map(([key,label]) => {
+      const value = record.answers[key];
+      return label + '\n' + (key === 'recipient' ? (value === 'self' ? 'Для себя' : 'В подарок') : value || 'Без ответа');
+    });
+    download(new Blob([facts.join('\n') + '\n' + answers.join('\n\n')], {type:'text/plain;charset=utf-8'}), 'anketa-' + record.id + '.txt');
+  };
+  get('book-update').onsubmit = event => {
+    event.preventDefault();
+    act(async () => {
+      const input = get('book-ready-file');
+      const file = input.files[0];
+      const notice = get('book-update-status');
+      const payload = {...bookReference(), version:bookRecord.version, status:get('book-stage').value,
+        gift_url:get('book-gift-url').value.trim()};
+      try {
+        if (file) {
+          if (file.size > 32 * 1024 * 1024) throw new Error('book_pdf');
+          payload.pdf = await encodeFile(file);
+        }
+        showBookDetails(await request('/api/admin/book/update', payload));
+        notice.textContent = 'Изменения сохранены. ' + notice.textContent;
+      } catch (error) {
+        if (error.message === 'missing') throw error;
+        notice.textContent = ({book_stale:'Заказ изменился в другой вкладке. Обновите карточку перед сохранением.',
+          book_pdf:'Выберите PDF размером до 32 МБ.', book_pdf_required:'Прикрепите PDF, чтобы открыть выдачу книги.',
+          book_gift_url:'Укажите подарочную ссылку с https://.'})[error.message] || 'Не удалось сохранить изменения. Попробуйте ещё раз.';
+      }
+    });
+  };
 
   get('search').addEventListener('submit', event => {
     event.preventDefault();
@@ -456,18 +690,15 @@
   get('back-customer').onclick = () => {
     if (busy) return;
     get('page-image').removeAttribute('src');
-    panel('customer', recordButton);
+    if (bookBack === 'book-queue') act(() => showBookQueue(bookView, true));
+    else if (bookBack === 'customer') act(() => showCustomer(currentCustomer.email, customerButton));
+    else panel('customer', recordButton);
   };
   get('prev-page').onclick = () => act(() => readPage(page - 1));
   get('next-page').onclick = () => act(() => readPage(page + 1));
   get('download').onclick = () => act(async () => {
     const pdf = await request('/api/admin/pdf', {email:currentCustomer.email, id:currentOrder.id}, true);
-    const url = URL.createObjectURL(pdf);
-    const link = make('a','');
-    link.href = url;
-    link.download = 'newspaper-' + currentOrder.id + '.pdf';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    download(pdf, 'newspaper-' + currentOrder.id + '.pdf');
   });
   get('add-passkey').onclick = () => act(async () => {
     try {
@@ -484,7 +715,12 @@
     location.replace('/admin');
   });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-  act(() => showRegistry());
+  setInterval(() => {
+    if (!document.hidden && !get('book-queue').hidden && !get('book-queue-list').contains(document.activeElement)) {
+      act(() => showBookQueue());
+    }
+  }, 15000);
+  act(() => showBookQueue());
 })();
 </script>
 </template>
@@ -3295,6 +3531,10 @@ html[data-book-route] #storefront {display:none}
 .gift-field .book-question-extra input {min-height:44px;padding-block:8px}
 .book-draft {grid-column:2;min-height:1.5em;margin:0;color:var(--studio-light);font-size:13px}
 .book-review #book-saved-answers > div {grid-template-columns:minmax(90px,.62fr) minmax(0,1.85fr)}
+.book-review .book-source-control {display:grid;gap:6px;margin:18px 0;color:var(--ink);overflow-wrap:anywhere}
+.book-review .book-source-control input {font:inherit;max-width:100%;min-height:44px}
+.book-review .book-source-control .gift-hint {margin:0}
+#book-delivery .gift-actions {gap:10px;flex-wrap:wrap;justify-content:flex-start;margin:16px 0}
 #book-workspace .gift-bar :is(a,button):focus-visible {outline:2px solid #ebcc8e;outline-offset:4px}
 
 @media (max-width:767px) {
@@ -3525,7 +3765,7 @@ html[data-book-route] #storefront {display:none}
     <a class="wordmark" href="/" aria-label="Допустим, — главная"></a>
     <span class="gift-bar-title">Анкета для книги</span>
     <div class="book-bar-tools">
-      <button type="button" id="book-library">Мои анкеты</button>
+      <button type="button" id="book-library">Мои заказы</button>
       <a href="/books" id="book-back-to-shelf">К выбору книг</a>
     </div>
   </header>
@@ -3562,25 +3802,35 @@ html[data-book-route] #storefront {display:none}
     </form>
     <section class="gift-review book-review" id="book-review" aria-labelledby="book-review-title" hidden>
       <h1 id="book-review-title" tabindex="-1">Проверьте анкету</h1>
-      <p class="gift-hint">Эти детали помогут написать книгу про вашего героя. Ответы можно исправить перед сохранением.</p>
+      <p class="gift-hint">Ответы можно исправить перед отправкой заказа.</p>
       <dl class="gift-review-answers" id="book-review-answers"></dl>
+      <div class="book-source-control">
+        <label for="book-source-files">Фото и материалы для книги</label>
+        <input id="book-source-files" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="book-source-help">
+        <p id="book-source-help" class="gift-hint">До пяти JPG, PNG, WebP или PDF. Каждый файл до 5 МБ.</p>
+      </div>
       <p class="gift-error" id="book-save-error" role="alert"></p>
       <div class="gift-actions">
         <button class="gift-link book-back" id="book-review-back" type="button">← К вопросам</button>
-        <button class="gift-primary book-next" id="book-save" type="button">Сохранить анкету</button>
+        <button class="gift-primary book-next" id="book-save" type="button">Отправить заказ</button>
       </div>
     </section>
     <section class="gift-review book-review" id="book-saved" aria-labelledby="book-saved-title" hidden>
-      <h1 id="book-saved-title" tabindex="-1">Анкета сохранена</h1>
+      <h1 id="book-saved-title" tabindex="-1">Заказ принят</h1>
       <p class="gift-hint" id="book-saved-hint"></p>
+      <p class="gift-hint" id="book-order-status" role="status"></p>
+      <div id="book-delivery" hidden><div class="gift-actions">
+        <a class="gift-primary book-next" id="book-customer-pdf" download hidden>Скачать PDF</a>
+        <a class="gift-link book-back" id="book-customer-gift" rel="noreferrer noopener" target="_blank" hidden>Открыть подарочную ссылку</a>
+      </div></div>
       <dl class="gift-review-answers" id="book-saved-answers"></dl>
       <div class="gift-actions">
-        <button class="gift-link book-back" id="book-saved-back" type="button">К моим анкетам</button>
+        <button class="gift-link book-back" id="book-saved-back" type="button">К моим заказам</button>
         <a class="gift-primary book-next" href="/">На главную</a>
       </div>
     </section>
     <section class="gift-review book-review" id="book-history" aria-labelledby="book-history-title" hidden>
-      <h1 id="book-history-title" tabindex="-1">Мои анкеты</h1>
+      <h1 id="book-history-title" tabindex="-1">Мои заказы</h1>
       <p class="gift-hint" id="book-history-hint"></p>
       <ul class="account-orders" id="book-history-list"></ul>
       <p class="gift-error" id="book-history-error" role="alert"></p>
@@ -12103,6 +12353,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   let answers = {};
   let step = 0;
   let screen = 'form';
+  let visibleOrder = '';
+  let refreshingOrder = false;
+  const orderStages = {new:'Новый', in_progress:'В работе', ready:'Готов', sent:'Отправлен'};
   let editing = false;
   let id = '';
   let busy = false;
@@ -12372,49 +12625,94 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       account_changed:'Аккаунт сменился. Повторите действие.',
       book_missing:'Анкета недоступна в этом аккаунте.',
       book_answers:'Проверьте ответы и попробуйте снова.',
-      book_conflict:'Анкета с этим номером уже сохранена. Проверьте раздел «Мои анкеты».',
+      book_files:'Прикрепите до пяти JPG, PNG, WebP или PDF размером до 5 МБ каждый.',
+      book_conflict:'Заказ с этим номером уже отправлен. Проверьте раздел «Мои заказы».',
     })[reason.message] || 'Не удалось выполнить действие. Попробуйте ещё раз.';
   }
 
+  function renderDelivery(data) {
+    node('order-status').textContent = 'Статус заказа — ' + (orderStages[data.status] || orderStages.new);
+    const pdf = node('customer-pdf');
+    const gift = node('customer-gift');
+    pdf.hidden = !data.has_pdf;
+    gift.hidden = !data.gift_url;
+    if (data.has_pdf) pdf.href = '/api/book-briefs/' + encodeURIComponent(data.id) + '/pdf';
+    else pdf.removeAttribute('href');
+    if (data.gift_url) gift.href = data.gift_url;
+    else gift.removeAttribute('href');
+    node('delivery').hidden = !data.has_pdf && !data.gift_url;
+  }
+
+  async function refreshVisibleOrder() {
+    if (document.hidden || screen !== 'saved' || !visibleOrder || refreshingOrder) return;
+    const requested = visibleOrder;
+    refreshingOrder = true;
+    try {
+      const record = await api('/' + requested);
+      if (screen === 'saved' && visibleOrder === requested) renderDelivery(record);
+    } catch (error) {
+      if (screen === 'saved' && visibleOrder === requested && error.message === 'login') {
+        node('delivery').hidden = true;
+        node('order-status').textContent = status(error);
+      }
+    } finally {
+      refreshingOrder = false;
+    }
+  }
+
   function saved(data, createdNow) {
-    node('saved-title').textContent = createdNow ? 'Анкета сохранена' : 'Анкета героя';
-    node('saved-hint').textContent = createdNow
-      ? 'Ответы сохранены в вашем аккаунте «Допустим,». Их можно открыть в разделе «Мои анкеты».'
-      : 'Сохранено ' + dateFormat.format(new Date(data.created * 1000)) + '.';
+    visibleOrder = data.id;
+    node('saved-title').textContent = createdNow ? 'Заказ принят' : data.answers.hero;
+    node('saved-hint').textContent = 'Заказ от ' + dateFormat.format(new Date(data.created * 1000)) + '.';
+    renderDelivery(data);
     renderAnswers(node('saved-answers'),data.answers);
     caption(data.answers.hero, data.answers.volume || shelf.default);
     show('saved',node('saved-title'));
   }
 
+  async function sourceFiles() {
+    const files = Array.from(node('source-files').files);
+    if (files.length > 5 || files.some(file => !file.size || file.size > 5 * 1024 * 1024)) throw new Error('book_files');
+    return Promise.all(files.map(file => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({name:file.name, content:reader.result.split(',')[1]});
+      reader.onerror = () => reject(new Error('book_files'));
+      reader.readAsDataURL(file);
+    })));
+  }
+
   async function saveAnswers(owner) {
     if (busy) return;
     busy = true;
-    const actions = [...node('review').querySelectorAll('button'),node('library')];
+    const actions = [...node('review').querySelectorAll('button,input'),node('library')];
     for (const action of actions) action.disabled = true;
-    save.textContent = 'Сохраняем…';
+    save.textContent = 'Отправляем…';
     try {
       id ||= crypto.randomUUID();
       saveDraft();
       const submission = {...answers, volume:currentVolume};
       if (submission.recipient !== 'gift') delete submission.occasion;
-      const record = await api('',{id,owner,answers:submission});
+      const files = await sourceFiles();
+      const receipt = await api('',{id,owner,answers:submission,files});
+      const record = await api('/' + receipt.id);
+      node('source-files').value = '';
       answers = {};
       step = 0;
       id = '';
       saveDraft();
-      saved({...record,answers:submission},true);
+      saved(record,true);
     } catch (reason) {
       node('save-error').textContent = status(reason);
     } finally {
       for (const action of actions) action.disabled = false;
-      save.textContent = 'Сохранить анкету';
+      save.textContent = 'Отправить заказ';
       busy = false;
     }
   }
 
   async function showHistory() {
     if (busy) return;
-    node('history-hint').textContent = 'Загружаем анкеты…';
+    node('history-hint').textContent = 'Загружаем заказы…';
     node('history-error').textContent = '';
     node('history-list').replaceChildren();
     show('history',node('history-title'));
@@ -12423,7 +12721,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         try {
           const {briefs} = await api('');
           if (screen !== 'history') return;
-          node('history-hint').textContent = briefs.length ? 'Выберите анкету, чтобы посмотреть ответы.' : 'У вас пока нет сохранённых анкет.';
+          node('history-hint').textContent = briefs.length ? '' : 'У вас пока нет заказов на книги.';
           node('history-list').replaceChildren(...briefs.map(brief => {
             const item = document.createElement('li');
             const button = document.createElement('button');
@@ -12431,7 +12729,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             const date = document.createElement('small');
             button.type = 'button';
             name.textContent = brief.hero;
-            date.textContent = volumeTitle(brief.volume) + ' · ' + dateFormat.format(new Date(brief.created * 1000));
+            date.textContent = [volumeTitle(brief.volume), orderStages[brief.status], dateFormat.format(new Date(brief.created * 1000))].join(' · ');
             button.append(name,date);
             button.addEventListener('click',async () => {
               button.disabled = true;
@@ -12453,7 +12751,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
       });
       if (document.getElementById('account-dialog').open) {
-        node('history-hint').textContent = 'Войдите по почте, чтобы открыть сохранённые анкеты.';
+        node('history-hint').textContent = 'Войдите по почте, чтобы открыть свои заказы.';
       }
     } catch (reason) {
       node('history-hint').textContent = '';
@@ -12505,6 +12803,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   });
   node('library').addEventListener('click',showHistory);
   node('saved-back').addEventListener('click',showHistory);
+  document.addEventListener('visibilitychange',refreshVisibleOrder);
+  setInterval(refreshVisibleOrder,15000);
   node('history-back').addEventListener('click',() => {
     if (answers.recipient && !activeSteps().some(item => problem(item)) && step === activeSteps().length - 1) review();
     else renderStep();
