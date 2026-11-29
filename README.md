@@ -12,6 +12,8 @@ python app/start-site.py --demo --port 8767 --data .local-data
 
 Откройте [локальный каталог](http://127.0.0.1:8767/). Режим `--demo` использует отдельную тестовую базу и локальную почту для адресов в домене `.test`.
 
+Личный кабинет доступен по пути `/account`. Для изменений в его интерфейсе выполните `pnpm install --frozen-lockfile` и `pnpm build` из `app/account`. Сборка обновляет шаблон в `app/newspaper-archive.html`, который Python обслуживает на сервере.
+
 ## Развёртывание на Timeweb Cloud
 
 Пакет для закрытого тестового сайта. В `app/` лежит собранная страница и Python-сервер. Встроенная база создаётся в `/var/lib/dopustim`, где сохраняются аккаунты и выпуски. Рабочие секреты настраиваются на VPS.
@@ -43,7 +45,7 @@ sudo apt update
 sudo apt install python3 nginx certbot apache2-utils
 sudo install -d -m 0755 /opt/dopustim /var/www/dopustim-acme
 sudo install -d -m 0700 /etc/dopustim
-sudo install -m 0644 app/* /opt/dopustim/
+sudo install -m 0644 app/*.py app/newspaper-archive.html /opt/dopustim/
 sudo install -m 0644 dopustim.service /etc/systemd/system/dopustim.service
 sudo test -e /etc/dopustim/app.env || sudo install -m 0600 app.env.example /etc/dopustim/app.env
 sudoedit /etc/dopustim/app.env
