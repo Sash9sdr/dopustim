@@ -225,7 +225,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
 
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                assert "<h1>Выберите подарок</h1>" in page
+                assert 'id="gift-picker-title"' in page
                 assert page.index('href="/books"') < page.index('href="/newspaper"')
                 assert 'id="storefront"' not in page
             for path in ("/newspaper", "/newspaper-archive.html"):
@@ -235,7 +235,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     assert "Рождество в Хогвартсе" in page
                     assert 'id="storefront"' in page
                     assert 'id="private-admin-template"' not in page and 'id="empty-registry"' not in page
-                    assert "<h1>Выберите подарок</h1>" not in page
+                    assert 'id="gift-picker-title"' not in page
             titles = {
                 "philosophers-stone": "Философский камень",
                 "chamber-of-secrets": "Тайная комната",
