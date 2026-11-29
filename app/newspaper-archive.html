@@ -904,14 +904,28 @@
   .gift-copy { display: grid; grid-template-rows: auto 1fr auto; padding: clamp(18px, 2.65vw, 34px); }
   h2 { font: 400 clamp(2rem, 3.8vw, 3.65rem)/1 var(--serif); letter-spacing: -.05em; }
   .gift-copy p { margin-top: 10px; color: var(--soft); font-size: 1rem; line-height: 1.55; }
-  .gift-copy .gift-price { color: var(--gold); font: 650 1rem var(--sans); margin-inline-start: .6rem; white-space: nowrap; }
+  .gift-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-top: clamp(10px, 1.5vw, 17px);
+    padding-top: clamp(8px, 1vw, 13px);
+    border-top: 1px solid #aa875a66;
+  }
+  .gift-price {
+    color: var(--gold);
+    font: 700 clamp(1.55rem, 2.55vw, 2.2rem)/1 var(--sans);
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: -.025em;
+    white-space: nowrap;
+  }
   .gift-action {
     display: inline-flex;
     align-items: center;
     gap: 9px;
-    justify-self: start;
     min-height: 44px;
-    margin-top: clamp(8px, 1.5vw, 17px);
     padding-inline: 15px;
     border: 1px solid #aa875a;
     color: var(--gold);
@@ -927,7 +941,7 @@
     h1, .gift-art, .gift-copy > * { animation: arrive .38s ease-out both; }
     .gift-art { animation-delay: .04s; }
     .gift-copy > p { animation-delay: .07s; }
-    .gift-action { animation-delay: .1s; }
+    .gift-offer { animation-delay: .1s; }
   }
   @media (max-width: 620px) {
     .brand-bar { padding-block: 21px 14px; }
@@ -942,7 +956,7 @@
     .paper-stack { width: clamp(84px, 22vw, 114px); }
     .gift-copy { padding: 14px 16px; }
     .gift-copy p { margin-top: 5px; }
-    .gift-action { margin-top: 8px; }
+    .gift-action { padding-inline: 12px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
@@ -966,9 +980,12 @@
         </div>
       </div>
       <div class="gift-copy">
-        <h2>Книга <span class="gift-price" id="book-price"><!-- book-price --></span></h2>
+        <h2>Книга</h2>
         <p id="book-description">Волшебное приключение, в котором вы или близкий человек — главный герой.</p>
-        <span class="gift-action" id="book-action">Создать книгу</span>
+        <div class="gift-offer">
+          <span class="gift-price" id="book-price"><!-- book-price --></span>
+          <span class="gift-action" id="book-action">Создать книгу</span>
+        </div>
       </div>
     </a>
     <a class="gift-option" href="/newspaper" aria-labelledby="newspaper-action" aria-describedby="newspaper-price newspaper-description">
@@ -980,9 +997,12 @@
         </div>
       </div>
       <div class="gift-copy">
-        <h2>Газета <span class="gift-price" id="newspaper-price"><!-- newspaper-price --></span></h2>
+        <h2>Газета</h2>
         <p id="newspaper-description">Подарочный выпуск с вашими фотографиями, цитатами и историями.</p>
-        <span class="gift-action" id="newspaper-action">Создать газету</span>
+        <div class="gift-offer">
+          <span class="gift-price" id="newspaper-price"><!-- newspaper-price --></span>
+          <span class="gift-action" id="newspaper-action">Создать газету</span>
+        </div>
       </div>
     </a>
   </div>
@@ -1118,7 +1138,6 @@
   .shelf-header a { display: inline-flex; min-height: 44px; align-items: center; }
   .shelf-back { color: #fae4bf; font-size: .88rem; font-weight: 650; }
   .shelf-back:hover { text-decoration: underline; text-underline-offset: .27em; }
-  .shelf-price { margin-inline-start: .45rem; color: #fae4bf; font: 650 1rem var(--sans); white-space: nowrap; }
   main {
     display: flex; flex-direction: column;
     min-height: calc(100dvh - var(--header-h));
@@ -1255,7 +1274,14 @@
     letter-spacing: -.035em; text-wrap: balance; overflow-wrap: anywhere;
     min-height: 1em;
   }
-  .selection-row { display: grid; justify-items: center; align-content: center; min-height: 52px; margin-top: 14px; }
+  .selection-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 8px 15px; min-height: 52px; margin-top: 14px;
+  }
+  .shelf-price {
+    color: #ffe6b8; font: 700 clamp(1.5rem, 2.2vw, 2rem)/1 var(--sans);
+    font-variant-numeric: lining-nums tabular-nums; letter-spacing: -.025em; white-space: nowrap;
+  }
   .selection p { font-size: .93rem; max-width: 38ch; line-height: 1.45; color: var(--soft); }
   .book-action {
     display: inline-flex; justify-content: center; align-items: center; gap: 13px;
@@ -1408,7 +1434,7 @@
   <a class="shelf-back" href="/">Все подарки</a>
 </header>
 <main>
-  <h1 class="wrap">Выберите книгу <span class="shelf-price"><!-- book-price --></span></h1>
+  <h1 class="wrap">Выберите книгу</h1>
   <section class="shelf" id="book-shelf" aria-label="Книжная полка">
     <div class="spines">
       <button type="button" class="volume" data-key="philosophers-stone" data-title="Философский камень" aria-label="Философский камень" aria-pressed="false"
@@ -1515,8 +1541,9 @@
     <div class="selection-body">
       <h2 id="selected-title">Философский камень</h2>
       <div class="selection-row">
-        <a class="book-action" id="open-questionnaire" href="/book?volume=philosophers-stone">Начать анкету <span aria-hidden="true">→</span></a>
-        </div>
+        <span class="shelf-price" id="shelf-price"><!-- book-price --></span>
+        <a class="book-action" id="open-questionnaire" href="/book?volume=philosophers-stone" aria-describedby="shelf-price">Начать анкету <span aria-hidden="true">→</span></a>
+      </div>
     </div>
     <button type="button" class="step-arrow" id="next-volume" aria-label="Следующая книга" hidden>›</button>
   </div>
@@ -2944,7 +2971,14 @@ a { text-decoration:none }
   grid-column:2;grid-row:1;justify-self:center;display:flex;flex-direction:column;align-items:center;
   gap:6px;width:100%;min-width:0;text-align:center;
 }
-.catalog-price { margin-inline-start:.45rem; font:650 .95rem var(--sans); white-space:nowrap; }
+.catalog-guide-heading {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 12px;
+}
+.catalog-price {
+  border-inline-start:1px solid #f0debd66;padding-inline-start:12px;color:#fff1d7;
+  font:700 clamp(1.25rem,2.15vw,1.65rem)/1.15 var(--sans);
+  font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.025em;white-space:nowrap;
+}
 #catalog-prompt {
   margin:0;color:#f0debd;font:650 14px/1.2 var(--sans);
 }
@@ -3596,6 +3630,15 @@ html[data-book-route] #storefront {display:none}
 .book-review .book-source-control {display:grid;gap:6px;margin:18px 0;color:var(--ink);overflow-wrap:anywhere}
 .book-review .book-source-control input {font:inherit;max-width:100%;min-height:44px}
 .book-review .book-source-control .gift-hint {margin:0}
+.book-order-price {
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;
+  margin:0;padding:12px 0;border-top:1px solid var(--studio-line);color:var(--studio-ink);
+  font-weight:650;
+}
+.book-order-price strong {
+  font:700 clamp(1.5rem,2.65vw,1.9rem)/1.1 var(--sans);
+  font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.025em;white-space:nowrap;
+}
 #book-delivery .gift-actions {gap:10px;flex-wrap:wrap;justify-content:flex-start;margin:16px 0}
 #book-workspace .gift-bar :is(a,button):focus-visible {outline:2px solid #ebcc8e;outline-offset:4px}
 
@@ -3652,7 +3695,10 @@ html[data-book-route] #storefront {display:none}
   <header class="catalog-header">
     <a class="wordmark" href="/" aria-label="Допустим, — все подарки"></a>
     <div class="catalog-guide">
-      <h2 id="catalog-prompt">Выберите стиль <span class="catalog-price"><!-- newspaper-price --></span></h2>
+      <div class="catalog-guide-heading">
+        <h2 id="catalog-prompt">Выберите стиль</h2>
+        <span class="catalog-price"><!-- newspaper-price --></span>
+      </div>
       <nav class="catalog-tabs" aria-labelledby="catalog-prompt">
         <button type="button" data-catalog-index="1">Советский Новый год</button>
         <button type="button" data-catalog-index="0" aria-current="true">Рождественская</button>
@@ -3871,7 +3917,7 @@ html[data-book-route] #storefront {display:none}
         <input id="book-source-files" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="book-source-help">
         <p id="book-source-help" class="gift-hint">До пяти JPG, PNG, WebP или PDF. Каждый файл до 5 МБ.</p>
       </div>
-      <p class="gift-hint" id="book-order-price">Стоимость книги <strong><!-- book-price --></strong></p>
+      <p class="book-order-price" id="book-order-price"><span>Стоимость книги</span> <strong><!-- book-price --></strong></p>
       <p class="gift-error" id="book-save-error" role="alert"></p>
       <div class="gift-actions">
         <button class="gift-link book-back" id="book-review-back" type="button">← К вопросам</button>
