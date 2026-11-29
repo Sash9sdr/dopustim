@@ -33,6 +33,7 @@ from newspaper_text import TextEditError, edit_answers
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
+NEWSPAPER_PRICE_RUB = 1290
 BOOK_LIMITS = {
     "recipient": 4, "hero": 90, "age": 3, "occasion": 180, "character": 1800,
     "house": 32, "magic": 1800, "people": 1800, "memories": 1800,
@@ -300,10 +301,12 @@ def site_templates():
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
+    price = (f"{NEWSPAPER_PRICE_RUB:,}".replace(",", "\u202f") + "\u00a0₽").encode()
+    price_marker = b"<!-- newspaper-price -->"
     return (
-        full_page(picker, b"<!-- gift-picker-body -->"),
+        full_page(picker.replace(price_marker, price), b"<!-- gift-picker-body -->"),
         full_page(shelf, b"<!-- books-page-body -->"),
-        page,
+        page.replace(price_marker, price),
         full_page(admin.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- private-admin-body -->"),
         full_page(admin_login.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- admin-login-body -->"),
     )
