@@ -13,3 +13,4 @@ app.env
 id_ed25519*
 dopustim_ed25519*
 known_hosts
+node_modules/

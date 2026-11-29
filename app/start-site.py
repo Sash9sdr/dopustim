@@ -303,6 +303,7 @@ def format_ruble_price(amount):
 def site_templates():
     picker, page = extract_template(SITE.read_bytes(), b"gift-picker-template")
     shelf, page = extract_template(page, b"bookshelf-template")
+    customer, page = extract_template(page, b"customer-account-template")
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
@@ -311,12 +312,18 @@ def site_templates():
     newspaper_price_marker = b"<!-- newspaper-price -->"
     book_price_marker = b"<!-- book-price -->"
     picker = picker.replace(newspaper_price_marker, newspaper_price).replace(book_price_marker, book_price)
+    logo = re.search(rb'<header class="brand-bar wrap">\s*<img src="([^"]+)"', picker)
+    scene = re.search(rb'<img class="art-scene" src="([^"]+)"', picker)
+    if not logo or not scene:
+        raise RuntimeError("Missing customer account artwork")
     return (
         full_page(picker, b"<!-- gift-picker-body -->"),
         full_page(shelf.replace(book_price_marker, book_price), b"<!-- books-page-body -->"),
         page.replace(newspaper_price_marker, newspaper_price),
         full_page(admin.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- private-admin-body -->"),
         full_page(admin_login.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- admin-login-body -->"),
+        full_page(customer.replace(b'="ACCOUNT_LOGO"', b'="' + logo[1] + b'"')
+                  .replace(b'="ACCOUNT_SCENE"', b'="' + scene[1] + b'"'), b"<!-- customer-account-body -->"),
     )
 
 
@@ -635,7 +642,10 @@ class Handler(BaseHTTPRequestHandler):
         request = self.body()
         address = email_address(request.get("email"))
         return_path = "/newspaper"
-        if request.get("returnTo") == "book":
+        destination = request.get("returnTo")
+        if destination == "account":
+            return_path = "/account"
+        elif destination == "book":
             return_path = "/book"
             query = {}
             if "volume" in request:
@@ -645,6 +655,10 @@ class Handler(BaseHTTPRequestHandler):
                 query["order"] = identifier
             if query:
                 return_path += "?" + urlencode(query)
+        elif destination == "newspaper":
+            identifier = request.get("order")
+            if isinstance(identifier, str) and ORDER_ID.fullmatch(identifier):
+                return_path += "?" + urlencode({"order": identifier})
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
@@ -1021,6 +1035,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path in ("/book", "/book/"):
             chosen = parse_qs(url.query).get("volume", [None])[0]
             self.reply(200, book_page(book_volume(chosen)), "text/html; charset=utf-8")
+            return
+        if method == "GET" and path in ("/account", "/account/", "/login", "/login/"):
+            self.reply(200, site_templates()[5], "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
             return
         if method == "GET" and path == "/demo-mail" and self.server.demo:
             self.demo_mail()

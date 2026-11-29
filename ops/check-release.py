@@ -43,7 +43,7 @@ def login(client, origin, data, email, return_to=None, volume=None):
     challenge = api(client, origin, "/api/login/request", request)["challenge"]
     letters = Path(data, "demo-mail").glob("*.json")
     message = next(item for letter in letters if (item := json.loads(letter.read_text(encoding="utf-8")))["email"] == email)
-    return_path = "/book" if return_to == "book" else "/newspaper"
+    return_path = {"book": "/book", "account": "/account"}.get(return_to, "/newspaper")
     if volume:
         return_path += "?volume=" + volume
     assert message["link"].startswith(origin + return_path + "#/login/")
@@ -59,7 +59,7 @@ def check_books(origin, data):
     second = build_opener(HTTPCookieProcessor(CookieJar()))
     owner = "book-owner@example.test"
     login(first, origin, data, owner, "book", "chamber-of-secrets")
-    login(second, origin, data, "another-reader@example.test")
+    login(second, origin, data, "another-reader@example.test", "account")
 
     answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
                "occasion": "День рождения", "house": "Когтевран", "magic": "Понимать сов"}
@@ -227,7 +227,14 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                 page = response.read().decode("utf-8")
                 assert 'id="gift-picker-title"' in page
                 assert page.index('href="/books"') < page.index('href="/newspaper"')
+                assert 'href="/account"' in page
                 assert 'id="storefront"' not in page
+                assert 'id="customer-account-template"' not in page
+            with urlopen(origin + "/account", timeout=5) as response:
+                page = response.read().decode("utf-8")
+                assert 'id="customer-account-root"' in page
+                assert 'data-logo="data:image/' in page and 'data-scene="data:image/' in page
+                assert 'account-shell' in page and 'id="private-admin-template"' not in page
             for path in ("/newspaper", "/newspaper-archive.html"):
                 with urlopen(origin + path, timeout=5) as response:
                     page = response.read().decode("utf-8")
