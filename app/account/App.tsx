@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
 import { createRoot } from 'react-dom/client';
-import { motion, useReducedMotion, type Variants } from 'motion/react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, LogOut, Mail, Newspaper, Pause, Play } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { ArrowLeft, ArrowRight, BookOpen, LogOut, Mail, Newspaper } from 'lucide-react';
 
 export default function App() {
   const reduced = useReducedMotion();
@@ -20,11 +20,8 @@ export default function App() {
   const [revision, retryOrders] = useState(0);
   const [resendAt, setResendAt] = useState(0);
   const [clock, setClock] = useState(0);
-  const [playVideo, setPlayVideo] = useState(true);
-  const [wide, setWide] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
   const firstView = useRef(true);
   const isLink = step === 'link';
   const codeStep = step === 'code';
@@ -60,14 +57,6 @@ export default function App() {
       current = false;
       window.removeEventListener('hashchange', acceptLink);
     };
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia('(min-width: 1024px)');
-    const update = () => setWide(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
   }, []);
 
   useEffect(() => {
@@ -236,99 +225,71 @@ export default function App() {
   );
 
   return (
-    <main className="account-shell flex min-h-screen w-full p-2 lg:p-4">
-      <aside className="hero relative hidden h-full w-[52%] shrink-0 overflow-hidden lg:flex" aria-label="Вход в личный кабинет">
-        {wide && !reduced && (
-          <video ref={video} className="absolute inset-0 size-full object-cover" autoPlay muted loop playsInline aria-hidden="true" poster={scene}
-            onPlay={() => setPlayVideo(true)} onPause={() => setPlayVideo(false)} onError={() => setPlayVideo(false)}>
-            <source src={videoSource} type="video/mp4" />
-          </video>
-        )}
-        <div className="hero-brand"><Logo /></div>
-        <motion.div
-          className="hero-copy z-10"
-          initial={reduced ? false : 'hidden'}
-          animate="visible"
-          variants={{ hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.15, delayChildren: 0.2 } } }}
-        >
-          <motion.p variants={rise} className="hero-title">Ваши истории</motion.p>
-          <motion.p variants={rise} className="hero-description">Книги и газеты, которые вы создали для близких.</motion.p>
-          <motion.ol variants={rise} className="hero-steps">
-            <StepItem number={1} text="Укажите почту" active={step === 'email'} />
-            <StepItem number={2} text="Подтвердите вход" active={step !== 'email'} />
-            <StepItem number={3} text="Откройте заказы" />
-          </motion.ol>
-        </motion.div>
-        {wide && !reduced && <button
-          className="video-toggle"
-          type="button"
-          aria-label={playVideo ? 'Приостановить фоновое видео' : 'Воспроизвести фоновое видео'}
-          onClick={() => {
-            if (playVideo) video.current?.pause();
-            else void video.current?.play().catch(() => setPlayVideo(false));
-          }}
-        >{playVideo ? <Pause size={17} aria-hidden /> : <Play size={17} aria-hidden />}</button>}
-      </aside>
-      <section className="account-panel flex min-w-0 flex-1 flex-col">
-        <header className="account-bar">
-          <div className="lg:hidden"><Logo /></div>
-          <a href="/" className="quiet-link inline-flex items-center gap-2"><ArrowLeft size={16} aria-hidden /> Все подарки</a>
-        </header>
-        <div className="form-wrap flex flex-1 items-center justify-center">
-          <motion.div
-            className="w-full max-w-md"
-            initial={reduced ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.8, ease: 'easeOut' }}
-          >
-            <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
-            <p className="form-intro" id="account-intro">
-              {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
-                : codeStep ? <>Отправили код на <strong>{email}</strong>.</>
-                : 'Введите почту. Пришлём код для входа и доступа к вашим заказам.'}
-            </p>
-            {step === 'email' ? (
-              <form className="account-form" aria-describedby="account-intro" onSubmit={event => {
-                event.preventDefault();
-                void sendCode();
-              }}>
-                <InputGroup label="Электронная почта" placeholder="name@example.ru" type="email" id="customer-email"
-                  name="email" autoComplete="email" inputMode="email" required maxLength={254}
-                  value={email} onChange={event => setEmail(event.target.value)} disabled={busy} inputRef={field} />
-                {error && <p role="alert" className="account-error">{error}</p>}
-                <button className="account-primary" type="submit" disabled={busy}>
-                  {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
-                </button>
-                {demo && <p className="form-hint">Деморежим. Подойдёт почта с окончанием <b>.test</b>.</p>}
-              </form>
-            ) : (
-              <form className="account-form" aria-describedby="account-intro" onSubmit={verify}>
-                {codeStep && <InputGroup label="Восьмизначный код" placeholder="00000000" type="text" id="customer-code"
-                  name="code" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{8}" maxLength={8}
-                  className="tracking-[.22em] tabular-nums" value={code} inputRef={field} disabled={busy}
-                  onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))} />}
-                {error && <p role="alert" className="account-error">{error}</p>}
-                {note && <p role="status" className="form-hint">{note}</p>}
-                <button className="account-primary" type="submit" disabled={busy || codeStep && code.length !== 8}>
-                  {busy ? 'Подождите…' : 'Войти'} <ArrowRight size={18} aria-hidden />
-                </button>
-                <div className="form-tools">
-                  <button className="quiet-link" type="button" onClick={resetForm} disabled={busy}>
-                    {isLink ? 'Войти по коду' : 'Изменить почту'}
+    <main className="account-shell">
+      <div className="account-backdrop" aria-hidden="true" />
+      <div className="account-card">
+        <section className="account-panel">
+          <header className="account-bar">
+            <Logo />
+            <a href="/" className="quiet-link inline-flex items-center gap-2"><ArrowLeft size={16} aria-hidden /> Все подарки</a>
+          </header>
+          <div className="form-wrap">
+            <motion.div
+              className="w-full max-w-md"
+              initial={reduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.8, ease: 'easeOut' }}
+            >
+              <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
+              <p className="form-intro" id="account-intro">
+                {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
+                  : codeStep ? <>Отправили код на <strong>{email}</strong>.</>
+                  : 'Введите почту. Пришлём код для входа и доступа к вашим заказам.'}
+              </p>
+              {step === 'email' ? (
+                <form className="account-form" aria-describedby="account-intro" onSubmit={event => {
+                  event.preventDefault();
+                  void sendCode();
+                }}>
+                  <InputGroup label="Электронная почта" placeholder="name@example.ru" type="email" id="customer-email"
+                    name="email" autoComplete="email" inputMode="email" required maxLength={254}
+                    value={email} onChange={event => setEmail(event.target.value)} disabled={busy} inputRef={field} />
+                  {error && <p role="alert" className="account-error">{error}</p>}
+                  <button className="account-primary" type="submit" disabled={busy}>
+                    {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
                   </button>
-                  {codeStep && <button className="quiet-link" type="button"
-                    onClick={() => void sendCode(true)} disabled={busy || cooldown > 0}>
-                    {cooldown ? `Повторить через ${cooldown} с` : 'Отправить код ещё раз'}
-                  </button>}
-                </div>
-                {codeStep && demo && <a className="quiet-link w-fit" href="/demo-mail" target="_blank" rel="noreferrer">
-                  <Mail size={16} aria-hidden /> Открыть тестовую почту
-                </a>}
-              </form>
-            )}
-          </motion.div>
-        </div>
-      </section>
+                  {demo && <p className="form-hint">Деморежим. Подойдёт почта с окончанием <b>.test</b>.</p>}
+                </form>
+              ) : (
+                <form className="account-form" aria-describedby="account-intro" onSubmit={verify}>
+                  {codeStep && <InputGroup label="Восьмизначный код" placeholder="00000000" type="text" id="customer-code"
+                    name="code" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{8}" maxLength={8}
+                    className="tracking-[.22em] tabular-nums" value={code} inputRef={field} disabled={busy}
+                    onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))} />}
+                  {error && <p role="alert" className="account-error">{error}</p>}
+                  {note && <p role="status" className="form-hint">{note}</p>}
+                  <button className="account-primary" type="submit" disabled={busy || codeStep && code.length !== 8}>
+                    {busy ? 'Подождите…' : 'Войти'} <ArrowRight size={18} aria-hidden />
+                  </button>
+                  <div className="form-tools">
+                    <button className="quiet-link" type="button" onClick={resetForm} disabled={busy}>
+                      {isLink ? 'Войти по коду' : 'Изменить почту'}
+                    </button>
+                    {codeStep && <button className="quiet-link" type="button"
+                      onClick={() => void sendCode(true)} disabled={busy || cooldown > 0}>
+                      {cooldown ? `Повторить через ${cooldown} с` : 'Отправить код ещё раз'}
+                    </button>}
+                  </div>
+                  {codeStep && demo && <a className="quiet-link w-fit" href="/demo-mail" target="_blank" rel="noreferrer">
+                    <Mail size={16} aria-hidden /> Открыть тестовую почту
+                  </a>}
+                </form>
+              )}
+            </motion.div>
+          </div>
+        </section>
+        <div className="account-view" aria-hidden="true" />
+      </div>
     </main>
   );
 }
@@ -343,10 +304,8 @@ const logo = root.dataset.logo;
 const scene = root.dataset.scene;
 if (scene) root.style.setProperty('--account-scene', `url("${scene}")`);
 
-const videoSource = 'https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260506_081238_406ed0e3-5d83-436e-a512-0bbff7ec5b95.mp4';
 const initialLink = takeLoginLink();
 
-const rise: Variants = { hidden: { opacity: 0, y: 10 }, visible: { opacity: 1, y: 0, transition: { duration: 0.5 } } };
 const bookStatuses: Record<string, string> = { new: 'Новый', in_progress: 'В работе', ready: 'Готов', sent: 'Отправлен' };
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 const messages: Record<string, string> = {
@@ -403,13 +362,6 @@ function OrderRow({ order }: { order: CustomerOrder }) {
       <span className="order-status">{order.status}</span>
       <ArrowRight className="order-arrow" size={18} aria-hidden />
     </a>
-  </li>;
-}
-
-function StepItem({ number, text, active = false }: { number: number; text: string; active?: boolean }) {
-  return <li className={active ? 'auth-step auth-step-active' : 'auth-step'} aria-current={active ? 'step' : undefined}>
-    <span className="step-number" aria-hidden>{number === 1 && !active ? <Check size={14} /> : number}</span>
-    {text}
   </li>;
 }
 

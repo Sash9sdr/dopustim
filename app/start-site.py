@@ -313,17 +313,15 @@ def site_templates():
     book_price_marker = b"<!-- book-price -->"
     picker = picker.replace(newspaper_price_marker, newspaper_price).replace(book_price_marker, book_price)
     logo = re.search(rb'<header class="brand-bar wrap">\s*<img src="([^"]+)"', picker)
-    scene = re.search(rb'<img class="art-scene" src="([^"]+)"', picker)
-    if not logo or not scene:
-        raise RuntimeError("Missing customer account artwork")
+    if not logo:
+        raise RuntimeError("Missing customer account logo")
     return (
         full_page(picker, b"<!-- gift-picker-body -->"),
         full_page(shelf.replace(book_price_marker, book_price), b"<!-- books-page-body -->"),
         page.replace(newspaper_price_marker, newspaper_price),
         full_page(admin.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- private-admin-body -->"),
         full_page(admin_login.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- admin-login-body -->"),
-        full_page(customer.replace(b'="ACCOUNT_LOGO"', b'="' + logo[1] + b'"')
-                  .replace(b'="ACCOUNT_SCENE"', b'="' + scene[1] + b'"'), b"<!-- customer-account-body -->"),
+        full_page(customer.replace(b'="ACCOUNT_LOGO"', b'="' + logo[1] + b'"'), b"<!-- customer-account-body -->"),
     )
 
 
