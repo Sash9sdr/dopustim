@@ -34,6 +34,7 @@ from newspaper_text import TextEditError, edit_answers
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
 NEWSPAPER_PRICE_RUB = 1290
+BOOK_PRICE_RUB = 5780
 BOOK_LIMITS = {
     "recipient": 4, "hero": 90, "age": 3, "occasion": 180, "character": 1800,
     "house": 32, "magic": 1800, "people": 1800, "memories": 1800,
@@ -294,6 +295,10 @@ def full_page(template, body_marker):
     return b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>"
 
 
+def format_ruble_price(amount):
+    return (f"{amount:,}".replace(",", "\u202f") + "\u00a0₽").encode()
+
+
 @cache
 def site_templates():
     picker, page = extract_template(SITE.read_bytes(), b"gift-picker-template")
@@ -301,12 +306,15 @@ def site_templates():
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
-    price = (f"{NEWSPAPER_PRICE_RUB:,}".replace(",", "\u202f") + "\u00a0₽").encode()
-    price_marker = b"<!-- newspaper-price -->"
+    newspaper_price = format_ruble_price(NEWSPAPER_PRICE_RUB)
+    book_price = format_ruble_price(BOOK_PRICE_RUB)
+    newspaper_price_marker = b"<!-- newspaper-price -->"
+    book_price_marker = b"<!-- book-price -->"
+    picker = picker.replace(newspaper_price_marker, newspaper_price).replace(book_price_marker, book_price)
     return (
-        full_page(picker.replace(price_marker, price), b"<!-- gift-picker-body -->"),
-        full_page(shelf, b"<!-- books-page-body -->"),
-        page.replace(price_marker, price),
+        full_page(picker, b"<!-- gift-picker-body -->"),
+        full_page(shelf.replace(book_price_marker, book_price), b"<!-- books-page-body -->"),
+        page.replace(newspaper_price_marker, newspaper_price),
         full_page(admin.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- private-admin-body -->"),
         full_page(admin_login.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- admin-login-body -->"),
     )
@@ -320,6 +328,7 @@ def book_page(volume):
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
             .replace(b"<title>", title, 1)
             .replace(b"<!-- book-selection -->", selection, 1)
+            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1)
             .replace(b'id="book-workspace" hidden', b'id="book-workspace"', 1))
 
 
