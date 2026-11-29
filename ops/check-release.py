@@ -1,6 +1,8 @@
 """Exercise the catalog, book page and account storage in an isolated demo."""
 
 from contextlib import closing
+from email import policy
+from email.parser import BytesParser
 from http.cookiejar import CookieJar
 import base64
 from hashlib import sha256
@@ -98,7 +100,7 @@ def check_admin(origin, data, book_customer, book_id):
         with client.open(origin + "/admin", timeout=5) as response:
             page = response.read().decode()
             assert 'id="use-passkey"' in page and 'id="customers"' not in page
-        for kind in ("customers", "customer", "order", "pdf", "brief", "books", "book/source", "book/update", "book/pdf"):
+        for kind in ("customers", "customer", "order", "pdf", "brief", "books", "book/source", "book/update", "book/pdf", "book/send"):
             assert api(client, origin, f"/api/admin/{kind}", {}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/admin/authenticate/begin", {}, 404) == {"error": "admin_key_missing"}
     setup = "a" * 32
@@ -144,6 +146,8 @@ def check_admin(origin, data, book_customer, book_id):
     writing = {**book_keys, "version": brief["version"], "status": "in_progress", "gift_url": ""}
     work = api(administrator, origin, update, writing)
     assert api(book_customer, origin, customer_record)["status"] == "in_progress"
+    send = "/api/admin/book/send"
+    assert api(administrator, origin, send, {**book_keys, "version": work["version"]}, 400) == {"error": "book_mail_materials"}
     assert api(administrator, origin, update, writing, 409) == {"error": "book_stale"}
     ready = {**book_keys, "version": work["version"], "status": "ready", "gift_url": "https://gift.example.test/book"}
     assert api(administrator, origin, update, ready, 400) == {"error": "book_pdf_required"}
@@ -157,7 +161,16 @@ def check_admin(origin, data, book_customer, book_id):
     with book_customer.open(origin + customer_record + "/pdf", timeout=5) as response:
         assert response.headers.get_content_type() == "application/pdf" and response.read() == pdf
     assert api(customer, origin, customer_record + "/pdf", status=404) == {"error": "book_missing"}
-    assert api(administrator, origin, update, {**ready, "status": "sent", "version": completed["version"]})["status"] == "sent"
+    shipping = {**book_keys, "version": completed["version"]}
+    dispatched = api(administrator, origin, send, shipping)
+    assert dispatched["status"] == "sent" and dispatched["mail"]["state"] == "sent"
+    assert api(administrator, origin, send, shipping) == dispatched
+    assert [entry["status"] for entry in dispatched["history"]] == ["new", "in_progress", "ready", "sent"]
+    letter = BytesParser(policy=policy.default).parsebytes(Path(data, f"book-delivery-{book_id}.eml").read_bytes())
+    assert str(letter["To"]) == customer_email and "Книга для печати.pdf" == next(letter.iter_attachments()).get_filename()
+    assert next(letter.iter_attachments()).get_payload(decode=True) == pdf
+    plain = letter.get_body(preferencelist=("plain",)).get_content()
+    assert ready["gift_url"] in plain and origin + "/book?order=" + book_id in plain
     assert api(book_customer, origin, customer_record)["status"] == "sent"
 
     jpeg = base64.b64encode(b"\xff\xd8\xff").decode()
