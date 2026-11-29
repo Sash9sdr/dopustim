@@ -25,7 +25,7 @@ import ssl
 import sys
 import time
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 import wave
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
@@ -49,6 +49,18 @@ BOOK_VOLUMES = {
     "deathly-hallows": ("Дары Смерти", "Например, поиски древних реликвий, путешествие с друзьями или решающий выбор."),
 }
 BOOK_DEFAULT_VOLUME = next(iter(BOOK_VOLUMES))
+BOOK_STATUSES = {"new": "Новый", "in_progress": "В работе", "ready": "Готов", "sent": "Отправлен"}
+BOOK_DELIVERABLE_STATUSES = {"ready", "sent"}
+BOOK_SOURCE_LIMIT = 5 * 1024 * 1024
+BOOK_SOURCE_COUNT = 5
+BOOK_PDF_LIMIT = 32 * 1024 * 1024
+BOOK_SOURCE_TYPES = {
+    "image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-",
+}
+BOOK_ORDER_META = """b.id,b.email,b.hero,b.created,COALESCE(f.status,'new') AS status,
+                     COALESCE(f.version,0) AS version,COALESCE(f.updated,b.created) AS updated,
+                     COALESCE(json_extract(b.answers,'$.volume'),?) AS volume"""
+BOOK_ORDER_JOIN = "book_briefs b LEFT JOIN book_fulfillment f ON f.email=b.email AND f.id=b.id"
 
 
 def book_volume(value):
@@ -93,6 +105,24 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS book_briefs (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, hero TEXT NOT NULL,
     created INTEGER NOT NULL, answers TEXT NOT NULL, PRIMARY KEY (email,id)
+);
+CREATE INDEX IF NOT EXISTS book_briefs_queue ON book_briefs(created DESC,email,id);
+CREATE TABLE IF NOT EXISTS book_sources (
+    email TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL,
+    name TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
+    PRIMARY KEY (email,id,position),
+    FOREIGN KEY (email,id) REFERENCES book_briefs(email,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS book_fulfillment (
+    email TEXT NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL,
+    version INTEGER NOT NULL, updated INTEGER NOT NULL, gift_url TEXT NOT NULL, pdf BLOB,
+    PRIMARY KEY (email,id),
+    FOREIGN KEY (email,id) REFERENCES book_briefs(email,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS book_status_history (
+    email TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL,
+    updated INTEGER NOT NULL, PRIMARY KEY (email,id,version),
+    FOREIGN KEY (email,id) REFERENCES book_briefs(email,id) ON DELETE CASCADE
 );
 """
 
@@ -174,6 +204,68 @@ def validate_book_brief(body):
     if prepared["recipient"] == "self":
         prepared["occasion"] = ""
     return identifier, prepared
+
+
+def book_upload(value, limit, error):
+    if not isinstance(value, str) or len(value) > 4 * ((limit + 2) // 3):
+        raise RequestError(400, error)
+    try:
+        content = base64.b64decode(value, validate=True)
+    except ValueError:
+        raise RequestError(400, error) from None
+    if not 0 < len(content) <= limit:
+        raise RequestError(400, error)
+    return content
+
+
+def book_source_files(files):
+    if not isinstance(files, list) or len(files) > BOOK_SOURCE_COUNT:
+        raise RequestError(400, "book_files")
+    prepared = []
+    for entry in files:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"[^/\\\x00-\x1f\x7f]{1,180}", name):
+            raise RequestError(400, "book_files")
+        try:
+            name.encode("utf-8")
+        except UnicodeError:
+            raise RequestError(400, "book_files") from None
+        content = book_upload(entry.get("content"), BOOK_SOURCE_LIMIT, "book_files")
+        mime = next((kind for kind, signature in BOOK_SOURCE_TYPES.items() if content.startswith(signature)), None)
+        if mime is None and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+            mime = "image/webp"
+        if mime is None:
+            raise RequestError(400, "book_files")
+        prepared.append((name, mime, content))
+    return prepared
+
+
+def book_gift_url(value):
+    if not isinstance(value, str) or len(value) > 2048 or any(c.isspace() or ord(c) < 32 or c == "\\" for c in value):
+        raise RequestError(400, "book_gift_url")
+    if value:
+        try:
+            parts = urlsplit(value)
+            valid = parts.scheme == "https" and parts.hostname and not parts.username and not parts.password
+            value.encode("utf-8")
+        except (ValueError, UnicodeError):
+            valid = False
+        if not valid:
+            raise RequestError(400, "book_gift_url")
+    return value
+
+
+def book_order_record(db, email, identifier):
+    row = db.execute(f"""SELECT {BOOK_ORDER_META},b.answers,COALESCE(f.gift_url,'') AS gift_url,
+                                f.pdf IS NOT NULL AS has_pdf
+                         FROM {BOOK_ORDER_JOIN} WHERE b.email=? AND b.id=?""",
+                     (BOOK_DEFAULT_VOLUME, email, identifier)).fetchone()
+    if row is None:
+        return None
+    record = dict(row)
+    record["answers"] = json.loads(record["answers"])
+    record["answers"].setdefault("volume", BOOK_DEFAULT_VOLUME)
+    return record
 
 
 def extract_template(page, template_id):
@@ -560,37 +652,120 @@ class Handler(BaseHTTPRequestHandler):
         owner = self.account(db, required=True)
         if path == "/api/book-briefs" and method == "GET":
             rows = db.execute(
-                """SELECT id,hero,created,COALESCE(json_extract(answers, '$.volume'), ?) AS volume
-                   FROM book_briefs WHERE email=? ORDER BY created DESC,id DESC""",
+                f"""SELECT {BOOK_ORDER_META} FROM {BOOK_ORDER_JOIN}
+                    WHERE b.email=? ORDER BY b.created DESC,b.id DESC""",
                 (BOOK_DEFAULT_VOLUME, owner),
             )
             self.send_json({"briefs": [dict(row) for row in rows]})
         elif path == "/api/book-briefs" and method == "POST":
-            body = self.body(64 * 1024)
+            body = self.body(64 * 1024 + BOOK_SOURCE_COUNT * 4 * ((BOOK_SOURCE_LIMIT + 2) // 3))
             if body.get("owner") != owner:
                 raise RequestError(409, "account_changed")
             identifier, answers = validate_book_brief(body)
+            files = book_source_files(body.get("files", []))
             content = json.dumps(answers, ensure_ascii=False)
             with db:
-                db.execute("INSERT OR IGNORE INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
-                           (owner, identifier, answers["hero"], int(time.time()), content))
-                record = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?",
-                                    (owner, identifier)).fetchone()
-                stored = json.loads(record["answers"])
-                stored.setdefault("volume", BOOK_DEFAULT_VOLUME)
-                if stored != answers:
+                insert = db.execute("INSERT OR IGNORE INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
+                                    (owner, identifier, answers["hero"], int(time.time()), content))
+                if insert.rowcount:
+                    db.executemany("INSERT INTO book_sources VALUES (?,?,?,?,?,?)",
+                                   ((owner, identifier, position, *file) for position, file in enumerate(files)))
+                record = book_order_record(db, owner, identifier)
+                existing = db.execute("SELECT name,mime,content FROM book_sources WHERE email=? AND id=? ORDER BY position",
+                                      (owner, identifier)).fetchall() if not insert.rowcount else None
+                if record["answers"] != answers or (existing is not None and [tuple(row) for row in existing] != files):
                     raise RequestError(409, "book_conflict")
             self.send_json({"id": identifier, "created": record["created"]})
-        elif method == "GET" and ORDER_ID.fullmatch(path.removeprefix("/api/book-briefs/")):
-            identifier = path.removeprefix("/api/book-briefs/")
-            row = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?", (owner, identifier)).fetchone()
-            if not row:
+        elif method == "GET":
+            identifier, _, action = path.removeprefix("/api/book-briefs/").partition("/")
+            if not ORDER_ID.fullmatch(identifier) or action not in ("", "pdf"):
+                raise RequestError(404, "missing")
+            db.execute("BEGIN")
+            record = book_order_record(db, owner, identifier)
+            if not record:
                 raise RequestError(404, "book_missing")
-            answers = json.loads(row["answers"])
-            answers.setdefault("volume", BOOK_DEFAULT_VOLUME)
-            self.send_json({"id": identifier, "created": row["created"], "answers": answers})
+            available = record["status"] in BOOK_DELIVERABLE_STATUSES
+            if action == "pdf":
+                if not available:
+                    raise RequestError(404, "book_missing")
+                self.reply_book_pdf(db, owner, identifier)
+                return
+            self.send_json({**record, "gift_url": record["gift_url"] if available else "",
+                            "has_pdf": bool(record["has_pdf"] and available)})
         else:
             raise RequestError(404, "missing")
+
+    def reply_book_file(self, content, mime, filename):
+        self.reply(200, content, mime, headers=(
+            ("Content-Disposition", "attachment; filename*=UTF-8''" + quote(filename, safe="")),
+        ))
+
+    def reply_book_pdf(self, db, email, identifier):
+        row = db.execute("SELECT pdf FROM book_fulfillment WHERE email=? AND id=?", (email, identifier)).fetchone()
+        if not row or row["pdf"] is None:
+            raise RequestError(404, "book_missing")
+        self.reply_book_file(row["pdf"], "application/pdf", f"book-{identifier}.pdf")
+
+    def admin_book_dashboard(self, db, body):
+        query, status, offset = body.get("query", ""), body.get("status", ""), body.get("offset", 0)
+        if (not isinstance(query, str) or len(query) > 254 or not isinstance(status, str)
+                or (status and status not in BOOK_STATUSES) or type(offset) is not int or not 0 <= offset <= 2147483647):
+            raise RequestError(400, "admin_query")
+        query = query.strip().casefold()
+        db.create_function("casefold", 1, str.casefold, deterministic=True)
+        db.execute("BEGIN")
+        rows = db.execute(f"""SELECT {BOOK_ORDER_META} FROM {BOOK_ORDER_JOIN}
+                              WHERE instr(casefold(b.email || ' ' || b.hero || ' ' || b.id), ?) > 0
+                                AND (?='' OR COALESCE(f.status,'new')=?)
+                              ORDER BY b.created DESC,b.email,b.id LIMIT ? OFFSET ?""",
+                          (BOOK_DEFAULT_VOLUME, query, status, status, ADMIN_PAGE_SIZE + 1, offset)).fetchall()
+        totals = dict.fromkeys(BOOK_STATUSES, 0)
+        totals.update(dict(db.execute(f"""SELECT COALESCE(f.status,'new'),COUNT(*) FROM {BOOK_ORDER_JOIN}
+                                         GROUP BY COALESCE(f.status,'new')""")))
+        db.commit()
+        self.send_json({"orders": [{**dict(row), "volume": BOOK_VOLUMES[book_volume(row["volume"])][0]}
+                                   for row in rows[:ADMIN_PAGE_SIZE]],
+                        "totals": totals, "more": len(rows) > ADMIN_PAGE_SIZE, "pageSize": ADMIN_PAGE_SIZE})
+
+    def admin_book_record(self, db, email, identifier):
+        record = book_order_record(db, email, identifier)
+        if record is None:
+            raise RequestError(404, "admin_record")
+        source = db.execute("SELECT position,name,mime,length(content) AS size FROM book_sources WHERE email=? AND id=? ORDER BY position",
+                            (email, identifier))
+        history = db.execute("SELECT status,updated FROM book_status_history WHERE email=? AND id=? ORDER BY version",
+                             (email, identifier))
+        return {**record, "volume": BOOK_VOLUMES[book_volume(record["volume"])][0],
+                "files": [dict(row) for row in source],
+                "history": [{"status": "new", "updated": record["created"]}, *map(dict, history)]}
+
+    def admin_book_update(self, db, email, identifier, body):
+        stage, version = body.get("status"), body.get("version")
+        if not isinstance(stage, str) or stage not in BOOK_STATUSES or type(version) is not int or version < 0:
+            raise RequestError(400, "admin_query")
+        link = book_gift_url(body.get("gift_url", ""))
+        pdf = book_upload(body["pdf"], BOOK_PDF_LIMIT, "book_pdf") if "pdf" in body else None
+        if pdf is not None and not pdf.startswith(b"%PDF-"):
+            raise RequestError(400, "book_pdf")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            record = book_order_record(db, email, identifier)
+            if not record:
+                raise RequestError(404, "admin_record")
+            if record["version"] != version:
+                raise RequestError(409, "book_stale")
+            if stage in BOOK_DELIVERABLE_STATUSES and pdf is None and not record["has_pdf"]:
+                raise RequestError(400, "book_pdf_required")
+            if pdf is None and stage == record["status"] and link == record["gift_url"]:
+                return self.admin_book_record(db, email, identifier)
+            updated = int(time.time())
+            db.execute("""INSERT INTO book_fulfillment VALUES (?,?,?,?,?,?,?)
+                          ON CONFLICT (email,id) DO UPDATE SET status=excluded.status,version=excluded.version,
+                             updated=excluded.updated,gift_url=excluded.gift_url,pdf=COALESCE(excluded.pdf,book_fulfillment.pdf)""",
+                       (email, identifier, stage, version + 1, updated, link, pdf))
+            if stage != record["status"]:
+                db.execute("INSERT INTO book_status_history VALUES (?,?,?,?,?)", (email, identifier, version + 1, stage, updated))
+            return self.admin_book_record(db, email, identifier)
 
     def admin(self, method, path, db):
         keys = self.server.admin_keys
@@ -631,10 +806,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
-        if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer",
-                                            "/api/admin/order", "/api/admin/pdf", "/api/admin/brief"):
+        if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer", "/api/admin/order",
+                                            "/api/admin/pdf", "/api/admin/brief", "/api/admin/books",
+                                            "/api/admin/book/update", "/api/admin/book/source", "/api/admin/book/pdf"):
             raise RequestError(404, "missing")
-        body = self.body()
+        body = self.body(8192 + 4 * ((BOOK_PDF_LIMIT + 2) // 3)) if path == "/api/admin/book/update" else self.body()
+        if path == "/api/admin/books":
+            self.admin_book_dashboard(db, body)
+            return
         if path == "/api/admin/customers":
             query, offset = body.get("query", ""), body.get("offset", 0)
             if not isinstance(query, str) or len(query) > 254 or type(offset) is not int or not 0 <= offset <= 2147483647:
@@ -660,7 +839,8 @@ class Handler(BaseHTTPRequestHandler):
             if not customer:
                 raise RequestError(404, "admin_record")
             orders = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC,id DESC", (email,))
-            briefs = db.execute("SELECT id,hero,created FROM book_briefs WHERE email=? ORDER BY created DESC,id DESC", (email,))
+            briefs = db.execute(f"SELECT {BOOK_ORDER_META} FROM {BOOK_ORDER_JOIN} WHERE b.email=? ORDER BY b.created DESC,b.id DESC",
+                                (BOOK_DEFAULT_VOLUME, email))
             self.send_json({"customer": dict(customer), "orders": [dict(row) for row in orders],
                             "briefs": [dict(row) for row in briefs]})
             return
@@ -668,12 +848,24 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier):
             raise RequestError(400, "admin_query")
         if path == "/api/admin/brief":
-            row = db.execute("SELECT created,answers FROM book_briefs WHERE email=? AND id=?", (email, identifier)).fetchone()
+            db.execute("BEGIN")
+            self.send_json(self.admin_book_record(db, email, identifier))
+            return
+        if path == "/api/admin/book/update":
+            self.send_json(self.admin_book_update(db, email, identifier, body))
+            return
+        if path == "/api/admin/book/pdf":
+            self.reply_book_pdf(db, email, identifier)
+            return
+        if path == "/api/admin/book/source":
+            position = body.get("position")
+            if type(position) is not int or not 0 <= position < BOOK_SOURCE_COUNT:
+                raise RequestError(400, "admin_query")
+            row = db.execute("SELECT name,mime,content FROM book_sources WHERE email=? AND id=? AND position=?",
+                             (email, identifier, position)).fetchone()
             if not row:
                 raise RequestError(404, "admin_record")
-            answers = json.loads(row["answers"])
-            volume = BOOK_VOLUMES[book_volume(answers.get("volume"))][0]
-            self.send_json({"volume": volume, "answers": answers})
+            self.reply_book_file(row["content"], row["mime"], row["name"])
             return
         if path == "/api/admin/pdf":
             row = db.execute("SELECT json_extract(content, '$.pdf') AS pdf FROM orders WHERE email=? AND id=?",

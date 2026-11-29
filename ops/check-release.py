@@ -61,26 +61,32 @@ def check_books(origin, data):
 
     answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
                "occasion": "День рождения", "house": "Когтевран", "magic": "Понимать сов"}
-    payload = {"id": str(uuid4()), "owner": owner, "answers": answers}
+    photo = base64.b64encode(b"\xff\xd8\xff").decode()
+    payload = {"id": str(uuid4()), "owner": owner, "answers": answers,
+               "files": [{"name": "Фото героя.jpg", "content": photo}]}
     saved_path = library + "/" + payload["id"]
     assert api(first, origin, library, {**payload, "answers": {**answers, "age": "121"}}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "answers": {**answers, "volume": "missing"}}, 400) == {"error": "book_answers"}
+    assert api(first, origin, library, {**payload, "files": [{"name": "bad.txt", "content": "YQ=="}]}, 400) == {"error": "book_files"}
     record = api(first, origin, library, payload)
     assert api(first, origin, library, payload) == record
     assert api(first, origin, library, {**payload, "answers": {**answers, "hero": "Другое имя"}}, 409) == {"error": "book_conflict"}
+    assert api(first, origin, library, {**payload, "files": []}, 409) == {"error": "book_conflict"}
     assert api(second, origin, library, payload, 409) == {"error": "account_changed"}
     assert api(second, origin, saved_path, status=404) == {"error": "book_missing"}
     assert api(second, origin, library) == {"briefs": []}
     assert api(first, origin, "/api/orders") == {"orders": []}
-    assert api(first, origin, library)["briefs"] == [{**record, "hero": answers["hero"], "volume": answers["volume"]}]
+    listed = api(first, origin, library)["briefs"][0]
+    assert listed["id"] == record["id"] and listed["volume"] == answers["volume"] and listed["status"] == "new"
     stored = api(first, origin, saved_path)["answers"]
     assert all(stored[key] == value for key, value in answers.items())
     legacy = {key: value for key, value in answers.items() if key != "volume"}
-    saved = api(first, origin, library, {**payload, "id": str(uuid4()), "answers": legacy})
+    saved = api(first, origin, library, {"owner": owner, "id": str(uuid4()), "answers": legacy})
     assert api(first, origin, library + "/" + saved["id"])["answers"]["volume"] == "philosophers-stone"
+    return first, payload["id"]
 
 
-def check_admin(origin, data):
+def check_admin(origin, data, book_customer, book_id):
     customer_email = "book-owner@example.test"
     owner_cookies = CookieJar()
     administrator = build_opener(HTTPCookieProcessor(owner_cookies))
@@ -92,7 +98,7 @@ def check_admin(origin, data):
         with client.open(origin + "/admin", timeout=5) as response:
             page = response.read().decode()
             assert 'id="use-passkey"' in page and 'id="customers"' not in page
-        for kind in ("customers", "customer", "order", "pdf", "brief"):
+        for kind in ("customers", "customer", "order", "pdf", "brief", "books", "book/source", "book/update", "book/pdf"):
             assert api(client, origin, f"/api/admin/{kind}", {}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/admin/authenticate/begin", {}, 404) == {"error": "admin_key_missing"}
     setup = "a" * 32
@@ -124,10 +130,36 @@ def check_admin(origin, data):
     assert registry["totals"] == {"customers": 4, "newspapers": 0, "books": 2}
     card = api(administrator, origin, "/api/admin/customer", {"email": customer_email})
     assert len(card["briefs"]) == 2 and not card["orders"]
-    brief = api(administrator, origin, "/api/admin/brief", {"email": customer_email, "id": card["briefs"][0]["id"]})
-    assert brief["answers"]["character"] == "Любит карты"
-
+    book_keys = {"email": customer_email, "id": book_id}
+    brief = api(administrator, origin, "/api/admin/brief", book_keys)
+    assert brief["answers"]["character"] == "Любит карты" and brief["files"][0]["name"] == "Фото героя.jpg"
+    queue = api(administrator, origin, "/api/admin/books", {"query": "АЛЕКСАНДРА", "status": "new"})
+    assert queue["totals"]["new"] == 2 and {row["id"] for row in queue["orders"]} >= {book_id}
+    headers.update({"Content-Type": "application/json", "Origin": origin})
+    source = Request(origin + "/api/admin/book/source", json.dumps({**book_keys, "position": 0}).encode(), headers)
+    with administrator.open(source, timeout=5) as response:
+        assert response.headers.get_content_type() == "image/jpeg" and response.read() == b"\xff\xd8\xff"
+    customer_record = "/api/book-briefs/" + book_id
+    update = "/api/admin/book/update"
+    writing = {**book_keys, "version": brief["version"], "status": "in_progress", "gift_url": ""}
+    work = api(administrator, origin, update, writing)
+    assert api(book_customer, origin, customer_record)["status"] == "in_progress"
+    assert api(administrator, origin, update, writing, 409) == {"error": "book_stale"}
+    ready = {**book_keys, "version": work["version"], "status": "ready", "gift_url": "https://gift.example.test/book"}
+    assert api(administrator, origin, update, ready, 400) == {"error": "book_pdf_required"}
+    assert api(book_customer, origin, customer_record + "/pdf", status=404) == {"error": "book_missing"}
     pdf = b"%PDF-1.4\n"
+    completed = api(administrator, origin, update, {**ready, "pdf": base64.b64encode(pdf).decode()})
+    assert [entry["status"] for entry in completed["history"]] == ["new", "in_progress", "ready"]
+    assert [item["id"] for item in api(administrator, origin, "/api/admin/books", {"status": "ready"})["orders"]] == [book_id]
+    delivered = api(book_customer, origin, customer_record)
+    assert delivered["status"] == "ready" and delivered["has_pdf"] and delivered["gift_url"] == ready["gift_url"]
+    with book_customer.open(origin + customer_record + "/pdf", timeout=5) as response:
+        assert response.headers.get_content_type() == "application/pdf" and response.read() == pdf
+    assert api(customer, origin, customer_record + "/pdf", status=404) == {"error": "book_missing"}
+    assert api(administrator, origin, update, {**ready, "status": "sent", "version": completed["version"]})["status"] == "sent"
+    assert api(book_customer, origin, customer_record)["status"] == "sent"
+
     jpeg = base64.b64encode(b"\xff\xd8\xff").decode()
     snapshot = {"owner": "newspaper-owner@example.test", "id": str(uuid4()), "theme": "christmas", "title": "Выпуск",
                 "pages": [{"jpeg": jpeg, "alt": "Обложка", "text": "Статья"}], "pdf": base64.b64encode(pdf).decode()}
@@ -136,7 +168,6 @@ def check_admin(origin, data):
     assert api(administrator, origin, "/api/admin/order", keys)["page"] == snapshot["pages"][0]
     assert api(administrator, origin, "/api/admin/order", {**keys, "email": customer_email}, 404) == {"error": "admin_record"}
     assert api(administrator, origin, "/api/admin/order", {**keys, "page": -1}, 400) == {"error": "admin_query"}
-    headers.update({"Content-Type": "application/json", "Origin": origin})
     with administrator.open(Request(origin + "/api/admin/pdf", json.dumps(keys).encode(), headers), timeout=5) as response:
         assert response.headers.get_content_type() == "application/pdf"
         assert response.headers["Content-Disposition"].startswith("attachment;") and response.read() == pdf
@@ -211,8 +242,8 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     page = response.read().decode("utf-8")
                     assert 'id="book-workspace" class=' in page
                     assert f'<title>Анкета для книги «{title}»' in page
-            check_books(origin, data)
-            check_admin(origin, data)
+            book_customer, book_id = check_books(origin, data)
+            check_admin(origin, data, book_customer, book_id)
         finally:
             if app.poll() is None:
                 app.terminate()
