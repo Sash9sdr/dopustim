@@ -5,7 +5,7 @@ from array import array
 import base64
 from contextlib import closing
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
 from functools import cache
 from hashlib import sha256
 import hmac
@@ -25,7 +25,7 @@ import ssl
 import sys
 import time
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
@@ -54,6 +54,7 @@ BOOK_DELIVERABLE_STATUSES = {"ready", "sent"}
 BOOK_SOURCE_LIMIT = 5 * 1024 * 1024
 BOOK_SOURCE_COUNT = 5
 BOOK_PDF_LIMIT = 32 * 1024 * 1024
+BOOK_ATTACHMENT_LIMIT = 17 * 1024 * 1024
 BOOK_SOURCE_TYPES = {
     "image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-",
 }
@@ -124,12 +125,21 @@ CREATE TABLE IF NOT EXISTS book_status_history (
     updated INTEGER NOT NULL, PRIMARY KEY (email,id,version),
     FOREIGN KEY (email,id) REFERENCES book_briefs(email,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS book_mail_delivery (
+    email TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL,
+    PRIMARY KEY (email,id),
+    FOREIGN KEY (email,id) REFERENCES book_briefs(email,id) ON DELETE CASCADE
+);
 """
 
 
 class RequestError(Exception):
     def __init__(self, status, code):
         self.status, self.code = status, code
+
+
+class MailDeliveryUncertain(Exception):
+    pass
 
 
 def spoken_audio(recording):
@@ -453,15 +463,54 @@ class SiteServer(ThreadingHTTPServer):
             f"Код для входа: {code}\n\nИли откройте одноразовую ссылку:\n{link}\n\n"
             "Код и ссылка действуют 15 минут. Если вы не запрашивали вход, письмо можно проигнорировать."
         )
+        self.send_mail(message)
+
+    def send_mail(self, message):
         context = ssl.create_default_context()
         smtp_class = smtplib.SMTP_SSL if self.smtp_tls == "ssl" else smtplib.SMTP
         options = {"context": context} if self.smtp_tls == "ssl" else {}
-        with smtp_class(self.smtp_host, self.smtp_port, timeout=12, **options) as smtp:
+        smtp = smtp_class(self.smtp_host, self.smtp_port, timeout=12, **options)
+        try:
             if self.smtp_tls == "starttls":
                 smtp.starttls(context=context)
             if os.environ.get("NEWSPAPER_SMTP_USER"):
                 smtp.login(os.environ["NEWSPAPER_SMTP_USER"], os.environ["NEWSPAPER_SMTP_PASSWORD"])
-            smtp.send_message(message)
+            try:
+                smtp.send_message(message)
+            except (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException):
+                raise
+            except OSError as error:
+                raise MailDeliveryUncertain from error
+        finally:
+            smtp.close()
+
+    def send_book(self, address, identifier, gift_url, pdf):
+        message = EmailMessage()
+        message["From"] = formataddr(("Допустим,", "noreply@example.test" if self.demo else self.sender))
+        message["To"] = address
+        message["Subject"] = "Ваша подарочная книга готова"
+        message["Date"] = formatdate(localtime=True)
+        message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
+        order_url = f"{self.origin}/book?order={identifier}"
+        attached = len(pdf) <= BOOK_ATTACHMENT_LIMIT
+        print_text = ("PDF для печати приложен к письму." if attached else
+                      "PDF для печати можно скачать в «Моих заказах». Войдите с этой почтой.")
+        display_pdf = "PDF для печати во вложении" if attached else "Скачать PDF для печати"
+        message.set_content(f"Здравствуйте!\n\nВаша персональная книга готова.\n\nПодарочная версия с анимациями:\n"
+                            f"{gift_url}\n\n{print_text}\n{order_url}\n\nДопустим,\n")
+        message.add_alternative(f"""<html lang="ru"><body style="margin:0;background:#f5efe5;color:#26201b;font-family:Arial,sans-serif">
+          <div style="max-width:520px;margin:auto;padding:32px 20px">
+          <p style="font-weight:bold">Допустим,</p><h1 style="font-size:27px">Ваша подарочная книга готова</h1>
+          <p><a style="color:#233f9a" href="{escape(gift_url, quote=True)}">Открыть подарочную версию с анимациями</a></p>
+          <p>{print_text}</p><p><a style="color:#233f9a" href="{escape(order_url, quote=True)}">{display_pdf if not attached else 'Открыть заказ'}</a></p>
+          </div></body></html>""", subtype="html")
+        if attached:
+            message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Книга для печати.pdf")
+        if self.demo:
+            (self.inbox.parent / f"book-delivery-{identifier}.eml").write_bytes(message.as_bytes())
+        else:
+            self.send_mail(message)
+        return attached
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -576,8 +625,14 @@ class Handler(BaseHTTPRequestHandler):
         return_path = "/newspaper"
         if request.get("returnTo") == "book":
             return_path = "/book"
+            query = {}
             if "volume" in request:
-                return_path += "?volume=" + book_volume(request["volume"])
+                query["volume"] = book_volume(request["volume"])
+            identifier = request.get("order")
+            if isinstance(identifier, str) and ORDER_ID.fullmatch(identifier):
+                query["order"] = identifier
+            if query:
+                return_path += "?" + urlencode(query)
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
@@ -598,7 +653,7 @@ class Handler(BaseHTTPRequestHandler):
                        (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
         try:
             self.server.send_login(address, code, f"{self.server.origin}{return_path}#/login/{challenge}/{link_token}")
-        except (OSError, smtplib.SMTPException):
+        except (OSError, smtplib.SMTPException, MailDeliveryUncertain):
             with db:
                 db.execute("DELETE FROM challenges WHERE id=?", (challenge,))
             raise RequestError(503, "mail") from None
@@ -735,8 +790,12 @@ class Handler(BaseHTTPRequestHandler):
                             (email, identifier))
         history = db.execute("SELECT status,updated FROM book_status_history WHERE email=? AND id=? ORDER BY version",
                              (email, identifier))
+        delivery = db.execute("SELECT state,updated FROM book_mail_delivery WHERE email=? AND id=?", (email, identifier)).fetchone()
+        mail = dict(delivery) if delivery else None
+        if mail and mail["state"] == "sending" and mail["updated"] + 180 <= time.time():
+            mail["state"] = "uncertain"
         return {**record, "volume": BOOK_VOLUMES[book_volume(record["volume"])][0],
-                "files": [dict(row) for row in source],
+                "files": [dict(row) for row in source], "mail": mail,
                 "history": [{"status": "new", "updated": record["created"]}, *map(dict, history)]}
 
     def admin_book_update(self, db, email, identifier, body):
@@ -754,6 +813,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "admin_record")
             if record["version"] != version:
                 raise RequestError(409, "book_stale")
+            if db.execute("""SELECT 1 FROM book_mail_delivery WHERE email=? AND id=? AND state='sending' AND updated>?""",
+                          (email, identifier, int(time.time()) - 180)).fetchone():
+                raise RequestError(409, "book_mailing")
             if stage in BOOK_DELIVERABLE_STATUSES and pdf is None and not record["has_pdf"]:
                 raise RequestError(400, "book_pdf_required")
             if pdf is None and stage == record["status"] and link == record["gift_url"]:
@@ -765,6 +827,44 @@ class Handler(BaseHTTPRequestHandler):
                        (email, identifier, stage, version + 1, updated, link, pdf))
             if stage != record["status"]:
                 db.execute("INSERT INTO book_status_history VALUES (?,?,?,?,?)", (email, identifier, version + 1, stage, updated))
+            return self.admin_book_record(db, email, identifier)
+
+    def admin_book_send(self, db, email, identifier, version):
+        if type(version) is not int or version < 0:
+            raise RequestError(400, "admin_query")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            order = self.admin_book_record(db, email, identifier)
+            mail = order["mail"]
+            if mail and mail["state"] == "sent":
+                return order
+            if mail and mail["state"] in ("sending", "uncertain"):
+                raise RequestError(409, "book_mailing" if mail["state"] == "sending" else "book_mail_uncertain")
+            if order["version"] != version:
+                raise RequestError(409, "book_stale")
+            if order["status"] != "ready" or not order["has_pdf"] or not order["gift_url"]:
+                raise RequestError(400, "book_mail_materials")
+            pdf = db.execute("SELECT pdf FROM book_fulfillment WHERE email=? AND id=?", (email, identifier)).fetchone()[0]
+            db.execute("""INSERT INTO book_mail_delivery VALUES (?,?,'sending',?)
+                          ON CONFLICT (email,id) DO UPDATE SET state='sending',updated=excluded.updated""",
+                       (email, identifier, int(time.time())))
+
+        try:
+            self.server.send_book(email, identifier, order["gift_url"], pdf)
+        except (OSError, MailDeliveryUncertain) as error:
+            uncertain = isinstance(error, MailDeliveryUncertain)
+            with db:
+                db.execute("UPDATE book_mail_delivery SET state=?,updated=? WHERE email=? AND id=?",
+                           ("uncertain" if uncertain else "failed", int(time.time()), email, identifier))
+            raise RequestError(502, "book_mail_uncertain" if uncertain else "book_mail_failed") from None
+
+        sent = int(time.time())
+        with db:
+            db.execute("UPDATE book_mail_delivery SET state='sent',updated=? WHERE email=? AND id=?", (sent, email, identifier))
+            changed = db.execute("UPDATE book_fulfillment SET status='sent',version=?,updated=? WHERE email=? AND id=? AND version=?",
+                                 (version + 1, sent, email, identifier, version))
+            if changed.rowcount:
+                db.execute("INSERT INTO book_status_history VALUES (?,?,?,?,?)", (email, identifier, version + 1, "sent", sent))
             return self.admin_book_record(db, email, identifier)
 
     def admin(self, method, path, db):
@@ -808,7 +908,8 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(404, "missing")
         if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer", "/api/admin/order",
                                             "/api/admin/pdf", "/api/admin/brief", "/api/admin/books",
-                                            "/api/admin/book/update", "/api/admin/book/source", "/api/admin/book/pdf"):
+                                            "/api/admin/book/update", "/api/admin/book/source", "/api/admin/book/pdf",
+                                            "/api/admin/book/send"):
             raise RequestError(404, "missing")
         body = self.body(8192 + 4 * ((BOOK_PDF_LIMIT + 2) // 3)) if path == "/api/admin/book/update" else self.body()
         if path == "/api/admin/books":
@@ -853,6 +954,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/admin/book/update":
             self.send_json(self.admin_book_update(db, email, identifier, body))
+            return
+        if path == "/api/admin/book/send":
+            self.send_json(self.admin_book_send(db, email, identifier, body.get("version")))
             return
         if path == "/api/admin/book/pdf":
             self.reply_book_pdf(db, email, identifier)

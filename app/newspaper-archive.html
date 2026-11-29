@@ -221,13 +221,19 @@
   .admin-nav { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin-block: 1rem 1.3rem; }
   .admin-nav button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; }
   .admin-nav button[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
-  .book-row { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1.65fr) 7rem 10rem; align-items: center; gap: .7rem; }
-  .book-row > * { overflow-wrap: anywhere; min-width: 0; }
-  .book-row b, .book-row small { display: block; }
-  .book-row small { margin-top: .15rem; }
+  .book-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .book-table th, .book-table td { padding:.55rem .85rem; text-align:left; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+  .book-table th { color:var(--quiet); background:var(--paper); font-size:.875rem; font-weight:620; }
+  .book-table th:first-child { width:8rem; }
+  .book-table th:last-child { width:11rem; }
+  .book-table td:first-child { font-variant-numeric:tabular-nums; }
+  .book-table td:nth-child(2) { padding-block:0; }
+  .book-table .row { padding:.55rem 0; }
+  .book-table .row b, .book-table small { display:block; }
+  .book-table small { color:var(--quiet); margin-top:.15rem; }
   .stage { display: inline-block; width: fit-content; border: 1px solid var(--line); padding: .12rem .45rem; border-radius: .25rem; font-size: .875rem; font-weight: 650; }
-  .row .stage[data-stage="new"] { background: #e9eef9; border-color: #c2cce6; color: #233f9a; }
-  .row .stage[data-stage="ready"] { background: #e8efe6; border-color: #bbcfb8; color: #264d2a; }
+  .stage[data-stage="new"] { background: #e9eef9; border-color: #c2cce6; color: #233f9a; }
+  .stage[data-stage="ready"] { background: #e8efe6; border-color: #bbcfb8; color: #264d2a; }
   #book-queue-tools { margin-block: 1rem; }
   #book-filter-label { flex: 0 1 10rem; }
   #book-pages { justify-content: space-between; margin-block-start: .8rem; }
@@ -235,6 +241,9 @@
   #book-editor h3 { margin-bottom: .65rem; }
   #book-editor input[type="file"] { overflow: hidden; }
   #book-editor label { flex: 0 1 auto; max-width: none; margin-bottom: .7rem; }
+  #book-update { border-top:1px solid var(--line); padding-top:1.1rem; }
+  #book-mail-actions { padding-top:.6rem; }
+  #book-mail-actions p { margin:.45rem 0; overflow-wrap:anywhere; }
   #book-id, #book-editor a, .source-file { overflow-wrap: anywhere; }
   .source-file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; padding: .65rem .9rem; }
   .source-file span { min-width: 0; }
@@ -247,9 +256,11 @@
     .columns + .list { border-top: 0; }
     .customer-row { grid-template-columns: 1fr 1fr; gap: .22rem .4rem; }
     .customer-row > :nth-child(-n+2) { grid-column: 1 / -1; }
-    .book-row { grid-template-columns: minmax(0,1fr) auto; gap: .3rem .5rem; }
-    .book-row > :first-child { grid-column: 1 / -1; }
-    .book-row > :last-child { grid-column: 1 / -1; }
+    .book-table th:first-child { width:4.7rem; }
+    .book-table th:last-child { width:5.95rem; }
+    .book-table th, .book-table td { padding-inline:.42rem; }
+    .book-table td:first-child, .book-table .stage { font-size:.8125rem; }
+    .book-table .row small { display:none; }
     .label-small { position: static; width: auto; height: auto; clip-path: none; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
@@ -280,8 +291,10 @@
       <button type="button" id="refresh-books" class="button">Обновить</button>
     </form>
     <div id="book-ledger" class="ledger" hidden>
-      <div class="columns book-row" aria-hidden="true"><span>Книга и герой</span><span>Клиент</span><span>Статус</span><span>Получен</span></div>
-      <ul id="book-queue-list" class="list"></ul>
+      <table class="book-table" aria-labelledby="queue-title">
+        <thead><tr><th scope="col">Номер</th><th scope="col">Анкета</th><th scope="col">Статус</th></tr></thead>
+        <tbody id="book-queue-list"></tbody>
+      </table>
     </div>
     <p id="book-queue-empty" class="empty" hidden></p>
     <nav class="controls" id="book-pages" aria-label="Страницы заказов" hidden>
@@ -335,30 +348,37 @@
     </div>
     <div id="book-editor" hidden>
       <p class="meta" id="book-id"></p>
-      <form id="book-update" class="subsection">
-        <h3>Статус и готовые материалы</h3>
-        <label for="book-stage">Статус заказа<select id="book-stage"></select></label>
-        <label for="book-ready-file">PDF книги<input id="book-ready-file" type="file" accept="application/pdf,.pdf"></label>
-        <label for="book-gift-url">Подарочная ссылка<input id="book-gift-url" type="url" maxlength="2048" placeholder="https://" autocomplete="off"></label>
-        <div class="controls">
-          <button type="submit" class="button primary">Сохранить изменения</button>
-          <button type="button" class="button" id="refresh-book">Обновить карточку</button>
-          <button type="button" class="button" id="download-book" hidden>Скачать PDF книги</button>
-          <button type="button" class="button" id="copy-book-link" hidden>Копировать ссылку</button>
-        </div>
-        <p class="meta" id="book-update-status" role="status"></p>
-      </form>
+      <details id="book-answers-section" open>
+        <summary>Анкета клиента</summary>
+        <button type="button" class="button" id="export-brief">Скачать анкету</button>
+        <dl class="answer-list" id="answers"></dl>
+      </details>
       <div class="subsection">
         <h3>Исходные файлы</h3>
         <ul id="book-files" class="list ledger"></ul>
       </div>
-      <div class="subsection">
-        <h3>История статусов</h3>
-        <ul id="book-timeline" class="list ledger"></ul>
+      <form id="book-update" class="subsection">
+        <h3>Готовая книга</h3>
+        <label for="book-ready-file">PDF книги<input id="book-ready-file" type="file" accept="application/pdf,.pdf"></label>
+        <label for="book-gift-url">Подарочная ссылка<input id="book-gift-url" type="url" maxlength="2048" placeholder="https://" autocomplete="off"></label>
+        <label for="book-stage">Статус заказа<select id="book-stage"></select></label>
+        <div class="controls">
+          <button type="submit" class="button primary">Сохранить изменения</button>
+          <button type="button" class="button" id="download-book" hidden>Скачать PDF книги</button>
+          <button type="button" class="button" id="refresh-book" hidden>Обновить карточку</button>
+        </div>
+        <p class="meta" id="book-update-status" role="status"></p>
+      </form>
+      <div id="book-mail-actions" hidden>
+        <p id="book-mail-recipient"></p>
+        <button class="button primary" type="button" id="send-book">Отправить клиенту</button>
+        <p class="meta" id="book-mail-status" role="status"></p>
       </div>
-      <div class="subsection controls"><h3>Ответы анкеты</h3><button type="button" class="button" id="export-brief">Скачать анкету</button></div>
+      <details class="subsection">
+        <summary>История статусов</summary>
+        <ul id="book-timeline" class="list ledger"></ul>
+      </details>
     </div>
-    <dl class="answer-list" id="answers" hidden></dl>
   </section>
 </main>
 <!-- admin-passkey-client -->
@@ -479,10 +499,19 @@
     }));
     get('book-totals').hidden = false;
     const rows = data.orders.map(order => {
-      const name = make('span', '');
-      name.append(make('b', order.hero), make('small', order.volume));
-      return row('book-row', [name, make('span', order.email), bookStage(order.status), make('span', dateText(order.created))],
-        button => showBrief(order, button, 'book-queue'));
+      const line = document.createElement('tr');
+      const number = make('td', order.id.slice(0,8));
+      number.title = order.id;
+      const description = document.createElement('td');
+      const button = make('button', '', 'row');
+      button.type = 'button';
+      button.append(make('b', order.hero), make('small', order.volume + ' · ' + order.email));
+      button.onclick = () => act(() => showBrief(order, button, 'book-queue'));
+      description.append(button);
+      const status = document.createElement('td');
+      status.append(bookStage(order.status));
+      line.append(number, description, status);
+      return line;
     });
     get('book-queue-list').replaceChildren(...rows);
     get('book-ledger').hidden = !rows.length;
@@ -565,7 +594,8 @@
     get('book-gift-url').value = data.gift_url;
     get('book-ready-file').value = '';
     get('download-book').hidden = !data.has_pdf;
-    get('copy-book-link').hidden = !data.gift_url;
+    get('refresh-book').hidden = true;
+    renderBookMail(data);
     get('book-update-status').textContent = 'Обновлено ' + dateText(data.updated);
     get('record-meta').textContent = data.email + ' · ' + data.volume + ' · ' + dateText(data.created);
     const files = data.files.map(file => {
@@ -587,6 +617,22 @@
       item.append(make('span', stages[event.status]), make('span', dateText(event.updated)));
       return item;
     }));
+  }
+
+  function renderBookMail(data) {
+    const mail = data.mail;
+    const ready = data.status === 'ready' && data.has_pdf && data.gift_url;
+    const actions = get('book-mail-actions');
+    actions.hidden = data.status !== 'ready' && !mail;
+    get('send-book').hidden = !ready || !!mail && mail.state !== 'failed';
+    get('book-mail-recipient').textContent = 'Получатель — ' + data.email;
+    const status = get('book-mail-status');
+    if (mail?.state === 'sent') status.textContent = 'Письмо отправлено ' + dateText(mail.updated);
+    else if (mail?.state === 'sending') status.textContent = 'Письмо отправляется.';
+    else if (mail?.state === 'uncertain') status.textContent = 'Почта не подтвердила отправку. Проверьте получение письма.';
+    else if (mail?.state === 'failed') status.textContent = 'Почта отклонила письмо. Можно повторить отправку.';
+    else status.textContent = ready ? '' : 'Сохраните подарочную ссылку, чтобы отправить письмо.';
+    get('refresh-book').hidden = !['sending','uncertain'].includes(mail?.state);
   }
 
   async function showBrief(brief, button, originPanel) {
@@ -633,15 +679,26 @@
     const file = await request('/api/admin/book/pdf', bookReference(), true);
     download(file, 'book-' + bookRecord.id + '.pdf');
   });
-  get('copy-book-link').onclick = () => act(async () => {
-    const input = get('book-gift-url');
+  get('book-update').addEventListener('input', () => { get('send-book').hidden = true; });
+  get('send-book').onclick = () => act(async () => {
+    const button = get('send-book');
+    const status = get('book-mail-status');
+    button.disabled = true;
+    status.textContent = 'Отправляем письмо…';
     try {
-      await navigator.clipboard.writeText(bookRecord.gift_url);
-      get('book-update-status').textContent = 'Подарочная ссылка скопирована.';
-    } catch {
-      input.focus();
-      if (input.value === bookRecord.gift_url) input.select();
-      get('book-update-status').textContent = 'Скопируйте сохранённую ссылку из поля.';
+      showBookDetails(await request('/api/admin/book/send', {...bookReference(), version:bookRecord.version}));
+    } catch (error) {
+      if (error.message === 'missing') throw error;
+      status.textContent = ({book_mail_failed:'Письмо не отправлено. Попробуйте ещё раз.',
+        book_mail_uncertain:'Почта не подтвердила отправку. Проверьте получение письма.',
+        book_mailing:'Отправка уже запущена. Обновите карточку.',
+        book_stale:'Заказ обновился в другой вкладке. Обновите карточку.',
+        book_mail_materials:'Сохраните PDF, подарочную ссылку и статус «Готов».'})[error.message]
+        || 'Не удалось подтвердить отправку. Обновите карточку.';
+      button.hidden = error.message !== 'book_mail_failed';
+      get('refresh-book').hidden = false;
+    } finally {
+      button.disabled = false;
     }
   });
   get('export-brief').onclick = () => {
@@ -670,7 +727,9 @@
         notice.textContent = 'Изменения сохранены. ' + notice.textContent;
       } catch (error) {
         if (error.message === 'missing') throw error;
+        if (error.message === 'book_stale' || error.message === 'book_mailing') get('refresh-book').hidden = false;
         notice.textContent = ({book_stale:'Заказ изменился в другой вкладке. Обновите карточку перед сохранением.',
+          book_mailing:'Подождите, пока завершится отправка письма.',
           book_pdf:'Выберите PDF размером до 32 МБ.', book_pdf_required:'Прикрепите PDF, чтобы открыть выдачу книги.',
           book_gift_url:'Укажите подарочную ссылку с https://.'})[error.message] || 'Не удалось сохранить изменения. Попробуйте ещё раз.';
       }
@@ -11763,7 +11822,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   async function sendLetter(email, resend=false) {
     const volume = new URLSearchParams(location.search).get('volume');
-    const result = await api('/login/request',bookRoute ? {email, returnTo:'book', volume:volume || undefined} : {email});
+    const order = new URLSearchParams(location.search).get('order');
+    const result = await api('/login/request',bookRoute ? {email, returnTo:'book', volume:volume || undefined, order:order || undefined} : {email});
     address = email;
     challenge = result.challenge;
     node('address').textContent = address;
@@ -12815,6 +12875,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   restoreDraft();
   if (screen === 'review') review(false);
   else renderStep({focus:false});
+  const directOrder = new URLSearchParams(location.search).get('order');
+  if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directOrder || '')) {
+    window.giftAccount.withBookAccount(async () => {
+      try { saved(await api('/' + directOrder),false); }
+      catch { await showHistory(); }
+    }).catch(() => showHistory());
+  }
 })();
 </script>
 </body>
