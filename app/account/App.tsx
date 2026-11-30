@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, ArrowRight, BookOpen, LogOut, Mail, Newspaper } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, LogOut, Mail, Newspaper, Pause, Play } from 'lucide-react';
 
 export default function App() {
   const reduced = useReducedMotion();
@@ -226,7 +226,7 @@ export default function App() {
 
   return (
     <main className="account-shell">
-      <div className="account-backdrop" aria-hidden="true" />
+      <CandleHall />
       <div className="account-card">
         <section className="account-panel">
           <header className="account-bar">
@@ -303,6 +303,8 @@ const root = document.getElementById('customer-account-root')!;
 const logo = root.dataset.logo;
 const scene = root.dataset.scene;
 if (scene) root.style.setProperty('--account-scene', `url("${scene}")`);
+const candle = root.dataset.candle;
+if (candle) root.style.setProperty('--account-candle', `url("${candle}")`);
 
 const initialLink = takeLoginLink();
 
@@ -348,6 +350,55 @@ function Logo() {
   return <a className="account-logo" href="/" aria-label="Допустим, — главная">
     {logo ? <img src={logo} alt="" width={400} height={82} /> : 'Допустим,'}
   </a>;
+}
+
+// Positions are percentages of the source illustration, not of the viewport.
+const flamePoints = [
+  [7.7, 2.1, 4.6], [9.2, 12.3, 6.9], [10.5, 32.3, 3.9],
+  [18.8, 20.2, 2.9], [25.7, 21.8, 4.0], [32.5, 4.7, 3.6],
+  [37.0, 15.5, 4.5], [39.8, 9.8, 4.3], [62.0, 8.7, 3.3],
+  [67.8, 9.8, 3.7], [74.0, 19.1, 3.8], [79.5, 15.8, 5.4],
+  [85.4, 33.2, 3.9], [89.8, 23.5, 6.1], [96.9, 2.4, 6.7],
+] as const;
+const driftingCandles = [
+  [14.1, 10.5, 43, 8.0, -2.1], [22.4, 40.0, 29, 10.3, -7.1],
+  [56.1, 10.5, 32, 8.8, -5.0], [70.5, 5.8, 23, 9.2, -3.1],
+  [86.4, 12.0, 42, 8.5, -3.7], [90.4, 48.5, 35, 10.0, -4.8],
+] as const;
+
+function CandleHall() {
+  const [paused, setPaused] = useState(false);
+  const backdrop = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const updateVisibility = () => backdrop.current?.toggleAttribute('data-hidden', document.hidden);
+    updateVisibility();
+    document.addEventListener('visibilitychange', updateVisibility);
+    return () => document.removeEventListener('visibilitychange', updateVisibility);
+  }, []);
+
+  const label = paused ? 'Включить анимацию свечей' : 'Приостановить анимацию свечей';
+  return <>
+    <div className="account-backdrop" aria-hidden="true" ref={backdrop} data-paused={paused || undefined}>
+      <div className="candle-plane">
+        {flamePoints.map(([x, y, glow], index) => (
+          <span className="candle-glow" key={x} style={{
+            '--x': `${x}%`, '--y': `${y}%`, '--glow': `${glow}%`,
+            '--duration': `${2.2 + (index % 5) * 0.43}s`, '--phase': `-${index * 0.63}s`,
+          } as CSSProperties} />
+        ))}
+        {driftingCandles.map(([x, y, size, duration, phase]) => (
+          <span className="candle-drifter" key={x} style={{
+            '--x': `${x}%`, '--y': `${y}%`, '--size': `${size}px`,
+            '--duration': `${duration}s`, '--phase': `${phase}s`,
+          } as CSSProperties} />
+        ))}
+      </div>
+    </div>
+    <button className="candle-toggle" type="button" aria-label={label} title={label} onClick={() => setPaused(value => !value)}>
+      {paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
+    </button>
+  </>;
 }
 
 function OrderRow({ order }: { order: CustomerOrder }) {

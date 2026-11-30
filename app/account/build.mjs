@@ -22,6 +22,7 @@ try {
   });
   const script = bundle.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
   const scene = readFileSync(new URL('./great-hall.webp', import.meta.url)).toString('base64');
+  const candle = readFileSync(new URL('./floating-candle.webp', import.meta.url)).toString('base64');
   const html = new URL('../newspaper-archive.html', import.meta.url);
   const template = [
     '<template id="customer-account-template">',
@@ -33,7 +34,8 @@ try {
     '<title>Личный кабинет — Допустим,</title>',
     '<style>' + readFileSync(stylesheet, 'utf8').trim() + '</style>',
     '<!-- customer-account-body -->',
-    '<div id="customer-account-root" data-logo="ACCOUNT_LOGO" data-scene="data:image/webp;base64,' + scene + '"></div>',
+    '<div id="customer-account-root" data-logo="ACCOUNT_LOGO" data-scene="data:image/webp;base64,' + scene +
+      '" data-candle="data:image/webp;base64,' + candle + '"></div>',
     '<noscript><p>Для входа в личный кабинет включите JavaScript. <a href="/">Все подарки</a></p></noscript>',
     '<script>' + script.trim() + '</script>',
     '</template>',
