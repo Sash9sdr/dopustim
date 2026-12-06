@@ -244,8 +244,10 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
 
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                assert 'id="gift-picker-title"' in page
-                assert page.index('href="/books"') < page.index('href="/newspaper"')
+                home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
+                                 'href="/newspaper#archive"', 'href="/books"')
+                section_order = [page.index(marker) for marker in home_sections]
+                assert section_order == sorted(section_order)
                 assert 'href="/account"' in page
                 assert all(f'href="{path}"' in page for path in ("/oferta", "/privacy", "/consent", "/contacts"))
                 assert 'id="storefront"' not in page
