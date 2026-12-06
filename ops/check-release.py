@@ -247,6 +247,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                 assert 'id="gift-picker-title"' in page
                 assert page.index('href="/books"') < page.index('href="/newspaper"')
                 assert 'href="/account"' in page
+                assert all(f'href="{path}"' in page for path in ("/oferta", "/privacy", "/consent", "/contacts"))
                 assert 'id="storefront"' not in page
                 assert 'id="customer-account-template"' not in page
             with urlopen(origin + "/account", timeout=5) as response:
@@ -254,6 +255,21 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                 assert 'id="customer-account-root"' in page
                 assert 'data-logo="data:image/' in page and 'data-scene="data:image/' in page
                 assert 'account-shell' in page and 'id="private-admin-template"' not in page
+                assert '"/privacy"' in page
+            legal = {
+                "/oferta": ("Публичная оферта", "пяти календарных дней"),
+                "/privacy": ("Политика обработки персональных данных", "Polza.ai"),
+                "/consent": ("Согласия на обработку данных", "Использование изображения"),
+                "/contacts": ("Реквизиты и контакты", "mailto:Dopustim.ustory@gmail.com"),
+            }
+            for path, (title, content) in legal.items():
+                with urlopen(origin + path, timeout=5) as response:
+                    page = response.read().decode("utf-8")
+                    assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+                    assert "default-src 'none'" in response.headers["Content-Security-Policy"]
+                    assert f"<h1>{title}</h1>" in page and content.lower() in page.lower()
+                    assert f'href="{path}" aria-current="page"' in page
+                    assert "<script" not in page and "<form" not in page and "{{" not in page
             for path in ("/newspaper", "/newspaper-archive.html"):
                 with urlopen(origin + path, timeout=5) as response:
                     page = response.read().decode("utf-8")
