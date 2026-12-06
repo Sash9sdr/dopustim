@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 ADMIN_SESSION_AGE = 30 * 60
 CHALLENGE_AGE = 3 * 60
+AUTH_CHALLENGES_PER_CLIENT = 8
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 SETUP = re.compile(r"[A-Za-z0-9_-]{32}")
 
@@ -26,6 +27,12 @@ CREATE TABLE IF NOT EXISTS admin_challenges (
     token TEXT PRIMARY KEY, email TEXT NOT NULL, challenge BLOB NOT NULL,
     action TEXT NOT NULL, binding TEXT NOT NULL, expires INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS admin_challenges_expiry ON admin_challenges(expires);
+CREATE TABLE IF NOT EXISTS admin_challenge_clients (
+    token TEXT PRIMARY KEY NOT NULL REFERENCES admin_challenges(token) ON DELETE CASCADE,
+    client TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_challenge_clients_ip ON admin_challenge_clients(client);
 """
 
 
@@ -76,7 +83,7 @@ class AdminPasskeys:
             return saved_hash
         return None
 
-    def begin(self, db, requested, body, session, verified_email, customer_session):
+    def begin(self, db, requested, body, session, verified_email, customer_session, client_ip):
         now = int(time.time())
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -89,6 +96,11 @@ class AdminPasskeys:
             if requested == "authenticate":
                 if not credentials:
                     raise PasskeyError(404, "admin_key_missing")
+                client = digest(client_ip)
+                outstanding = db.execute("SELECT COUNT(*) FROM admin_challenge_clients WHERE client=?",
+                                         (client,)).fetchone()[0]
+                if outstanding >= AUTH_CHALLENGES_PER_CLIENT:
+                    raise PasskeyError(429, "admin_attempts")
                 binding = ""
                 options = self.library.generate_authentication_options(
                     rp_id=self.rp_id, challenge=challenge, timeout=120_000,
@@ -118,11 +130,17 @@ class AdminPasskeys:
                         resident_key=self.structs.ResidentKeyRequirement.PREFERRED, user_verification=verification,
                     ),
                 )
-            outstanding = db.execute("SELECT COUNT(*) FROM admin_challenges WHERE email=?", (self.email,)).fetchone()[0]
-            if outstanding >= 60:
-                raise PasskeyError(429, "admin_attempts")
+                outstanding = db.execute(
+                    "SELECT COUNT(*) FROM admin_challenges WHERE email=? AND action=? AND binding=?",
+                    (self.email, action, binding),
+                ).fetchone()[0]
+                if outstanding >= AUTH_CHALLENGES_PER_CLIENT:
+                    raise PasskeyError(429, "admin_attempts")
+            token = digest(flow)
             db.execute("INSERT INTO admin_challenges VALUES (?,?,?,?,?,?)",
-                       (digest(flow), self.email, challenge, requested, binding, now + CHALLENGE_AGE))
+                       (token, self.email, challenge, requested, binding, now + CHALLENGE_AGE))
+            if requested == "authenticate":
+                db.execute("INSERT INTO admin_challenge_clients VALUES (?,?)", (token, client))
         return {"flow": flow, "options": json.loads(self.library.options_to_json(options))}
 
     def finish(self, db, requested, body, session, verified_email, customer_session):
