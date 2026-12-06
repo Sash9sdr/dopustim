@@ -10508,6 +10508,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   const voiceErrors = {
+    login:'Войдите по почте и запишите ответ ещё раз.',
     NotAllowedError:'Разрешите доступ к микрофону в настройках сайта или введите ответ вручную.',
     NotFoundError:'Микрофон не найден. Подключите его или введите ответ вручную.',
     NotReadableError:'Микрофон сейчас недоступен. Попробуйте ещё раз или введите ответ вручную.',
@@ -10616,6 +10617,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     container.append(button,timer,wave,status);
     parent.append(container);
 
+    const requestVoiceLogin = async () => {
+      try { await window.giftAccount.withCustomerAccount(()=>button.focus()); }
+      catch { show('idle','Вход временно недоступен. Ответ можно ввести вручную.',true); }
+    };
+
     button.addEventListener('click',async()=>{
       if (activeVoice?.button===button) {
         if (activeVoice.recording()) activeVoice.finish();
@@ -10625,6 +10631,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       activeVoice?.cancel();
       if (input.value.length>=input.maxLength) {
         show('idle','В поле больше нет места. Сократите ответ, чтобы добавить запись.',true);
+        return;
+      }
+      if (!window.giftAccount?.signedIn) {
+        await requestVoiceLogin();
         return;
       }
 
@@ -10702,7 +10712,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             }
             const shortened = insertion.length<text.length;
             show('idle',shortened?'В поле поместилась только часть записи.':'Текст добавлен.',shortened);
-          } catch (error) { fail(error); }
+          } catch (error) {
+            if (activeVoice!==job) return;
+            fail(error);
+            if (error.message==='login') await requestVoiceLogin();
+          }
           finally { clearTimeout(timeout); }
         });
         recorder.start();
@@ -11758,11 +11772,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   const generationMessages = {
+    login:'Сессия закончилась. Войдите снова, чтобы продолжить сборку.',
     text_offline:'Редактура доступна через сервер с настроенным Polza.ai.',
     text_input:'Проверьте заполнение и длину ответов.',
     text_key:'Polza.ai не принял ключ сервера.',
     text_balance:'На балансе Polza.ai недостаточно средств для редактуры.',
     text_limit:'Polza.ai сейчас ограничивает число запросов. Попробуйте чуть позже.',
+    text_daily_limit:'Дневной лимит редактуры исчерпан. Попробуйте завтра.',
     text_unavailable:'Не удалось получить редактуру от Polza.ai. Повторите сборку.',
     generation_offline:'Генерация недоступна. Откройте сайт через сервер с настроенным Polza.ai.',
     generation_limit:'Лимит генерации исчерпан. Повторите попытку позже.',
@@ -12071,6 +12087,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     }
   }
 
+  async function requestIssueBuild(retry=false) {
+    if (busy || review.hidden) return;
+    if (generation.open) generation.close();
+    try { await window.giftAccount.withCustomerAccount(()=>buildIssue(retry)); }
+    catch {
+      byId('review-error').textContent = 'Не удалось проверить вход. Попробуйте ещё раз.';
+      build.focus();
+    }
+  }
+
   function showIssue(issue) {
     stopQuestionTransition();
     setView('ready');
@@ -12203,9 +12229,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (draft.editing) showReview(true);
     else if (step) turnQuestion(-1);
   });
-  build.addEventListener('click',()=>buildIssue());
+  build.addEventListener('click',()=>requestIssueBuild());
   generation.addEventListener('cancel',event=>event.preventDefault());
-  byId('generation-retry').addEventListener('click',()=>buildIssue(true));
+  byId('generation-retry').addEventListener('click',()=>requestIssueBuild(true));
   byId('generation-back').addEventListener('click',()=>{
     generation.close();
     build.focus();
@@ -12250,7 +12276,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   const codeInput = node('code');
   const panels = [...dialog.querySelectorAll('[data-account-panel]')];
   let available = false, session, panel, locked = false, saving = false;
-  let address, challenge, linkProof, pendingSave, pendingBookAction;
+  let address, challenge, linkProof, pendingSave, pendingAccountAction;
+  let checkingSession = false;
   const bookRoute = document.documentElement.hasAttribute('data-book-route');
   const requestedOrder = new URLSearchParams(location.search).get('order');
   const directIssue = !bookRoute && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedOrder || '') ? requestedOrder : '';
@@ -12296,8 +12323,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     challenge = null;
     node('email-hint').textContent = session.demo
       ? 'Тестовый режим. Введите адрес с окончанием .test, например reader@example.test.'
-      : pendingBookAction
-        ? 'Войдите по почте, чтобы открыть или сохранить анкету книги.'
+      : pendingAccountAction
+        ? (bookRoute ? 'Войдите по почте, чтобы открыть или сохранить анкету книги.'
+          : 'Войдите по почте, чтобы продолжить работу над газетой.')
       : pendingSave
         ? 'Войдите по почте, чтобы сохранить готовый выпуск.'
         : 'Пришлём письмо со ссылкой и кодом для входа.';
@@ -12410,9 +12438,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   async function afterLogin() {
-    if (pendingBookAction) {
-      const action = pendingBookAction;
-      pendingBookAction = null;
+    if (pendingAccountAction) {
+      const action = pendingAccountAction;
+      pendingAccountAction = null;
       dialog.close();
       await action(session.email);
       return;
@@ -12430,11 +12458,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   window.giftAccount = {
     get available(){return available;},
-    async withBookAccount(action) {
-      if (locked) return;
-      session = await api('/session');
+    get signedIn(){return Boolean(session?.email);},
+    async withCustomerAccount(action) {
+      if (locked || checkingSession) return;
+      checkingSession = true;
+      try { session = await api('/session'); }
+      finally { checkingSession = false; }
       if (session.email) return action(session.email);
-      pendingBookAction = action;
+      pendingAccountAction = action;
       emailForm();
     },
     showSavedStatus,
@@ -12459,7 +12490,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   dialog.addEventListener('cancel',event=>{if (locked) event.preventDefault();});
   dialog.addEventListener('close',()=>{
     pendingSave = null;
-    pendingBookAction = null;
+    pendingAccountAction = null;
     linkProof = null;
     codeInput.value = '';
   });
@@ -12489,7 +12520,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     dialog.close();
   }));
   window.addEventListener('focus',()=>{
-    if (!dialog.open || panel!=='code' || locked || (!pendingSave && !pendingBookAction)) return;
+    if (!dialog.open || panel!=='code' || locked || (!pendingSave && !pendingAccountAction)) return;
     inDialog(async ()=>{
       const current = await api('/session');
       if (current.email===address) {
@@ -13285,7 +13316,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     node('history-list').replaceChildren();
     show('history',node('history-title'));
     try {
-      await window.giftAccount.withBookAccount(async () => {
+      await window.giftAccount.withCustomerAccount(async () => {
         try {
           const {briefs} = await api('');
           if (screen !== 'history') return;
@@ -13362,7 +13393,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     node('save-error').textContent = '';
     save.disabled = true;
     try {
-      await window.giftAccount.withBookAccount(saveAnswers);
+      await window.giftAccount.withCustomerAccount(saveAnswers);
     } catch (reason) {
       node('save-error').textContent = status(reason);
     } finally {
@@ -13384,7 +13415,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   else renderStep({focus:false});
   const directOrder = new URLSearchParams(location.search).get('order');
   if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directOrder || '')) {
-    window.giftAccount.withBookAccount(async () => {
+    window.giftAccount.withCustomerAccount(async () => {
       try { saved(await api('/' + directOrder),false); }
       catch { await showHistory(); }
     }).catch(() => showHistory());

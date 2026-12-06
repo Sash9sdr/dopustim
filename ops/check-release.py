@@ -50,6 +50,19 @@ def login(client, origin, data, email, return_to=None, volume=None):
     assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
 
 
+def check_ai_access(origin, customer):
+    guest = build_opener()
+    batch = "/api/photo-generations/" + uuid4().hex
+    for path in ("/api/text-edit", "/api/voice/transcribe", batch):
+        assert api(guest, origin, path, {}, 401) == {"error": "login"}
+    for path in (batch, batch + "/" + uuid4().hex + "/video"):
+        assert api(guest, origin, path, status=401) == {"error": "login"}
+
+    assert api(customer, origin, "/api/text-edit", {}, 400) == {"error": "text_input"}
+    assert api(customer, origin, "/api/voice/transcribe", {}, 503) == {"error": "voice_offline"}
+    assert api(customer, origin, batch, {}, 503) == {"error": "generation_offline"}
+
+
 def check_books(origin, data):
     library = "/api/book-briefs"
     guest = build_opener()
@@ -263,6 +276,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     assert 'id="book-workspace" class=' in page
                     assert f'<title>Анкета для книги «{title}»' in page
             book_customer, book_id = check_books(origin, data)
+            check_ai_access(origin, book_customer)
             check_admin(origin, data, book_customer, book_id)
         finally:
             if app.poll() is None:

@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS sends (email TEXT NOT NULL, ip TEXT NOT NULL, sent IN
 CREATE TABLE IF NOT EXISTS voice_usage (
     day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
 );
+CREATE TABLE IF NOT EXISTS text_edit_usage (
+    day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
+);
 CREATE TABLE IF NOT EXISTS orders (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, title TEXT NOT NULL,
     theme TEXT NOT NULL, created INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (email,id)
@@ -451,6 +454,7 @@ class SiteServer(ThreadingHTTPServer):
         key = os.environ.get("POLZA_API_KEY")
         self.polza = Polza(key) if key else None
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
+        self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
         self.videos = VideoQueue(self.connect, video_provider or self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
@@ -577,32 +581,32 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400, "content")
         return data
 
-    def transcribe_answer(self):
+    def reserve_ai_request(self, account, *, voice=False):
+        table, global_limit, account_limit, error = (
+            ("voice_usage", self.server.daily_voice_requests, 40, "voice_rate") if voice else
+            ("text_edit_usage", self.server.daily_text_edits, 12, "text_daily_limit")
+        )
+        client = digest("account:" + account)
+        day = int(time.time()) // 86400
+        with closing(self.server.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(f"DELETE FROM {table} WHERE day<?", (day,))
+            total, own = db.execute(
+                "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(CASE WHEN client=? THEN requests END),0) "
+                f"FROM {table} WHERE day=?", (client, day),
+            ).fetchone()
+            if total >= global_limit or own >= account_limit:
+                raise RequestError(429, error)
+            db.execute(f"INSERT INTO {table} VALUES (?,?,1) "
+                       "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
+
+    def transcribe_answer(self, account):
         if self.server.polza is None:
             raise RequestError(503, "voice_offline")
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "audio/wav":
             raise RequestError(415, "voice_format")
         recording = spoken_audio(self.read_body(VOICE_LIMIT))
-
-        address = self.client_address[0]
-        if not self.server.demo:
-            try:
-                address = str(ip_address(self.headers.get("X-Real-IP", "")))
-            except ValueError:
-                pass
-        client = digest(address)
-        day = int(time.time()) // 86400
-        with closing(self.server.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM voice_usage WHERE day<?", (day,))
-            total, own = db.execute(
-                "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(CASE WHEN client=? THEN requests END),0) "
-                "FROM voice_usage WHERE day=?", (client, day),
-            ).fetchone()
-            if total >= self.server.daily_voice_requests or own >= 40:
-                raise RequestError(429, "voice_rate")
-            db.execute("INSERT INTO voice_usage VALUES (?,?,1) "
-                       "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
+        self.reserve_ai_request(account, voice=True)
         try:
             result = self.server.polza.transcribe(recording)
         except HTTPError as error:
@@ -636,6 +640,20 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(401, "login")
         return row["email"] if row else None
 
+    def require_customer(self):
+        with closing(self.server.connect()) as db:
+            return self.account(db, required=True)
+
+    def login_client_ip(self):
+        peer = ip_address(self.client_address[0])
+        if not self.server.demo and peer.is_loopback:
+            # The loopback-only backend trusts the address overwritten by nginx.
+            try:
+                return str(ip_address(self.headers.get("X-Real-IP", "")))
+            except ValueError:
+                pass
+        return str(peer)
+
     def request_login(self, db):
         request = self.body()
         address = email_address(request.get("email"))
@@ -660,7 +678,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
-        ip = self.client_address[0]
+        ip = self.login_client_ip()
         challenge = secrets.token_urlsafe(16)
         code = f"{secrets.randbelow(100_000_000):08d}"
         link_token = secrets.token_urlsafe(32)
@@ -1043,23 +1061,26 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
         if method == "POST" and path == "/api/text-edit":
-            self.send_json(edit_answers(self.server.polza,self.body(128*1024)))
+            account = self.require_customer()
+            self.send_json(edit_answers(self.server.polza, self.body(128 * 1024),
+                                        reserve=lambda: self.reserve_ai_request(account)))
             return
         if method == "POST" and path == "/api/voice/transcribe":
-            self.transcribe_answer()
+            self.transcribe_answer(self.require_customer())
             return
         if path.startswith("/api/photo-generations/"):
+            account = digest("account:" + self.require_customer())
             parts = path.split("/")[3:]
             access = self.headers.get("X-Newspaper-Generation")
             if not parts or not IDENTIFIER.fullmatch(parts[0]):
                 raise RequestError(404, "missing")
             queue = self.server.videos
             if len(parts)==1 and method=="POST":
-                self.send_json(queue.start(parts[0],access,self.body(BATCH_LIMIT)))
+                self.send_json(queue.start(parts[0], access, account, self.body(BATCH_LIMIT)))
             elif len(parts)==1 and method=="GET":
-                self.send_json(queue.status(parts[0],access))
+                self.send_json(queue.status(parts[0], access, account))
             elif len(parts)==3 and parts[2]=="video" and method=="GET" and IDENTIFIER.fullmatch(parts[1]):
-                self.reply(200,queue.video(parts[0],access,parts[1]),"video/mp4")
+                self.reply(200, queue.video(parts[0], access, account, parts[1]), "video/mp4")
             else:
                 raise RequestError(404, "missing")
             return
