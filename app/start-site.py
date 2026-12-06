@@ -38,6 +38,12 @@ from newspaper_text import TextEditError, edit_answers
 SITE = Path(__file__).with_name("newspaper-archive.html")
 NEWSPAPER_PRICE_RUB = 1290
 BOOK_PRICE_RUB = 5780
+LEGAL_TITLES = {
+    "/oferta": "Публичная оферта",
+    "/privacy": "Политика обработки персональных данных",
+    "/consent": "Согласия на обработку данных",
+    "/contacts": "Реквизиты и контакты",
+}
 BOOK_LIMITS = {
     "recipient": 4, "hero": 90, "age": 3, "occasion": 180, "character": 1800,
     "house": 32, "magic": 1800, "people": 1800, "memories": 1800,
@@ -357,6 +363,7 @@ def site_templates():
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
+    legal_layout, page = extract_template(page, b"legal-layout")
     newspaper_price = format_ruble_price(NEWSPAPER_PRICE_RUB)
     book_price = format_ruble_price(BOOK_PRICE_RUB)
     newspaper_price_marker = b"<!-- newspaper-price -->"
@@ -365,6 +372,16 @@ def site_templates():
     logo = re.search(rb'<header class="brand-bar wrap">\s*<img src="([^"]+)"', picker)
     if not logo:
         raise RuntimeError("Missing customer account logo")
+    legal_pages = {}
+    for path, title in LEGAL_TITLES.items():
+        document, page = extract_template(page, b"legal-" + path[1:].encode())
+        link = b'href="' + path.encode() + b'"'
+        layout = (legal_layout.replace(link, link + b' aria-current="page"', 1)
+                  .replace(b"<!-- legal-title -->", title.encode())
+                  .replace(b"<!-- legal-document -->", document)
+                  .replace(newspaper_price_marker, newspaper_price)
+                  .replace(book_price_marker, book_price))
+        legal_pages[path] = full_page(layout, b"<!-- legal-body -->")
     return (
         full_page(picker, b"<!-- gift-picker-body -->"),
         full_page(shelf.replace(book_price_marker, book_price), b"<!-- books-page-body -->"),
@@ -372,6 +389,7 @@ def site_templates():
         full_page(admin.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- private-admin-body -->"),
         full_page(admin_login.replace(b"<!-- admin-passkey-client -->", passkey_client), b"<!-- admin-login-body -->"),
         full_page(customer.replace(b'="ACCOUNT_LOGO"', b'="' + logo[1] + b'"'), b"<!-- customer-account-body -->"),
+        legal_pages,
     )
 
 
@@ -1155,6 +1173,13 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(421, "host")
         url = urlsplit(self.path)
         path = url.path
+        if method == "GET" and (legal_path := path.removesuffix("/")) in LEGAL_TITLES:
+            self.reply(200, site_templates()[6][legal_path], "text/html; charset=utf-8", headers=(
+                ("X-Robots-Tag", "noindex, nofollow"),
+                ("Content-Security-Policy",
+                 "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+            ))
+            return
         if method == "GET" and path == "/":
             self.reply(200, site_templates()[0], "text/html; charset=utf-8")
             return

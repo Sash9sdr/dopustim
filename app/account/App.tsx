@@ -258,6 +258,7 @@ export default function App() {
                   <button className="account-primary" type="submit" disabled={busy}>
                     {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
                   </button>
+                  <a className="quiet-link w-fit" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
                   {demo && <p className="form-hint">Деморежим. Подойдёт почта с окончанием <b>.test</b>.</p>}
                 </form>
               ) : (
