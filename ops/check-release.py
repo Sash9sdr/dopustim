@@ -20,6 +20,7 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from uuid import uuid4
 
 ADMIN = "owner@example.test"
+BOOK_JPEG = b"\xff\xd8\xff\xe0\x00\x02\xff\xd9"
 
 
 def api(client, origin, path, body=None, status=200):
@@ -50,6 +51,19 @@ def login(client, origin, data, email, return_to=None, volume=None):
     assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
 
 
+def check_ai_access(origin, customer):
+    guest = build_opener()
+    batch = "/api/photo-generations/" + uuid4().hex
+    for path in ("/api/text-edit", "/api/voice/transcribe", batch):
+        assert api(guest, origin, path, {}, 401) == {"error": "login"}
+    for path in (batch, batch + "/" + uuid4().hex + "/video"):
+        assert api(guest, origin, path, status=401) == {"error": "login"}
+
+    assert api(customer, origin, "/api/text-edit", {}, 400) == {"error": "text_input"}
+    assert api(customer, origin, "/api/voice/transcribe", {}, 503) == {"error": "voice_offline"}
+    assert api(customer, origin, batch, {}, 503) == {"error": "generation_offline"}
+
+
 def check_books(origin, data):
     library = "/api/book-briefs"
     guest = build_opener()
@@ -63,13 +77,15 @@ def check_books(origin, data):
 
     answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
                "occasion": "День рождения", "house": "Когтевран", "magic": "Понимать сов"}
-    photo = base64.b64encode(b"\xff\xd8\xff").decode()
+    photo = base64.b64encode(BOOK_JPEG).decode()
     payload = {"id": str(uuid4()), "owner": owner, "answers": answers,
                "files": [{"name": "Фото героя.jpg", "content": photo}]}
     saved_path = library + "/" + payload["id"]
     assert api(first, origin, library, {**payload, "answers": {**answers, "age": "121"}}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "answers": {**answers, "volume": "missing"}}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "files": [{"name": "bad.txt", "content": "YQ=="}]}, 400) == {"error": "book_files"}
+    assert api(first, origin, library, {**payload, "price": -100}, 400) == {"error": "book_answers"}
+    assert api(first, origin, library, {**payload, "files": [{"name": "Фото.pdf", "content": photo}]}, 400) == {"error": "book_files"}
     record = api(first, origin, library, payload)
     assert api(first, origin, library, payload) == record
     assert api(first, origin, library, {**payload, "answers": {**answers, "hero": "Другое имя"}}, 409) == {"error": "book_conflict"}
@@ -140,7 +156,7 @@ def check_admin(origin, data, book_customer, book_id):
     headers.update({"Content-Type": "application/json", "Origin": origin})
     source = Request(origin + "/api/admin/book/source", json.dumps({**book_keys, "position": 0}).encode(), headers)
     with administrator.open(source, timeout=5) as response:
-        assert response.headers.get_content_type() == "image/jpeg" and response.read() == b"\xff\xd8\xff"
+        assert response.headers.get_content_type() == "image/jpeg" and response.read() == BOOK_JPEG
     customer_record = "/api/book-briefs/" + book_id
     update = "/api/admin/book/update"
     writing = {**book_keys, "version": brief["version"], "status": "in_progress", "gift_url": ""}
@@ -177,6 +193,9 @@ def check_admin(origin, data, book_customer, book_id):
     snapshot = {"owner": "newspaper-owner@example.test", "id": str(uuid4()), "theme": "christmas", "title": "Выпуск",
                 "pages": [{"jpeg": jpeg, "alt": "Обложка", "text": "Статья"}], "pdf": base64.b64encode(pdf).decode()}
     assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
+    assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
+    assert api(customer, origin, "/api/orders", {**snapshot, "title": "Изменённый выпуск"}, 409) == {"error": "order_conflict"}
+    assert api(customer, origin, "/api/orders", {**snapshot, "price": -100}, 400) == {"error": "order"}
     keys = {"email": snapshot["owner"], "id": snapshot["id"]}
     assert api(administrator, origin, "/api/admin/order", keys)["page"] == snapshot["pages"][0]
     assert api(administrator, origin, "/api/admin/order", {**keys, "email": customer_email}, 404) == {"error": "admin_record"}
@@ -203,7 +222,7 @@ with socket.socket() as listener:
 origin = f"http://127.0.0.1:{port}"
 
 with TemporaryDirectory(prefix="dopustim-release-") as data:
-    env = {key: value for key, value in os.environ.items() if key != "POLZA_API_KEY"}
+    env = {key: value for key, value in os.environ.items() if key not in {"POLZA_API_KEY", "NEWSPAPER_CLAMD_SOCKET"}}
     env["NEWSPAPER_ADMIN_EMAIL"] = ADMIN
     args = [
         sys.executable, "-B", str(root / "app" / "start-site.py"),
@@ -263,6 +282,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     assert 'id="book-workspace" class=' in page
                     assert f'<title>Анкета для книги «{title}»' in page
             book_customer, book_id = check_books(origin, data)
+            check_ai_access(origin, book_customer)
             check_admin(origin, data, book_customer, book_id)
         finally:
             if app.poll() is None:

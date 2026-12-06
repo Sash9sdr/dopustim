@@ -38,6 +38,7 @@ QUESTIONS = ("name", "occasion", "traits", "memory", "wish", "sender", "people",
              "achievement", "tradition", "team", "day", "ritual", "future", "funny", "sayings", "habits",
              "place", "lesson", "gratitude")
 PHOTO_LIMIT = 6
+DAILY_PHOTOS_PER_ACCOUNT = 12
 QUEUE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS video_batches (
     id TEXT PRIMARY KEY, capability TEXT NOT NULL, created INTEGER NOT NULL
@@ -49,6 +50,13 @@ CREATE TABLE IF NOT EXISTS video_jobs (
     PRIMARY KEY (batch,id)
 );
 CREATE TABLE IF NOT EXISTS video_daily_usage (day INTEGER PRIMARY KEY, requests INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS video_batch_accounts (
+    batch TEXT PRIMARY KEY NOT NULL REFERENCES video_batches(id) ON DELETE CASCADE,
+    account TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS video_request_usage (
+    day INTEGER NOT NULL, account TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY (day, account)
+);
 """
 
 
@@ -167,15 +175,19 @@ class VideoQueue:
             for row in outstanding:
                 self.schedule(row["batch"], row["id"])
 
-    def authorize(self, db, batch, access):
+    def authorize(self, db, batch, access, account):
         if not SECRET.fullmatch(access or ""):
             raise VideoError(404, "generation_missing")
-        row = db.execute("SELECT capability FROM video_batches WHERE id=?", (batch,)).fetchone()
+        row = db.execute(
+            """SELECT b.capability,a.account FROM video_batches b
+               LEFT JOIN video_batch_accounts a ON a.batch=b.id WHERE b.id=?""", (batch,),
+        ).fetchone()
         fingerprint = sha256(access.encode()).hexdigest()
-        if row is None or not hmac.compare_digest(row["capability"], fingerprint):
+        if (row is None or row["account"] not in (None, account)
+                or not hmac.compare_digest(row["capability"], fingerprint)):
             raise VideoError(404, "generation_missing")
 
-    def start(self, batch, access, body):
+    def start(self, batch, access, account, body):
         if not self.provider:
             raise VideoError(503, "generation_offline")
         if not SECRET.fullmatch(access or ""):
@@ -200,35 +212,54 @@ class VideoQueue:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT OR IGNORE INTO video_batches VALUES (?,?,?)",
                        (batch, sha256(access.encode()).hexdigest(), now))
-            self.authorize(db, batch, access)
+            self.authorize(db, batch, access, account)
+            # A pre-existing batch can be resumed with its original capability.
+            db.execute("INSERT OR IGNORE INTO video_batch_accounts VALUES (?,?)", (batch, account))
             retry = body.get("retry") is True
+            new_requests = 0
             for key, (question, fingerprint, jpeg) in photos.items():
                 row = db.execute(
-                    "SELECT question,image_hash,status FROM video_jobs WHERE batch=? AND id=?", (batch,key)
+                    "SELECT question,image_hash,status,provider_id FROM video_jobs WHERE batch=? AND id=?", (batch,key)
                 ).fetchone()
                 if row:
                     if row["question"] != question or row["image_hash"] != fingerprint:
                         raise VideoError(409, "generation_changed")
                     if retry and row["status"] == "failed":
                         db.execute("UPDATE video_jobs SET status='queued',error=NULL WHERE batch=? AND id=?", (batch,key))
+                        if row["provider_id"] is None:
+                            new_requests += 1
                     continue
                 db.execute(
                     "INSERT INTO video_jobs (batch,id,question,image_hash,image,status) VALUES (?,?,?,?,?,'queued')",
                     (batch,key,question,fingerprint,jpeg),
                 )
+                new_requests += 1
+            if new_requests:
+                day = now // 86400
+                db.execute("DELETE FROM video_request_usage WHERE day<?", (day,))
+                total, own = db.execute(
+                    """SELECT COALESCE(SUM(requests),0),
+                              COALESCE(SUM(CASE WHEN account=? THEN requests END),0)
+                       FROM video_request_usage WHERE day=?""", (account, day),
+                ).fetchone()
+                if total + new_requests > self.daily_limit or own + new_requests > DAILY_PHOTOS_PER_ACCOUNT:
+                    raise VideoError(429, "generation_limit")
+                db.execute("INSERT INTO video_request_usage VALUES (?,?,?) "
+                           "ON CONFLICT(day, account) DO UPDATE SET requests=requests+excluded.requests",
+                           (day, account, new_requests))
         for key in photos:
             self.schedule(batch,key)
-        return self.status(batch,access)
+        return self.status(batch, access, account)
 
-    def status(self, batch, access):
+    def status(self, batch, access, account):
         with closing(self.connect()) as db:
-            self.authorize(db,batch,access)
+            self.authorize(db, batch, access, account)
             rows = db.execute("SELECT id,question,status,error FROM video_jobs WHERE batch=?", (batch,))
             return {"jobs": [dict(row) for row in rows]}
 
-    def video(self, batch, access, key):
+    def video(self, batch, access, account, key):
         with closing(self.connect()) as db:
-            self.authorize(db,batch,access)
+            self.authorize(db, batch, access, account)
             row = db.execute("SELECT video FROM video_jobs WHERE batch=? AND id=? AND status='ready'", (batch,key)).fetchone()
         if not row or not row["video"]:
             raise VideoError(404, "generation_missing")

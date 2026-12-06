@@ -228,7 +228,7 @@ def correct_roster(original, candidate):
     return "\n".join(result), kept
 
 
-def edit_answers(provider, body):
+def edit_answers(provider, body, *, reserve):
     edition = body.get("edition", "christmas")
     if not isinstance(edition, str) or edition not in EDITORIAL_VOICES:
         raise TextEditError(400,"text_input")
@@ -242,6 +242,7 @@ def edit_answers(provider, body):
     if provider is None:
         raise TextEditError(503,"text_offline")
 
+    reserve()
     prefix = f"[[QUOTE_{secrets.token_hex(4)}_"
     protected = {key: protect_quotations(answers[key],f"{prefix}{key}_") for key in limits}
     marker_pattern = re.compile(re.escape(prefix)+r"[a-z]+_[0-9]+\]\]")

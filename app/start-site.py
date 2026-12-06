@@ -3,7 +3,7 @@
 import argparse
 from array import array
 import base64
-from contextlib import closing
+from contextlib import closing, contextmanager
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from functools import cache
@@ -19,10 +19,13 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import smtplib
+import socket
 import sqlite3
 import ssl
 import sys
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -77,6 +80,11 @@ THEMES = ("christmas", "soviet-new-year", "hogwarts")
 LOGIN_AGE = 15 * 60
 SESSION_AGE = 30 * 24 * 60 * 60
 ORDER_LIMIT = 96 * 1024 * 1024
+CUSTOMER_ORDER_LIMIT = 50
+CUSTOMER_STORAGE_LIMIT = 512 * 1024 * 1024
+FREE_STORAGE_RESERVE = 512 * 1024 * 1024
+BOOK_SOURCE_EXTENSIONS = {"image/jpeg": (".jpg", ".jpeg"), "image/png": (".png",),
+                          "image/webp": (".webp",), "application/pdf": (".pdf",)}
 ADMIN_PAGE_SIZE = 30
 VOICE_SAMPLE_RATE = 16000
 VOICE_SECONDS = 90
@@ -99,6 +107,9 @@ CREATE TABLE IF NOT EXISTS challenges (
 );
 CREATE TABLE IF NOT EXISTS sends (email TEXT NOT NULL, ip TEXT NOT NULL, sent INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS voice_usage (
+    day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
+);
+CREATE TABLE IF NOT EXISTS text_edit_usage (
     day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
 );
 CREATE TABLE IF NOT EXISTS orders (
@@ -246,10 +257,49 @@ def book_source_files(files):
         mime = next((kind for kind, signature in BOOK_SOURCE_TYPES.items() if content.startswith(signature)), None)
         if mime is None and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
             mime = "image/webp"
-        if mime is None:
+        if mime is None or Path(name).suffix.lower() not in BOOK_SOURCE_EXTENSIONS[mime]:
+            raise RequestError(400, "book_files")
+        if mime == "image/jpeg" and (len(content) < 6 or not content.endswith(b"\xff\xd9")):
+            raise RequestError(400, "book_files")
+        if mime == "image/png" and (content[8:16] != b"\x00\x00\x00\x0dIHDR"
+                                    or not content.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
+            raise RequestError(400, "book_files")
+        if mime == "image/webp" and (len(content) < 20 or int.from_bytes(content[4:8], "little") + 8 != len(content)
+                                     or content[12:16] not in (b"VP8 ", b"VP8L", b"VP8X")):
+            raise RequestError(400, "book_files")
+        if mime == "application/pdf" and (not re.match(rb"%PDF-[12]\.[0-9][\r\n]", content)
+                                           or not content.rstrip().endswith(b"%%EOF")):
             raise RequestError(400, "book_files")
         prepared.append((name, mime, content))
     return prepared
+
+
+def scan_book_sources(socket_path, files):
+    if not socket_path:
+        return
+    for _, _, content in files:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as scanner:
+                scanner.settimeout(4)
+                scanner.connect(socket_path)
+                scanner.sendall(b"zINSTREAM\0")
+                scanner.sendall(len(content).to_bytes(4, "big"))
+                scanner.sendall(content)
+                scanner.sendall(b"\0\0\0\0")
+                with scanner.makefile("rb") as stream:
+                    result = stream.read(1024)
+        except (AttributeError, OSError):
+            raise RequestError(503, "file_scan_unavailable") from None
+        if result.endswith(b" FOUND\0"):
+            raise RequestError(400, "file_unsafe")
+        if result != b"stream: OK\0":
+            raise RequestError(503, "file_scan_unavailable")
+
+
+def source_download_name(name, mime):
+    extensions = BOOK_SOURCE_EXTENSIONS[mime]
+    stem, suffix = os.path.splitext(name)
+    return name if suffix.lower() in extensions else stem + extensions[0]
 
 
 def book_gift_url(value):
@@ -451,6 +501,9 @@ class SiteServer(ThreadingHTTPServer):
         key = os.environ.get("POLZA_API_KEY")
         self.polza = Polza(key) if key else None
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
+        self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
+        self.clamd_socket = os.environ.get("NEWSPAPER_CLAMD_SOCKET", "")
+        self.upload_slots = threading.BoundedSemaphore(2)
         self.videos = VideoQueue(self.connect, video_provider or self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
@@ -577,32 +630,32 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400, "content")
         return data
 
-    def transcribe_answer(self):
+    def reserve_ai_request(self, account, *, voice=False):
+        table, global_limit, account_limit, error = (
+            ("voice_usage", self.server.daily_voice_requests, 40, "voice_rate") if voice else
+            ("text_edit_usage", self.server.daily_text_edits, 12, "text_daily_limit")
+        )
+        client = digest("account:" + account)
+        day = int(time.time()) // 86400
+        with closing(self.server.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(f"DELETE FROM {table} WHERE day<?", (day,))
+            total, own = db.execute(
+                "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(CASE WHEN client=? THEN requests END),0) "
+                f"FROM {table} WHERE day=?", (client, day),
+            ).fetchone()
+            if total >= global_limit or own >= account_limit:
+                raise RequestError(429, error)
+            db.execute(f"INSERT INTO {table} VALUES (?,?,1) "
+                       "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
+
+    def transcribe_answer(self, account):
         if self.server.polza is None:
             raise RequestError(503, "voice_offline")
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "audio/wav":
             raise RequestError(415, "voice_format")
         recording = spoken_audio(self.read_body(VOICE_LIMIT))
-
-        address = self.client_address[0]
-        if not self.server.demo:
-            try:
-                address = str(ip_address(self.headers.get("X-Real-IP", "")))
-            except ValueError:
-                pass
-        client = digest(address)
-        day = int(time.time()) // 86400
-        with closing(self.server.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM voice_usage WHERE day<?", (day,))
-            total, own = db.execute(
-                "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(CASE WHEN client=? THEN requests END),0) "
-                "FROM voice_usage WHERE day=?", (client, day),
-            ).fetchone()
-            if total >= self.server.daily_voice_requests or own >= 40:
-                raise RequestError(429, "voice_rate")
-            db.execute("INSERT INTO voice_usage VALUES (?,?,1) "
-                       "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
+        self.reserve_ai_request(account, voice=True)
         try:
             result = self.server.polza.transcribe(recording)
         except HTTPError as error:
@@ -636,6 +689,20 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(401, "login")
         return row["email"] if row else None
 
+    def require_customer(self):
+        with closing(self.server.connect()) as db:
+            return self.account(db, required=True)
+
+    def client_ip(self):
+        peer = ip_address(self.client_address[0])
+        if not self.server.demo and peer.is_loopback:
+            # The loopback-only backend trusts the address overwritten by nginx.
+            try:
+                return str(ip_address(self.headers.get("X-Real-IP", "")))
+            except ValueError:
+                pass
+        return str(peer)
+
     def request_login(self, db):
         request = self.body()
         address = email_address(request.get("email"))
@@ -660,7 +727,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
-        ip = self.client_address[0]
+        ip = self.client_ip()
         challenge = secrets.token_urlsafe(16)
         code = f"{secrets.randbelow(100_000_000):08d}"
         link_token = secrets.token_urlsafe(32)
@@ -727,6 +794,86 @@ class Handler(BaseHTTPRequestHandler):
                 '<p><a href="/demo-mail">Обновить</a></p><ul>' + (rows or '<li>Писем пока нет.</li>') + '</ul>')
         self.reply(200, page.encode(), "text/html; charset=utf-8")
 
+    @contextmanager
+    def upload_slot(self):
+        if not self.server.upload_slots.acquire(blocking=False):
+            raise RequestError(503, "upload_busy")
+        try:
+            yield
+        finally:
+            self.server.upload_slots.release()
+
+    def reserve_order_space(self, db, owner, size):
+        # Called inside a write transaction so parallel saves cannot bypass the limits.
+        used_orders = db.execute(
+            """SELECT (SELECT COUNT(*) FROM orders WHERE email=?) +
+                      (SELECT COUNT(*) FROM book_briefs WHERE email=?)""", (owner, owner),
+        ).fetchone()[0]
+        if used_orders >= CUSTOMER_ORDER_LIMIT:
+            raise RequestError(409, "order_limit")
+        def bytes_in(column):
+            return f"octet_length({column})" if sqlite3.sqlite_version_info >= (3, 43) else f"length(CAST({column} AS BLOB))"
+
+        used_bytes = db.execute(
+            f"""SELECT COALESCE((SELECT SUM({bytes_in("content")}) FROM orders WHERE email=?),0) +
+                       COALESCE((SELECT SUM({bytes_in("answers")}) FROM book_briefs WHERE email=?),0) +
+                       COALESCE((SELECT SUM(length(content)) FROM book_sources WHERE email=?),0)""",
+            (owner, owner, owner),
+        ).fetchone()[0]
+        if used_bytes + size > CUSTOMER_STORAGE_LIMIT:
+            raise RequestError(409, "order_storage_limit")
+        if shutil.disk_usage(self.server.database.parent).free < FREE_STORAGE_RESERVE + 2 * size:
+            raise RequestError(503, "order_storage_full")
+
+    def submit_book(self, db, owner):
+        with self.upload_slot():
+            body = self.body(64 * 1024 + BOOK_SOURCE_COUNT * 4 * ((BOOK_SOURCE_LIMIT + 2) // 3))
+            if body.keys() - {"owner", "id", "answers", "files"}:
+                raise RequestError(400, "book_answers")
+            if body.get("owner") != owner:
+                raise RequestError(409, "account_changed")
+            identifier, answers = validate_book_brief(body)
+            files = book_source_files(body.get("files", []))
+            scan_book_sources(self.server.clamd_socket, files)
+            content = json.dumps(answers, ensure_ascii=False)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                record = book_order_record(db, owner, identifier)
+                if record is None:
+                    self.reserve_order_space(db, owner, len(content.encode()) + sum(len(file[2]) for file in files))
+                    created = int(time.time())
+                    db.execute("INSERT INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
+                               (owner, identifier, answers["hero"], created, content))
+                    db.executemany("INSERT INTO book_sources VALUES (?,?,?,?,?,?)",
+                                   ((owner, identifier, position, *file) for position, file in enumerate(files)))
+                else:
+                    created = record["created"]
+                    existing = db.execute("SELECT name,mime,content FROM book_sources WHERE email=? AND id=? ORDER BY position",
+                                          (owner, identifier)).fetchall()
+                    if record["answers"] != answers or [tuple(row) for row in existing] != files:
+                        raise RequestError(409, "book_conflict")
+        self.send_json({"id": identifier, "created": created})
+
+    def submit_newspaper(self, db, owner):
+        with self.upload_slot():
+            body = self.body(ORDER_LIMIT)
+            if body.keys() - {"owner", "id", "title", "theme", "pages", "pdf", "video", "videos"}:
+                raise RequestError(400, "order")
+            if body.get("owner") != owner:
+                raise RequestError(409, "account_changed")
+            identifier, title, theme, content = validate_snapshot(body)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                existing = db.execute("SELECT title,theme,content FROM orders WHERE email=? AND id=?",
+                                      (owner, identifier)).fetchone()
+                if existing is None:
+                    self.reserve_order_space(db, owner, len(content.encode()))
+                    db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",
+                               (owner, identifier, title, theme, int(time.time()), content))
+                elif tuple(existing) != (title, theme, content):
+                    raise RequestError(409, "order_conflict")
+        self.send_json({"id": identifier})
+
     def book_briefs(self, method, path, db):
         owner = self.account(db, required=True)
         if path == "/api/book-briefs" and method == "GET":
@@ -737,24 +884,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             self.send_json({"briefs": [dict(row) for row in rows]})
         elif path == "/api/book-briefs" and method == "POST":
-            body = self.body(64 * 1024 + BOOK_SOURCE_COUNT * 4 * ((BOOK_SOURCE_LIMIT + 2) // 3))
-            if body.get("owner") != owner:
-                raise RequestError(409, "account_changed")
-            identifier, answers = validate_book_brief(body)
-            files = book_source_files(body.get("files", []))
-            content = json.dumps(answers, ensure_ascii=False)
-            with db:
-                insert = db.execute("INSERT OR IGNORE INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
-                                    (owner, identifier, answers["hero"], int(time.time()), content))
-                if insert.rowcount:
-                    db.executemany("INSERT INTO book_sources VALUES (?,?,?,?,?,?)",
-                                   ((owner, identifier, position, *file) for position, file in enumerate(files)))
-                record = book_order_record(db, owner, identifier)
-                existing = db.execute("SELECT name,mime,content FROM book_sources WHERE email=? AND id=? ORDER BY position",
-                                      (owner, identifier)).fetchall() if not insert.rowcount else None
-                if record["answers"] != answers or (existing is not None and [tuple(row) for row in existing] != files):
-                    raise RequestError(409, "book_conflict")
-            self.send_json({"id": identifier, "created": record["created"]})
+            self.submit_book(db, owner)
         elif method == "GET":
             identifier, _, action = path.removeprefix("/api/book-briefs/").partition("/")
             if not ORDER_ID.fullmatch(identifier) or action not in ("", "pdf"):
@@ -819,7 +949,7 @@ class Handler(BaseHTTPRequestHandler):
         if mail and mail["state"] == "sending" and mail["updated"] + 180 <= time.time():
             mail["state"] = "uncertain"
         return {**record, "volume": BOOK_VOLUMES[book_volume(record["volume"])][0],
-                "files": [dict(row) for row in source], "mail": mail,
+                "files": [{**row, "name": source_download_name(row["name"], row["mime"])} for row in source], "mail": mail,
                 "history": [{"status": "new", "updated": record["created"]}, *map(dict, history)]}
 
     def admin_book_update(self, db, email, identifier, body):
@@ -915,11 +1045,13 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and path in ("/api/admin/authenticate/begin", "/api/admin/authenticate/finish",
                                           "/api/admin/register/begin", "/api/admin/register/finish"):
             _, _, _, action, stage = path.split("/")
-            operation = keys.begin if stage == "begin" else keys.finish
-            result = operation(db, action, self.body(64 * 1024), session, self.account(db), self.session_token())
+            request = self.body(64 * 1024)
+            identity = (session, self.account(db), self.session_token())
             if stage == "begin":
+                result = keys.begin(db, action, request, *identity, self.client_ip())
                 self.send_json(result)
             else:
+                result = keys.finish(db, action, request, *identity)
                 cookie = f"{name}={result}; Max-Age={ADMIN_SESSION_AGE}{same_site}" if result else None
                 self.send_json({}, cookie=cookie)
             return
@@ -993,7 +1125,9 @@ class Handler(BaseHTTPRequestHandler):
                              (email, identifier, position)).fetchone()
             if not row:
                 raise RequestError(404, "admin_record")
-            self.reply_book_file(row["content"], row["mime"], row["name"])
+            with self.upload_slot():
+                scan_book_sources(self.server.clamd_socket, [tuple(row)])
+                self.reply_book_file(row["content"], row["mime"], source_download_name(row["name"], row["mime"]))
             return
         if path == "/api/admin/pdf":
             row = db.execute("SELECT json_extract(content, '$.pdf') AS pdf FROM orders WHERE email=? AND id=?",
@@ -1043,23 +1177,27 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
         if method == "POST" and path == "/api/text-edit":
-            self.send_json(edit_answers(self.server.polza,self.body(128*1024)))
+            account = self.require_customer()
+            self.send_json(edit_answers(self.server.polza, self.body(128 * 1024),
+                                        reserve=lambda: self.reserve_ai_request(account)))
             return
         if method == "POST" and path == "/api/voice/transcribe":
-            self.transcribe_answer()
+            self.transcribe_answer(self.require_customer())
             return
         if path.startswith("/api/photo-generations/"):
+            account = digest("account:" + self.require_customer())
             parts = path.split("/")[3:]
             access = self.headers.get("X-Newspaper-Generation")
             if not parts or not IDENTIFIER.fullmatch(parts[0]):
                 raise RequestError(404, "missing")
             queue = self.server.videos
             if len(parts)==1 and method=="POST":
-                self.send_json(queue.start(parts[0],access,self.body(BATCH_LIMIT)))
+                with self.upload_slot():
+                    self.send_json(queue.start(parts[0], access, account, self.body(BATCH_LIMIT)))
             elif len(parts)==1 and method=="GET":
-                self.send_json(queue.status(parts[0],access))
+                self.send_json(queue.status(parts[0], access, account))
             elif len(parts)==3 and parts[2]=="video" and method=="GET" and IDENTIFIER.fullmatch(parts[1]):
-                self.reply(200,queue.video(parts[0],access,parts[1]),"video/mp4")
+                self.reply(200, queue.video(parts[0], access, account, parts[1]), "video/mp4")
             else:
                 raise RequestError(404, "missing")
             return
@@ -1083,15 +1221,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC", (account,))
                 self.send_json({"orders": [dict(row) for row in rows]})
             elif (method, path) == ("POST", "/api/orders"):
-                account = self.account(db, required=True)
-                body = self.body(ORDER_LIMIT)
-                if body.get("owner") != account:
-                    raise RequestError(409, "account_changed")
-                order_id, title, theme, content = validate_snapshot(body)
-                with db:
-                    db.execute("INSERT OR IGNORE INTO orders VALUES (?,?,?,?,?,?)",
-                               (account, order_id, title, theme, int(time.time()), content))
-                self.send_json({"id": order_id})
+                self.submit_newspaper(db, self.account(db, required=True))
             elif method == "GET" and path.startswith("/api/orders/") and ORDER_ID.fullmatch(path.rsplit("/",1)[-1]):
                 account = self.account(db, required=True)
                 row = db.execute("SELECT id,title,theme,content FROM orders WHERE email=? AND id=?",
