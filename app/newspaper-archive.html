@@ -11717,6 +11717,28 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
     const landscape = index => photos[index].width/photos[index].height>1.12;
 
+    function closingPage() {
+      newPage('Об этом выпуске');
+      line(margin,114,right,114,accent,theme===1?1.5:1.05);
+      text('ПОДАРОЧНОЕ ИЗДАНИЕ',margin,137,10,accent,true);
+      const title = theme===1 ? name.toLocaleUpperCase('ru') : name;
+      const titleBottom = drawTitle(titlePlan(title,width,theme===1?40:44,24),margin,153,name);
+      const top = titleBottom+38;
+      const artWidth = 196;
+      const artHeight = theme===0 ? artWidth*563/900 : Math.min(380,pageBottom-top-32);
+      const artX = theme===0 ? margin : right-artWidth;
+      const textX = theme===0 ? margin+artWidth+32 : margin;
+      const textWidth = width-artWidth-32;
+      const divider = theme===0 ? textX-16 : artX-16;
+      marks.push({type:theme===0?'scene':'plate',x:artX,y:top,w:artWidth,h:artHeight});
+      const occasionBottom = drawTitle(titlePlan(occasion,textWidth,29,17),textX,top+20,occasion);
+      const creditTop = occasionBottom+48;
+      line(textX,creditTop-22,textX+textWidth,creditTop-22,accent,1);
+      text('Выпуск подготовили',textX,creditTop,11,accent,true);
+      const signatureBottom = drawTitle(titlePlan(sender,textWidth,21,15),textX,creditTop+13,sender);
+      line(divider,top,divider,Math.max(top+artHeight,signatureBottom+10),rule,.65);
+    }
+
     function photoFrame(index,maxWidth,maxHeight) {
       const {width:imageWidth,height:imageHeight} = photos[index];
       const wLimit = Math.min(maxWidth-6,imageWidth*72/photoWarningResolution);
@@ -11767,7 +11789,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
       newPage('Первая полоса');
       const occasionBottom = drawTitle(titlePlan(occasion,width,12),margin,148,occasion);
-      const nameBottom = drawTitle(titlePlan(name,width,55,28),margin,occasionBottom+5,name);
+      const nameBottom = drawTitle(titlePlan(name,width,55,22),margin,occasionBottom+5,name);
       const coverTop = nameBottom+29;
       line(margin,coverTop-9,right,coverTop-9,accent,1.25);
       const coverLimit = 652;
@@ -11776,7 +11798,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       let contentsY = coverTop;
       if (cover<0) {
         if (intro) {
-          coverColumns = 2;
+          coverColumns = intro.length<245 ? 1 : 2;
           coverCopy = copyPlan(intro,width,coverColumns,14);
           coverEnd = drawIntro(coverCopy,margin,coverTop,coverLimit-155,coverColumns);
           contentsY = coverEnd.bottom+22;
@@ -11915,20 +11937,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
       }
 
-      if (pages.length%2) {
-        newPage('Об этом выпуске');
-        const title = titlePlan(name,width,44,24);
-        title.rows.forEach((row,index)=>text(row,(pageWidth-measure(row,title.size,true))/2,
-          165+index*title.leading,title.size,ink,true,index?'':name));
-        const artTop = 188+(title.rows.length-1)*title.leading;
-        const artHeight = 357;
-        framed(-1,margin,artTop,width,artHeight,'scene');
-        const credit = 'Выпуск подготовили';
-        text(credit,(pageWidth-measure(credit,10,true))/2,artTop+artHeight+38,10,accent,true);
-        const signature = titlePlan(sender,width,22);
-        signature.rows.forEach((row,index)=>text(row,(pageWidth-measure(row,signature.size,true))/2,
-          artTop+artHeight+67+index*signature.leading,signature.size,ink,true,index?'':sender));
-      }
+      if (pages.length%2) closingPage();
       return pages;
     }
 
@@ -11957,14 +11966,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const frame = cover>=0 ? photoFrame(cover,width,leadSpace) : {w:width,h:leadSpace};
       framed(cover,margin+(width-frame.w)/2,top+(leadSpace-frame.h)/2,frame.w,frame.h);
     } else if (cover>=0 && landscape(cover) && photos[cover].width*72/photoWarningResolution >= width*.45) {
-      leadCopy = copyPlan(intro,width,2,12.3);
+      const leadColumns = intro.length<245 ? 1 : 2;
+      leadCopy = copyPlan(intro,width,leadColumns,12.3);
       const minPhotoHeight = leadSpace*.60;
-      if (leadCopy.height>leadSpace-minPhotoHeight-14) leadCopy = copyPlan(intro,width,2,12,false,true);
+      if (leadCopy.height>leadSpace-minPhotoHeight-14) leadCopy = copyPlan(intro,width,leadColumns,12,false,true);
       const frame = photoFrame(cover,width,Math.max(minPhotoHeight,leadSpace-leadCopy.height-14));
       framed(cover,margin+(width-frame.w)/2,top,frame.w,frame.h);
-      const {last,bottom} = drawIntro(leadCopy,margin,top+frame.h+14,leadBottom,2);
+      const {last,bottom} = drawIntro(leadCopy,margin,top+frame.h+14,leadBottom,leadColumns);
       briefingsTop = Math.min(briefingsTop,bottom+24);
-      if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:2};
+      if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:leadColumns};
     } else if (cover>=0 || leadCopy.height<=leadSpace-5) {
       const frame = cover>=0 ? photoFrame(cover,width-leadWidth-columnGap,leadSpace)
         : {w:width-leadWidth-columnGap,h:leadSpace};
@@ -12115,7 +12125,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     for (let index=0;index<articleItems.length;index++) {
       const item = articleItems[index];
       const nextItem = articleItems[index+1];
-      if (item.key==='wish' && pages.length===2 && cursor>pageTop) newPage(item.label);
       const isBrief = article=>article && !article.list && article.key!=='wish' &&
         (answers[article.key] || '').length<550 && photoIndex(article.key)<0;
       if (isBrief(item) && isBrief(nextItem)) {
@@ -12145,19 +12154,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
     }
 
-    if (pages.length%2) {
-      const section = 'Об этом выпуске';
-      newPage(section);
-      line(margin,162,right,162,ink,1.4);
-      text('ПОДАРОЧНОЕ ИЗДАНИЕ',margin,186,10,accent,true);
-      const top = drawTitle(titlePlan(name,width,42),margin,203,name)+14;
-      drawTitle(titlePlan(occasion,width,19),margin,top,occasion);
-      framed(-1,margin,top+60,width,380);
-      line(margin,731,right,731,ink,.7);
-      const credit = 'Выпуск подготовили';
-      text(credit,margin,751,10,accent,true);
-      drawTitle(titlePlan(sender,width-measure(credit,10,true)-20,13),margin+measure(credit,10,true)+15,739,sender);
-    }
+    if (pages.length%2) closingPage();
     return pages;
   }
 

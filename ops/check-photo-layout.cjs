@@ -39,6 +39,7 @@ async function issue(browser,origin,data,output,theme,kind,dimensions) {
     await page.goto(origin+'/newspaper#archive');
     await page.locator('[data-catalog-index="'+theme+'"]').click();
     await page.locator('.catalog-create').click();
+    const edge = ['short','long'].includes(kind);
     const mail = await requestMail(page,data,kind+theme+'@example.test');
     await page.locator('#account-code').fill(mail.code);
     await page.locator('#account-code-form button[type=submit]').click();
@@ -51,11 +52,23 @@ async function issue(browser,origin,data,output,theme,kind,dimensions) {
       const choice = choices.nth(kind==='group' && step===0 ? 1 : 0);
       if (await choices.count()) await choice.locator('..').click();
       const cover = heading.includes('зовут героя') || heading.includes('героев на обложке');
-      const story = ['portrait','panorama'].includes(kind) && heading.includes('историей');
+      const story = ['portrait','panorama','long'].includes(kind) && heading.includes('историей');
       for (const input of await field.locator('input[type=text]:visible, textarea:visible').all()) {
         if (story && kind==='panorama') continue;
-        await input.fill(cover ? 'Александра Константиновна Рождественская-Соколова' :
-          story ? 'Вместе мы нашли старую карту и отправились в лес за ёлкой. '.repeat(43) : 'Каждую зиму мы всей семьёй украшаем ёлку и рассказываем истории.');
+        const optional = /Пропустить/.test(await page.locator('#gift-next').innerText());
+        if (kind==='short' && optional) continue;
+        let answer = 'Каждую зиму мы всей семьёй украшаем ёлку и рассказываем истории.';
+        if (heading.includes('От кого') && edge) answer = 'Маша, Алексей и семья Соколовых';
+        else if (cover) answer = edge
+          ? 'Александра Константиновна Рождественская-Соколова-Воронцова'
+          : 'Александра Константиновна Рождественская-Соколова';
+        else if (kind==='short' && !heading.includes('От кого')) answer = 'Зажгли свечи.';
+        else if (story || kind==='long' && !heading.includes('От кого')) {
+          const max = Number(await input.getAttribute('maxlength')) || 1800;
+          const paragraph = 'Вместе мы нашли старую карту и отправились в лес за ёлкой. ';
+          answer = paragraph.repeat(kind==='long' ? Math.ceil(max/paragraph.length) : 43).slice(0,max);
+        }
+        await input.fill(answer);
       }
       if ((cover && dimensions) || story) {
         const [w,h] = story ? [1700,440] : dimensions;
@@ -103,8 +116,10 @@ withDemo(async (browser,origin,data)=>{
   await mkdir('.local-data',{recursive:true});
   const output = await mkdtemp('.local-data/photo-layout-');
   console.log(output);
-  const themes = process.argv[2] === undefined ? [0,1,2] : [Number(process.argv[2])];
-  for (const theme of themes) for (const [kind,size] of Object.entries({portrait:[950,1500],group:[2200,680],panorama:[2400,330],small:[130,96],text:null})) {
+  const themes = process.argv[2] === undefined || process.argv[2]==='all' ? [0,1,2] : [Number(process.argv[2])];
+  const cases = process.argv[3]==='edges' ? {short:null,long:null}
+    : {portrait:[950,1500],group:[2200,680],panorama:[2400,330],small:[130,96],text:null};
+  for (const theme of themes) for (const [kind,size] of Object.entries(cases)) {
     await issue(browser,origin,data,output,theme,kind,size);
   }
 }).catch(error=>{console.error(error);process.exitCode=1;});
