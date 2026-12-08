@@ -1674,8 +1674,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <section class="home-hero wrap" aria-labelledby="gift-picker-title">
     <div data-enter>
       <h1 id="gift-picker-title">Вы нашли идеальный <em>подарок для близких</em></h1>
-      <p>Подарите персональную газету или книгу на заказ. На её страницах — ваши общие истории, фотографии и воспоминания.</p>
-      <a class="home-action" href="#how-it-works">Как получить подарок
+      <p>Подарите персональную газету или книгу на заказ. Посмотрите примеры и выберите оформление. Чтобы создать свой подарок, войдите по электронной почте.</p>
+      <a class="home-action" href="#gifts">Выбрать подарок
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-5-5 5 5 5-5"/></svg>
       </a>
     </div>
@@ -4676,7 +4676,7 @@ html[data-book-route] #storefront {display:none}
     <section class="gift-review" id="gift-review" aria-labelledby="gift-review-title" hidden>
       <h1 id="gift-review-title" tabindex="-1">Проверьте выпуск</h1>
       <p class="gift-hint" id="gift-review-draft-note" role="status" hidden></p>
-      <p class="gift-hint">Polza.ai отредактирует тексты выпуска и сохранит цитаты дословно.</p>
+      <p class="gift-hint" id="gift-edit-mode">Polza.ai отредактирует тексты выпуска и сохранит цитаты дословно.</p>
       <div id="gift-review-materials">
         <dl class="gift-review-answers" id="gift-review-answers"></dl>
         <div class="gift-review-photo-heading">
@@ -4690,7 +4690,7 @@ html[data-book-route] #storefront {display:none}
       <a class="gift-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
       <div class="gift-actions">
         <button class="gift-link" type="button" data-reset-gift-draft hidden>Начать заново</button>
-        <button class="gift-primary" id="gift-build" type="button">Собрать газету <span aria-hidden="true">→</span></button>
+        <button class="gift-primary" id="gift-build" type="button">Собрать и сохранить газету <span aria-hidden="true">→</span></button>
       </div>
     </section>
   </div>
@@ -4730,6 +4730,7 @@ html[data-book-route] #storefront {display:none}
         <button class="gift-link" id="gift-save-order" type="button">Сохранить в аккаунте <span aria-hidden="true">↗</span></button>
         <p class="gift-meta" id="gift-save-status" role="status"></p>
       </section>
+      <a class="gift-link" href="/account" id="gift-account-link">Мои подарки</a>
       <button class="gift-link" type="button" id="gift-edit">Изменить ответы</button>
     </div>
   </div>
@@ -4830,7 +4831,7 @@ html[data-book-route] #storefront {display:none}
       </div></div>
       <dl class="gift-review-answers" id="book-saved-answers"></dl>
       <div class="gift-actions">
-        <button class="gift-link book-back" id="book-saved-back" type="button">К моим заказам</button>
+        <button class="gift-link book-back" id="book-saved-back" type="button">Мои подарки</button>
         <a class="gift-primary book-next" href="/">На главную</a>
       </div>
     </section>
@@ -4856,12 +4857,12 @@ html[data-book-route] #storefront {display:none}
     <form class="account-form" id="account-email-form" data-account-panel="email" hidden>
       <p id="account-email-hint"></p>
       <label for="account-email">Электронная почта</label>
-      <input id="account-email" type="email" autocomplete="email" placeholder="name@example.ru" maxlength="254" required>
+      <input id="account-email" aria-describedby="account-email-hint" type="email" autocomplete="email" placeholder="name@example.ru" maxlength="254" required>
       <button class="gift-primary" type="submit">Отправить письмо <span aria-hidden="true">→</span></button>
       <a class="gift-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
     </form>
     <form class="account-form" id="account-code-form" data-account-panel="code" hidden>
-      <p>Откройте письмо на <strong id="account-address"></strong> и введите код или перейдите по ссылке из письма.</p>
+      <p>Откройте письмо на <strong id="account-address"></strong> и введите восемь цифр здесь. Если открыли ссылку в другой вкладке, после входа вернитесь сюда.</p>
       <label for="account-code">Код из письма</label>
       <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
       <button class="gift-primary" type="submit">Войти <span aria-hidden="true">→</span></button>
@@ -10550,7 +10551,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const subject = subjectChoices.some(({value})=>value===saved.subject) ? saved.subject : undefined;
       const occasionType = Object.hasOwn(occasions,saved.occasionType) ? saved.occasionType : undefined;
       const lastStep = questionnaireSteps({subject,occasionType}).length - 1;
-      return {...initial, subject, occasionType, customOccasion:saved.customOccasion,
+      return {...initial, saveId:saved.saveId, subject, occasionType, customOccasion:saved.customOccasion,
         answers:saved.answers ?? {}, choices:saved.choices ?? {},
         step:Number.isInteger(saved.step) ? clamp(saved.step,0,lastStep) : 0,
         editing:saved.editing===true, view:saved.view==='review' && lastStep>1 ? 'review' : 'questions'};
@@ -10576,7 +10577,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const {answers, choices, subject, occasionType, customOccasion, view, editing} = draft;
     try {
       localStorage.setItem(draftKey(theme),JSON.stringify({answers, choices, subject, occasionType, customOccasion,
-        step:draft.step, editing, view:view==='ready' ? 'review' : view}));
+        step:draft.step, saveId:draft.saveId, editing, view:view==='ready' ? 'review' : view}));
       draft.textStorageFailed = false;
     } catch {
       draft.textStorageFailed = true;
@@ -11428,9 +11429,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     field.append(container);
   }
 
-  function selectedPhotos(onlyAnswered=false) {
+  function selectedPhotos() {
     return steps.flatMap(item=>{
-      if (!item.photo || onlyAnswered && !printText(answerValue(item))) return [];
+      if (!item.photo) return [];
       const photo = draft.photos.find(photo=>photo.slot===item.storage);
       return photo ? [photo] : [];
     });
@@ -11476,7 +11477,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   function renderReviewPhotos() {
     const gallery = byId('review-photos');
-    const photos = selectedPhotos(true);
+    const photos = selectedPhotos();
     const printChecks = photoPrintChecks(photos);
     byId('review-photo-note').hidden = !photos.length;
     gallery.replaceChildren(...photos.map((photo,index)=>{
@@ -11582,9 +11583,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const columnGap = theme===1 ? 15 : 21;
     const pageTop = 79, pageBottom = 766;
     const pages = [];
-    const illustratedSpreads = new Set();
-    const articleItems = steps.filter(item=>item.article && answers[item.key]);
-    const {name,occasion,intro='',sender} = answers;
+
+    const articleItems = steps.filter(item=>item.article &&
+      (answers[item.key] || photos.some(photo=>photo.question===item.key)));
+    const {name,occasion,sender} = answers;
+    // In demo and unedited drafts the questionnaire may have no separate lead.
+    const firstArticle = articleItems.find(item=>answers[item.key] && !item.list && !item.summary);
+    const leadText = firstArticle ? answers[firstArticle.key].trim() : '';
+    const intro = answers.intro || (leadText.length<=230 ? leadText :
+      leadText.slice(0,228).replace(/\s+\S*$/u,'')+'…');
     let marks, cursor;
 
     function measure(value,size,bold=false) {
@@ -11659,7 +11666,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
       }
       const rowsPerColumn = Math.max(initial?2:1,Math.ceil(rows.length/columns));
-      return {value,rows,rowsPerColumn,leading,size,initial,initialSize,inset,columnWidth,
+      return {value,rows,rowsPerColumn,leading,size,initial,initialSize,inset,columnWidth,columns,
         height:size+(rowsPerColumn-1)*leading+4};
     }
 
@@ -11679,9 +11686,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
       return bottom;
     }
-
-    const spread = () => Math.floor((pages.length-2)/2);
-    const canPlacePhoto = () => !illustratedSpreads.has(spread());
 
     function newPage(section) {
       marks = [];
@@ -11704,19 +11708,42 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       cursor=pageTop;
     }
 
-    function framed(image,x,y,w,h,illustration='plate',crop=false) {
+    function framed(image,x,y,w,h,illustration='plate') {
       rect(x,y,w,h,wash);
-      marks.push(image>=0 ? {type:'photo',index:image,x:x+3,y:y+3,w:w-6,h:h-6,crop}
+      marks.push(image>=0 ? {type:'photo',index:image,x:x+3,y:y+3,w:w-6,h:h-6}
         : {type:illustration,x:x+3,y:y+3,w:w-6,h:h-6});
       line(x,y+h,x+w,y+h,ink,.62);
-      if (image>=0) illustratedSpreads.add(spread());
     }
 
     const landscape = index => photos[index].width/photos[index].height>1.12;
 
+    function closingPage() {
+      newPage('Об этом выпуске');
+      line(margin,114,right,114,accent,theme===1?1.5:1.05);
+      text('ПОДАРОЧНОЕ ИЗДАНИЕ',margin,137,10,accent,true);
+      const title = theme===1 ? name.toLocaleUpperCase('ru') : name;
+      const titleBottom = drawTitle(titlePlan(title,width,theme===1?40:44,24),margin,153,name);
+      const top = titleBottom+38;
+      const artWidth = 196;
+      const artHeight = theme===0 ? artWidth*563/900 : Math.min(380,pageBottom-top-32);
+      const artX = theme===0 ? margin : right-artWidth;
+      const textX = theme===0 ? margin+artWidth+32 : margin;
+      const textWidth = width-artWidth-32;
+      const divider = theme===0 ? textX-16 : artX-16;
+      marks.push({type:theme===0?'scene':'plate',x:artX,y:top,w:artWidth,h:artHeight});
+      const occasionBottom = drawTitle(titlePlan(occasion,textWidth,29,17),textX,top+20,occasion);
+      const creditTop = occasionBottom+48;
+      line(textX,creditTop-22,textX+textWidth,creditTop-22,accent,1);
+      text('Выпуск подготовили',textX,creditTop,11,accent,true);
+      const signatureBottom = drawTitle(titlePlan(sender,textWidth,21,15),textX,creditTop+13,sender);
+      line(divider,top,divider,Math.max(top+artHeight,signatureBottom+10),rule,.65);
+    }
+
     function photoFrame(index,maxWidth,maxHeight) {
       const {width:imageWidth,height:imageHeight} = photos[index];
-      const {w,h} = fitImage({x:0,y:0,w:maxWidth-6,h:maxHeight-6},imageWidth,imageHeight);
+      const wLimit = Math.min(maxWidth-6,imageWidth*72/photoWarningResolution);
+      const hLimit = Math.min(maxHeight-6,imageHeight*72/photoWarningResolution);
+      const {w,h} = fitImage({x:0,y:0,w:wLimit,h:hLimit},imageWidth,imageHeight);
       return {w:w+6,h:h+6};
     }
 
@@ -11739,7 +11766,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const cover = photoIndex('name');
       const hasPhoto = () => marks.some(mark=>mark.type==='photo');
 
-      function coverContents(x,y,w,stacked=false) {
+      function coverContents(x,y,w,stacked=false,withExcerpts=false) {
         line(x,y,x+w,y,accent,1.1);
         text('В ЭТОМ ВЫПУСКЕ',x,y+19,9,accent,true);
         const gap = stacked ? 0 : gutter;
@@ -11750,21 +11777,38 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           if (index && !stacked) line(left-gap/2,headingTop,left-gap/2,headingTop+43);
           const heading = headlineFor(item);
           const bottom = drawTitle(titlePlan(heading,slot,15),left,headingTop,heading);
-          if (stacked) headingTop = bottom+9;
+          if (withExcerpts) {
+            const rows = wrap(answers[item.key] || '',w,13).filter(Boolean);
+            const excerpt = rows.slice(0,2);
+            if (rows.length>2) excerpt[1] = excerpt[1].replace(/\s*\S+$/u,'')+'…';
+            excerpt.forEach((row,i)=>text(row,left,bottom+18+i*17,13,ink));
+            headingTop = bottom+34+excerpt.length*17;
+          } else if (stacked) headingTop = bottom+9;
         }
       }
 
       newPage('Первая полоса');
       const occasionBottom = drawTitle(titlePlan(occasion,width,12),margin,148,occasion);
-      const nameBottom = drawTitle(titlePlan(name,width,55,28),margin,occasionBottom+5,name);
+      const nameBottom = drawTitle(titlePlan(name,width,55,22),margin,occasionBottom+5,name);
       const coverTop = nameBottom+29;
       line(margin,coverTop-9,right,coverTop-9,accent,1.25);
       const coverLimit = 652;
       let coverCopy, coverEnd, coverColumns;
       let contentsBesidePhoto = false;
-      if (cover>=0 && !landscape(cover)) {
+      let contentsY = coverTop;
+      if (cover<0) {
+        if (intro) {
+          coverColumns = intro.length<245 ? 1 : 2;
+          coverCopy = copyPlan(intro,width,coverColumns,14);
+          coverEnd = drawIntro(coverCopy,margin,coverTop,coverLimit-155,coverColumns);
+          contentsY = coverEnd.bottom+22;
+        }
+        coverContents(margin,contentsY,width,true,contentsY<400);
+        contentsBesidePhoto = true;
+      } else if (!landscape(cover) || photos[cover].width*72/photoWarningResolution < width*.45) {
         const frame = photoFrame(cover,width*.46,coverLimit-coverTop);
         framed(cover,margin,coverTop,frame.w,frame.h);
+        contentsY = coverTop+frame.h+20;
         const left = margin+frame.w+gutter;
         const available = width-frame.w-gutter;
         if (intro) {
@@ -11783,13 +11827,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           coverColumns = intro.length<245 ? 1 : 2;
           coverCopy = copyPlan(intro,width,coverColumns,13);
         }
-        const imageHeight = coverCopy ? Math.min(cover>=0?276:326,Math.max(150,coverLimit-coverTop-coverCopy.height-19))
+        const imageHeight = coverCopy ? Math.min(276,Math.max(150,coverLimit-coverTop-coverCopy.height-19))
           : coverLimit-coverTop;
-        const frame = cover>=0 ? photoFrame(cover,width,imageHeight) : {w:width,h:imageHeight};
-        framed(cover,margin+(width-frame.w)/2,coverTop,frame.w,frame.h,'scene');
+        const frame = photoFrame(cover,width,imageHeight);
+        framed(cover,margin+(width-frame.w)/2,coverTop,frame.w,frame.h);
+        contentsY = coverTop+frame.h+20;
         if (coverCopy) coverEnd = drawIntro(coverCopy,margin,coverTop+frame.h+16,coverLimit,coverColumns);
       }
-      if (!contentsBesidePhoto) coverContents(margin,672,width);
+      if (!contentsBesidePhoto) coverContents(margin,Math.min(672,Math.max(contentsY,coverEnd?.bottom+20 || 0)),width);
 
       newPage('Истории выпуска');
       let first = coverEnd?.last ?? 0;
@@ -11802,7 +11847,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (first<coverCopy.rows.length) newPage('Истории выпуска');
       }
 
-      const shortStory = item=>item && !item.list && answers[item.key].length<=460;
+      const shortStory = item=>item && !item.list && (answers[item.key] || '').length<=460;
       for (let index=0;index<stories.length;index++) {
         const item = stories[index];
         const next = stories[index+1];
@@ -11892,20 +11937,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
       }
 
-      if (pages.length%2) {
-        newPage('Об этом выпуске');
-        const title = titlePlan(name,width,44,24);
-        title.rows.forEach((row,index)=>text(row,(pageWidth-measure(row,title.size,true))/2,
-          165+index*title.leading,title.size,ink,true,index?'':name));
-        const artTop = 188+(title.rows.length-1)*title.leading;
-        const artHeight = 357;
-        framed(-1,margin,artTop,width,artHeight,'scene');
-        const credit = 'Выпуск подготовили';
-        text(credit,(pageWidth-measure(credit,10,true))/2,artTop+artHeight+38,10,accent,true);
-        const signature = titlePlan(sender,width,22);
-        signature.rows.forEach((row,index)=>text(row,(pageWidth-measure(row,signature.size,true))/2,
-          artTop+artHeight+67+index*signature.leading,signature.size,ink,true,index?'':sender));
-      }
+      if (pages.length%2) closingPage();
       return pages;
     }
 
@@ -11924,7 +11956,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     line(margin,top,right,top,ink,.85);
     top += 13;
     const cover = photoIndex('name');
-    const briefingsTop = 656;
+    let briefingsTop = 656;
     const leadBottom = briefingsTop-19;
     const leadSpace = leadBottom-top;
     let introRemainder;
@@ -11933,30 +11965,33 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (!leadCopy) {
       const frame = cover>=0 ? photoFrame(cover,width,leadSpace) : {w:width,h:leadSpace};
       framed(cover,margin+(width-frame.w)/2,top+(leadSpace-frame.h)/2,frame.w,frame.h);
-    } else if (cover>=0 && landscape(cover)) {
-      leadCopy = copyPlan(intro,width,2,12.3);
+    } else if (cover>=0 && landscape(cover) && photos[cover].width*72/photoWarningResolution >= width*.45) {
+      const leadColumns = intro.length<245 ? 1 : 2;
+      leadCopy = copyPlan(intro,width,leadColumns,12.3);
       const minPhotoHeight = leadSpace*.60;
-      if (leadCopy.height>leadSpace-minPhotoHeight-14) leadCopy = copyPlan(intro,width,2,12,false,true);
+      if (leadCopy.height>leadSpace-minPhotoHeight-14) leadCopy = copyPlan(intro,width,leadColumns,12,false,true);
       const frame = photoFrame(cover,width,Math.max(minPhotoHeight,leadSpace-leadCopy.height-14));
       framed(cover,margin+(width-frame.w)/2,top,frame.w,frame.h);
-      const {last} = drawIntro(leadCopy,margin,top+frame.h+14,leadBottom,2);
-      if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:2};
+      const {last,bottom} = drawIntro(leadCopy,margin,top+frame.h+14,leadBottom,leadColumns);
+      briefingsTop = Math.min(briefingsTop,bottom+24);
+      if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:leadColumns};
     } else if (cover>=0 || leadCopy.height<=leadSpace-5) {
       const frame = cover>=0 ? photoFrame(cover,width-leadWidth-columnGap,leadSpace)
         : {w:width-leadWidth-columnGap,h:leadSpace};
       const {w:photoWidth,h:height} = frame;
       leadWidth = width-photoWidth-columnGap;
-      const photoLeft = theme===0 ? margin : margin+leadWidth+columnGap;
-      const textLeft = theme===0 ? photoLeft+photoWidth+columnGap : margin;
+      const photoLeft = margin+leadWidth+columnGap;
+      const textLeft = margin;
       framed(cover,photoLeft,top,photoWidth,height);
       if (cover>=0) leadCopy = copyPlan(intro,leadWidth,1,13.3);
       if (leadCopy.height>leadSpace) leadCopy = copyPlan(intro,leadWidth,1,12.3,false,true);
       const {last,bottom:leadEnd} = drawIntro(leadCopy,textLeft,top,leadBottom,1);
       if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:1};
-      const separator = theme===0 ? textLeft-columnGap/2 : photoLeft-columnGap/2;
+      const separator = photoLeft-columnGap/2;
       line(separator,top,separator,Math.max(top+height,leadEnd));
       const quote = [answers.memory,answers.ritual,answers.achievement,answers.wish]
         .flatMap(value=>value?.match(/«[^«»\r\n]{12,140}»/gu) ?? [])[0];
+      if (cover>=0) briefingsTop = Math.min(briefingsTop,Math.max(top+height,leadEnd)+30);
       if (quote && leadEnd+94<briefingsTop) {
         const pull = titlePlan(quote,leadWidth,19,12);
         if (leadEnd+62+pull.size+(pull.rows.length-1)*pull.leading<briefingsTop) {
@@ -11999,11 +12034,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const pad = note ? 13 : 0;
       w -= 2*pad;
       const title = titlePlan(theme===1?heading.toLocaleUpperCase('ru'):heading,w,narrow?(featured?30:24):theme===2?37:34);
-      const value = answers[item.key];
-      const crop = christmas && item.key==='memory' && photo>=0;
-      const sidePhoto = photo>=0 && !crop && !landscape(photo) && value.length<=1000 && (!christmas || !narrow && !dense);
+      const value = answers[item.key] || '';
+      const sidePhoto = photo>=0 && value && !landscape(photo) && value.length<=1000 && (!christmas || !narrow && !dense);
       const frame = photo>=0
-        ? crop ? {w,h:Math.min(w*10/16,230),crop} : sidePhoto ? photoFrame(photo,(w-columnGap)*.48,christmas?250:315)
+        ? sidePhoto ? photoFrame(photo,(w-columnGap)*.48,christmas?250:315)
           : photoFrame(photo,w,christmas?(featured?177:230):295)
         : null;
       const short = !item.list && value.length<155;
@@ -12027,7 +12061,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (frame) {
         const photoX = sidePhoto ? x+copyWidth+columnGap : x+(w-frame.w)/2;
         if (sidePhoto) line(photoX-columnGap/2,y+bodyTop,photoX-columnGap/2,y+bodyTop+frame.h);
-        framed(photo,photoX,y+bodyTop,frame.w,frame.h,'plate',frame.crop);
+        framed(photo,photoX,y+bodyTop,frame.w,frame.h);
       }
     }
 
@@ -12052,7 +12086,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     function continueArticle(plan) {
       const {item,copy,copyTop,closing} = plan;
       const capacity = Math.max(2,Math.floor((pageBottom-cursor-copyTop-copy.size-8)/copy.leading));
-      const columns = theme===1 && !item.summary && copy.value.length>=620 ? 3 : 2;
+      const {columns} = copy;
       let first = 0;
       while (first<copy.rows.length) {
         const top = first ? pageTop+32 : cursor+copyTop;
@@ -12075,17 +12109,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
     }
 
-    function photoPage(item,index) {
-      newPage(item.label);
-      text('ФОТОХРОНИКА',margin,pageTop+11,10,accent,true);
-      const heading = headlineFor(item);
-      const start = drawTitle(titlePlan(heading,width,32),margin,pageTop+21,heading)+17;
-      const frame = photoFrame(index,width,pageBottom-start-73);
-      framed(index,margin+(width-frame.w)/2,start,frame.w,frame.h);
-      const note = titlePlan(name,width,14);
-      cursor = drawTitle(note,margin,start+frame.h+13,name)+20;
-    }
-
     newPage(introRemainder ? 'Первая полоса' : articleItems[0]?.label ?? 'Материалы выпуска');
     if (introRemainder) {
       const {copy,columns} = introRemainder;
@@ -12102,9 +12125,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     for (let index=0;index<articleItems.length;index++) {
       const item = articleItems[index];
       const nextItem = articleItems[index+1];
-      if (item.key==='wish' && pages.length===2 && cursor>pageTop) newPage(item.label);
       const isBrief = article=>article && !article.list && article.key!=='wish' &&
-        answers[article.key].length<550 && photoIndex(article.key)<0;
+        (answers[article.key] || '').length<550 && photoIndex(article.key)<0;
       if (isBrief(item) && isBrief(nextItem)) {
         const half = (width-columnGap)/2;
         const left = planArticle(item,half,-1,true);
@@ -12120,35 +12142,19 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
 
       const indexOfPhoto = photoIndex(item.key);
-      if (indexOfPhoto>=0 && !canPlacePhoto()) newPage(item.label);
-      let plan = planArticle(item,width,canPlacePhoto()?indexOfPhoto:-1);
-      if (plan.height+cursor>pageBottom && cursor>pageTop) {
-        newPage(item.label);
-        plan = planArticle(item,width,canPlacePhoto()?indexOfPhoto:-1);
-      }
-      if (cursor+plan.height>pageBottom && plan.photo>=0) plan = planArticle(item,width);
-      if (cursor+plan.height>pageBottom) plan = planArticle(item,width,-1,false,true);
+      let plan = planArticle(item,width,indexOfPhoto);
+      const anotherPhoto = indexOfPhoto>=0 && marks.some(mark=>mark.type==='photo');
+      if (anotherPhoto || (cursor>pageTop && cursor+plan.height>pageBottom &&
+          (plan.height<=pageBottom-pageTop || cursor+plan.copyTop+plan.copy.leading*6>pageBottom))) newPage(item.label);
+      if (cursor+plan.height>pageBottom) plan = planArticle(item,width,indexOfPhoto,false,true);
       if (cursor+plan.height>pageBottom) continueArticle(plan);
       else {
         drawArticle(plan,margin,cursor,width);
         cursor+=plan.height+22;
       }
-      if (indexOfPhoto>=0 && plan.photo<0) photoPage(item,indexOfPhoto);
     }
 
-    if (pages.length%2) {
-      const section = 'Об этом выпуске';
-      newPage(section);
-      line(margin,162,right,162,ink,1.4);
-      text('ПОДАРОЧНОЕ ИЗДАНИЕ',margin,186,10,accent,true);
-      const top = drawTitle(titlePlan(name,width,42),margin,203,name)+14;
-      drawTitle(titlePlan(occasion,width,19),margin,top,occasion);
-      framed(-1,margin,top+60,width,380);
-      line(margin,731,right,731,ink,.7);
-      const credit = 'Выпуск подготовили';
-      text(credit,margin,751,10,accent,true);
-      drawTitle(titlePlan(sender,width-measure(credit,10,true)-20,13),margin+measure(credit,10,true)+15,739,sender);
-    }
+    if (pages.length%2) closingPage();
     return pages;
   }
 
@@ -12177,13 +12183,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   function photoPlacement(mark,width,height) {
-    if (!mark.crop) {
-      return {bounds:fitImage(mark,width,height),source:{x:0,y:0,w:width,h:height}};
-    }
-    const scale = Math.max(mark.w/width,mark.h/height);
-    const w = mark.w/scale;
-    const h = mark.h/scale;
-    return {bounds:mark,source:{x:(width-w)/2,y:(height-h)/2,w,h}};
+    return {bounds:fitImage(mark,width,height),source:{x:0,y:0,w:width,h:height}};
   }
 
   function photoPrintChecks(photos) {
@@ -12278,7 +12278,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             const right = Math.floor((fitted.x+fitted.w)*previewScale);
             const bottom = Math.floor((fitted.y+fitted.h)*previewScale);
             if (right>left && bottom>top) {
-              livingFrame = {x:left,y:top,w:right-left,h:bottom-top,...(mark.crop && {crop:true})};
+              livingFrame = {x:left,y:top,w:right-left,h:bottom-top};
               motionVideo = {file,grayscale:theme!==0};
             }
           }
@@ -12626,7 +12626,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     return result;
   }
 
-  async function buildIssue(retry=false) {
+  async function buildIssue(retry=false, owner) {
     if (busy || review.hidden) return;
     const incomplete = steps.findIndex(item=>!item.optional && !printText(answerValue(item)));
     if (incomplete>=0) {
@@ -12634,7 +12634,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       showAnswerError('Заполните ответ перед сборкой.');
       return;
     }
-    const photos = selectedPhotos(true);
+    const photos = selectedPhotos();
     setBusy(true);
     generation.removeAttribute('data-error');
     const ink = startGenerationInk(photos.length);
@@ -12649,14 +12649,22 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     try {
       await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
       const edited = await editIssueAnswers();
-      if (photos.length) {
+      let staticFallback = false;
+      if (photos.length && !edited.demo) {
         generationProgress(photos,[],ink);
-        await generatePhotoVideos(photos,retry===true,ink);
+        try {
+          await generatePhotoVideos(photos,retry===true,ink);
+        } catch {
+          staticFallback = true;
+        }
       }
       byId('generation-status').textContent = 'Вёрстаем страницы и готовим PDF…';
       ink.layout(0,1);
       const issue = await renderIssue(edited.answers,photos,ink.layout);
       issue.unchangedAnswers = edited.unchanged;
+      issue.demo = edited.demo;
+      issue.staticFallback = staticFallback;
+      issue.saveId = draft.saveId;
       preparePrintGuide(issue);
       if (draft.issue) {
         URL.revokeObjectURL(draft.issue.url);
@@ -12668,6 +12676,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       generation.close();
       showIssue(issue);
       moveIntoView(result,1);
+      await window.giftAccount.saveBuilt(issue,()=>exportIssue(issue,issueSlugs[theme]),owner);
     } catch (reason) {
       ink.stop();
       generation.setAttribute('data-error','');
@@ -12678,7 +12687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       byId('generation-retry').hidden = reason.message==='receipt_unknown';
       byId('generation-title').focus();
     } finally {
-      build.textContent = 'Собрать газету';
+      build.textContent = 'Собрать и сохранить газету';
       setBusy(false);
     }
   }
@@ -12686,7 +12695,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   async function requestIssueBuild(retry=false) {
     if (busy || review.hidden) return;
     if (generation.open) generation.close();
-    try { await window.giftAccount.withCustomerAccount(()=>buildIssue(retry)); }
+    draft.saveId ||= crypto.randomUUID();
+    storeDraft();
+    try { await window.giftAccount.withCustomerAccount(owner=>buildIssue(retry,owner)); }
     catch {
       byId('review-error').textContent = 'Не удалось проверить вход. Попробуйте ещё раз.';
       build.focus();
@@ -12696,9 +12707,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function showIssue(issue) {
     stopQuestionTransition();
     setView('ready');
+    byId('result-title').textContent = draft.saved || issue.savedFor ? 'Газета готова' : 'Предпросмотр выпуска';
     byId('issue-name').textContent = issue.name;
     const editNote = byId('text-edit-note');
-    editNote.hidden = !issue.unchangedAnswers?.length;
+    editNote.hidden = !issue.staticFallback && !issue.demo && !issue.unchangedAnswers?.length;
+    editNote.textContent = issue.staticFallback ? 'Анимация недоступна. Исходные фотографии сохранены в выпуске.' : issue.demo ? 'Демовыпуск: исходный текст и фотографии без внешней обработки.' : 'Некоторые ответы вошли в газету без редакторских правок.';
     byId('ready-theme').textContent = TITLES[theme];
     byId('ready-cover').src = issue.cover;
     byId('print-format').textContent = `Формат А4 · ${pageCountText(issue.previews.length)}`;
@@ -12797,7 +12810,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   window.giftStudio = {
-    open:openStudio, close:closeStudio,
+    open(requestedTransition) {
+      if (pendingSaved) return openStudio(requestedTransition);
+      const route = location.hash;
+      window.giftAccount.enterForm(()=>{
+        if (location.hash===route) openStudio(requestedTransition);
+      },()=>navigate(issuePath(editionIndex)));
+    },
+    close:closeStudio,
     openSaved:openSavedIssue,
     loadFonts, addVoiceControl,
     cancelVoice(){activeVoice?.cancel();},
@@ -12834,7 +12854,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     build.focus();
   });
   byId('review-edit-cover').addEventListener('click',()=>reviewEdit(steps.findIndex(item=>item.key==='name')));
-  byId('edit').addEventListener('click',()=>showReview(true));
+  byId('edit').addEventListener('click',()=>{
+    if (draft.issue?.savedFor) draft.saveId = null;
+    showReview(true);
+  });
   byId('save-order').addEventListener('click',()=>{
     const issue = draft.issue;
     const slug = issueSlugs[theme];
@@ -12874,7 +12897,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   const panels = [...dialog.querySelectorAll('[data-account-panel]')];
   let available = false, session, panel, locked = false, saving = false;
   let address, challenge, linkProof, pendingSave, pendingAccountAction;
-  let checkingSession = false;
+  let checkingSession = false, cancelEntry;
   const bookRoute = document.documentElement.hasAttribute('data-book-route');
   const requestedOrder = new URLSearchParams(location.search).get('order');
   const directIssue = !bookRoute && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedOrder || '') ? requestedOrder : '';
@@ -12931,6 +12954,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       : pendingSave
         ? 'Войдите по почте, чтобы сохранить готовый выпуск.'
         : 'Пришлём письмо со ссылкой и кодом для входа.';
+    node('email-hint').textContent += ' Один вход для новых и постоянных клиентов. Подарок будет доступен в личном кабинете.';
     showPanel('email','Войти по почте','email');
   }
 
@@ -12957,7 +12981,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const volume = new URLSearchParams(location.search).get('volume');
     const order = new URLSearchParams(location.search).get('order');
     const destination = bookRoute ? {returnTo:'book', volume:volume || undefined, order:order || undefined}
-      : directIssue ? {returnTo:'newspaper', order:directIssue} : {};
+      : directIssue ? {returnTo:'newspaper', order:directIssue}
+      : {returnTo:'newspaper', edition:location.hash.split('/')[2]};
     const result = await api('/login/request',{email, ...destination});
     address = email;
     challenge = result.challenge;
@@ -13018,21 +13043,33 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   function showSavedStatus(issue) {
     saveButton.disabled = saving;
     saveStatus.textContent = issue.savedFor && issue.savedFor===session?.email
-      ? 'Выпуск сохранён в «Моих газетах».' : '';
+      ? 'Выпуск сохранён в личном кабинете.' : '';
+    saveButton.hidden = Boolean(issue.savedFor && issue.savedFor===session?.email);
   }
 
   async function saveOrder(job) {
     if (saving) return;
     saving = true;
-    const owner = session.email;
+    const owner = job.owner || session.email;
     saveButton.disabled = true;
     saveStatus.textContent = 'Сохраняем выпуск…';
     try {
-      await api('/orders',{...await job.exportIssue(),owner});
+      const payload = await job.exportIssue();
+      try {
+        await api('/orders',{...payload,owner});
+      } catch (reason) {
+        if (reason.message !== 'order_conflict') throw reason;
+        // Another tab may already have saved this draft with a different PDF timestamp.
+        const existing = await api('/orders/'+encodeURIComponent(payload.id));
+        location.assign('/newspaper?order='+encodeURIComponent(existing.id)+'#archive');
+        return;
+      }
+      history.replaceState(null,'','/newspaper?order='+encodeURIComponent(payload.id)+'#archive');
       job.issue.savedFor = owner;
+      document.getElementById('gift-result-title').textContent = 'Газета готова';
       showSavedStatus(job.issue);
     } catch (reason) {
-      saveStatus.textContent = message(reason);
+      saveStatus.textContent = 'Сохранение не подтверждено. ' + message(reason);
     } finally {
       saving = false;
       saveButton.disabled = false;
@@ -13040,6 +13077,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   async function afterLogin() {
+    cancelEntry = null;
     if (pendingAccountAction) {
       const action = pendingAccountAction;
       pendingAccountAction = null;
@@ -13048,6 +13086,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       return;
     }
     if (bookRoute) {
+      dialog.close();
+      return;
+    }
+    if (!pendingSave && linkProof && location.hash.endsWith('/create')) {
       dialog.close();
       return;
     }
@@ -13061,6 +13103,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   window.giftAccount = {
     get available(){return available;},
     get signedIn(){return Boolean(session?.email);},
+    async enterForm(open, cancel) {
+      cancelEntry = cancel;
+      pendingAccountAction = open;
+      if (linkProof) return;
+      try {
+        session = await api('/session');
+        if (pendingAccountAction !== open) return;
+        if (!session.email) return emailForm();
+        pendingAccountAction = null;
+        cancelEntry = null;
+        await open();
+      } catch {
+        session ||= {};
+        emailForm();
+        node('status').textContent = 'Не удалось открыть анкету. Проверьте соединение и войдите по почте.';
+      }
+    },
     async withCustomerAccount(action) {
       if (locked || checkingSession) return;
       checkingSession = true;
@@ -13071,6 +13130,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       emailForm();
     },
     showSavedStatus,
+    saveBuilt(issue,exportIssue,owner) { return saveOrder({issue,exportIssue,owner}); },
     async save(issue,exportIssue) {
       if (saving || locked) return;
       const job = {issue,exportIssue};
@@ -13078,7 +13138,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       saveButton.disabled = true;
       let refreshed;
       try { refreshed = await api('/session'); }
-      catch (reason) { saveStatus.textContent = message(reason); }
+      catch (reason) { saveStatus.textContent = 'Сохранение не подтверждено. ' + message(reason); }
       finally { saving = false; saveButton.disabled = false; }
       if (!refreshed) return;
       session = refreshed;
@@ -13095,6 +13155,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     pendingAccountAction = null;
     linkProof = null;
     codeInput.value = '';
+    const cancel = cancelEntry;
+    cancelEntry = null;
+    cancel?.();
   });
   node('email-form').addEventListener('submit',event=>{
     event.preventDefault();
@@ -13136,7 +13199,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const incoming = /^#\/login\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{43})$/.exec(location.hash);
     if (!incoming) return;
     linkProof = {challenge:incoming[1],link:incoming[2]};
-    const restore = bookRoute ? '' : previousHash.startsWith('#/issue/') ? previousHash : '#archive';
+    const edition = new URLSearchParams(location.search).get('edition');
+    const restore = bookRoute ? '' : issueSlugs.includes(edition) ? issuePath(issueSlugs.indexOf(edition),true)
+      : previousHash.startsWith('#/issue/') ? previousHash : '#archive';
     history.replaceState(null,'',location.pathname+location.search+restore);
     if (restore === '#archive') archive.scrollIntoView({behavior:'instant'});
     if (available) showPanel('link','Вход по письму');
@@ -13146,6 +13211,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   api('/session').then(result=>{
     session = result;
     available = true;
+    if (result.demo) {
+      document.getElementById('gift-edit-mode').textContent = 'Деморежим: газета соберётся из ваших ответов и фотографий без внешней обработки.';
+      document.getElementById('gift-review-photo-note').textContent = 'В демоверсии фотографии останутся неподвижными.';
+    }
     if (linkProof) showPanel('link','Вход по письму');
     else if (directIssue) inDialog(()=>session.email ? openDirectOrder() : emailForm());
   }).catch(()=>{});
@@ -13874,7 +13943,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   function saved(data, createdNow) {
     visibleOrder = data.id;
-    node('saved-title').textContent = createdNow ? 'Заказ принят' : data.answers.hero;
+    node('saved-title').textContent = createdNow ? 'Заявка на книгу принята' : data.answers.hero;
     node('saved-hint').textContent = 'Заказ от ' + dateFormat.format(new Date(data.created * 1000)) + '.';
     renderDelivery(data);
     renderAnswers(node('saved-answers'),data.answers);
@@ -13912,6 +13981,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       step = 0;
       id = '';
       saveDraft();
+      history.replaceState(null,'','/book?'+new URLSearchParams({volume:currentVolume,order:receipt.id}));
       saved(record,true);
     } catch (reason) {
       node('save-error').textContent = status(reason);
@@ -14006,6 +14076,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     node('save-error').textContent = '';
     save.disabled = true;
     try {
+      id ||= crypto.randomUUID();
+      saveDraft();
       await window.giftAccount.withCustomerAccount(saveAnswers);
     } catch (reason) {
       node('save-error').textContent = status(reason);
@@ -14013,7 +14085,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (!busy) save.disabled = false;
     }
   });
-  node('saved-back').addEventListener('click',showHistory);
+  node('saved-back').addEventListener('click',()=>location.assign('/account'));
   document.addEventListener('visibilitychange',refreshVisibleOrder);
   setInterval(refreshVisibleOrder,15000);
   node('history-back').addEventListener('click',() => {
@@ -14023,16 +14095,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   pane.querySelector('.gift-scene').style.setProperty('--studio-scene','url("' + ISSUE_ART[2].scene + '")');
   studio.loadFonts().catch(() => {});
-  restoreDraft();
-  if (screen === 'review') review(false);
-  else renderStep({focus:false});
   const directOrder = new URLSearchParams(location.search).get('order');
-  if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directOrder || '')) {
-    window.giftAccount.withCustomerAccount(async () => {
+  window.giftAccount.enterForm(async () => {
+    pane.hidden = false;
+    if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directOrder || '')) {
       try { saved(await api('/' + directOrder),false); }
       catch { await showHistory(); }
-    }).catch(() => showHistory());
-  }
+      return;
+    }
+    restoreDraft();
+    if (screen === 'review') review(false);
+    else renderStep();
+  },()=>location.assign('/books'));
 })();
 </script>
 </body>

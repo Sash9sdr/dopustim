@@ -401,8 +401,7 @@ def book_page(volume):
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
             .replace(b"<title>", title, 1)
             .replace(b"<!-- book-selection -->", selection, 1)
-            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1)
-            .replace(b'id="book-workspace" hidden', b'id="book-workspace"', 1))
+            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1))
 
 
 def digest(value):
@@ -516,7 +515,7 @@ class SiteServer(ThreadingHTTPServer):
             db.executescript(ADMIN_SCHEMA)
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
-        key = os.environ.get("POLZA_API_KEY")
+        key = None if demo else os.environ.get("POLZA_API_KEY")
         self.polza = Polza(key) if key else None
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
         self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
@@ -742,6 +741,8 @@ class Handler(BaseHTTPRequestHandler):
             identifier = request.get("order")
             if isinstance(identifier, str) and ORDER_ID.fullmatch(identifier):
                 return_path += "?" + urlencode({"order": identifier})
+            elif request.get("edition") in THEMES:
+                return_path += "?" + urlencode({"edition": request["edition"]})
         if self.server.demo and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
@@ -1204,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/text-edit":
             account = self.require_customer()
             self.send_json(edit_answers(self.server.polza, self.body(128 * 1024),
-                                        reserve=lambda: self.reserve_ai_request(account)))
+                                        reserve=lambda: self.reserve_ai_request(account), demo=self.server.demo))
             return
         if method == "POST" and path == "/api/voice/transcribe":
             self.transcribe_answer(self.require_customer())
