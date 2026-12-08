@@ -11429,9 +11429,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     field.append(container);
   }
 
-  function selectedPhotos(onlyAnswered=false) {
+  function selectedPhotos() {
     return steps.flatMap(item=>{
-      if (!item.photo || onlyAnswered && !printText(answerValue(item))) return [];
+      if (!item.photo) return [];
       const photo = draft.photos.find(photo=>photo.slot===item.storage);
       return photo ? [photo] : [];
     });
@@ -11477,7 +11477,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   function renderReviewPhotos() {
     const gallery = byId('review-photos');
-    const photos = selectedPhotos(true);
+    const photos = selectedPhotos();
     const printChecks = photoPrintChecks(photos);
     byId('review-photo-note').hidden = !photos.length;
     gallery.replaceChildren(...photos.map((photo,index)=>{
@@ -11583,9 +11583,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     const columnGap = theme===1 ? 15 : 21;
     const pageTop = 79, pageBottom = 766;
     const pages = [];
-    const illustratedSpreads = new Set();
-    const articleItems = steps.filter(item=>item.article && answers[item.key]);
-    const {name,occasion,intro='',sender} = answers;
+
+    const articleItems = steps.filter(item=>item.article &&
+      (answers[item.key] || photos.some(photo=>photo.question===item.key)));
+    const {name,occasion,sender} = answers;
+    // In demo and unedited drafts the questionnaire may have no separate lead.
+    const firstArticle = articleItems.find(item=>answers[item.key] && !item.list && !item.summary);
+    const leadText = firstArticle ? answers[firstArticle.key].trim() : '';
+    const intro = answers.intro || (leadText.length<=230 ? leadText :
+      leadText.slice(0,228).replace(/\s+\S*$/u,'')+'…');
     let marks, cursor;
 
     function measure(value,size,bold=false) {
@@ -11660,7 +11666,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         }
       }
       const rowsPerColumn = Math.max(initial?2:1,Math.ceil(rows.length/columns));
-      return {value,rows,rowsPerColumn,leading,size,initial,initialSize,inset,columnWidth,
+      return {value,rows,rowsPerColumn,leading,size,initial,initialSize,inset,columnWidth,columns,
         height:size+(rowsPerColumn-1)*leading+4};
     }
 
@@ -11680,9 +11686,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
       return bottom;
     }
-
-    const spread = () => Math.floor((pages.length-2)/2);
-    const canPlacePhoto = () => !illustratedSpreads.has(spread());
 
     function newPage(section) {
       marks = [];
@@ -11705,19 +11708,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       cursor=pageTop;
     }
 
-    function framed(image,x,y,w,h,illustration='plate',crop=false) {
+    function framed(image,x,y,w,h,illustration='plate') {
       rect(x,y,w,h,wash);
-      marks.push(image>=0 ? {type:'photo',index:image,x:x+3,y:y+3,w:w-6,h:h-6,crop}
+      marks.push(image>=0 ? {type:'photo',index:image,x:x+3,y:y+3,w:w-6,h:h-6}
         : {type:illustration,x:x+3,y:y+3,w:w-6,h:h-6});
       line(x,y+h,x+w,y+h,ink,.62);
-      if (image>=0) illustratedSpreads.add(spread());
     }
 
     const landscape = index => photos[index].width/photos[index].height>1.12;
 
     function photoFrame(index,maxWidth,maxHeight) {
       const {width:imageWidth,height:imageHeight} = photos[index];
-      const {w,h} = fitImage({x:0,y:0,w:maxWidth-6,h:maxHeight-6},imageWidth,imageHeight);
+      const wLimit = Math.min(maxWidth-6,imageWidth*72/photoWarningResolution);
+      const hLimit = Math.min(maxHeight-6,imageHeight*72/photoWarningResolution);
+      const {w,h} = fitImage({x:0,y:0,w:wLimit,h:hLimit},imageWidth,imageHeight);
       return {w:w+6,h:h+6};
     }
 
@@ -11740,7 +11744,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const cover = photoIndex('name');
       const hasPhoto = () => marks.some(mark=>mark.type==='photo');
 
-      function coverContents(x,y,w,stacked=false) {
+      function coverContents(x,y,w,stacked=false,withExcerpts=false) {
         line(x,y,x+w,y,accent,1.1);
         text('В ЭТОМ ВЫПУСКЕ',x,y+19,9,accent,true);
         const gap = stacked ? 0 : gutter;
@@ -11751,7 +11755,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           if (index && !stacked) line(left-gap/2,headingTop,left-gap/2,headingTop+43);
           const heading = headlineFor(item);
           const bottom = drawTitle(titlePlan(heading,slot,15),left,headingTop,heading);
-          if (stacked) headingTop = bottom+9;
+          if (withExcerpts) {
+            const rows = wrap(answers[item.key] || '',w,13).filter(Boolean);
+            const excerpt = rows.slice(0,2);
+            if (rows.length>2) excerpt[1] = excerpt[1].replace(/\s*\S+$/u,'')+'…';
+            excerpt.forEach((row,i)=>text(row,left,bottom+18+i*17,13,ink));
+            headingTop = bottom+34+excerpt.length*17;
+          } else if (stacked) headingTop = bottom+9;
         }
       }
 
@@ -11763,9 +11773,20 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const coverLimit = 652;
       let coverCopy, coverEnd, coverColumns;
       let contentsBesidePhoto = false;
-      if (cover>=0 && !landscape(cover)) {
+      let contentsY = coverTop;
+      if (cover<0) {
+        if (intro) {
+          coverColumns = 2;
+          coverCopy = copyPlan(intro,width,coverColumns,14);
+          coverEnd = drawIntro(coverCopy,margin,coverTop,coverLimit-155,coverColumns);
+          contentsY = coverEnd.bottom+22;
+        }
+        coverContents(margin,contentsY,width,true,contentsY<400);
+        contentsBesidePhoto = true;
+      } else if (!landscape(cover) || photos[cover].width*72/photoWarningResolution < width*.45) {
         const frame = photoFrame(cover,width*.46,coverLimit-coverTop);
         framed(cover,margin,coverTop,frame.w,frame.h);
+        contentsY = coverTop+frame.h+20;
         const left = margin+frame.w+gutter;
         const available = width-frame.w-gutter;
         if (intro) {
@@ -11784,13 +11805,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
           coverColumns = intro.length<245 ? 1 : 2;
           coverCopy = copyPlan(intro,width,coverColumns,13);
         }
-        const imageHeight = coverCopy ? Math.min(cover>=0?276:326,Math.max(150,coverLimit-coverTop-coverCopy.height-19))
+        const imageHeight = coverCopy ? Math.min(276,Math.max(150,coverLimit-coverTop-coverCopy.height-19))
           : coverLimit-coverTop;
-        const frame = cover>=0 ? photoFrame(cover,width,imageHeight) : {w:width,h:imageHeight};
-        framed(cover,margin+(width-frame.w)/2,coverTop,frame.w,frame.h,'scene');
+        const frame = photoFrame(cover,width,imageHeight);
+        framed(cover,margin+(width-frame.w)/2,coverTop,frame.w,frame.h);
+        contentsY = coverTop+frame.h+20;
         if (coverCopy) coverEnd = drawIntro(coverCopy,margin,coverTop+frame.h+16,coverLimit,coverColumns);
       }
-      if (!contentsBesidePhoto) coverContents(margin,672,width);
+      if (!contentsBesidePhoto) coverContents(margin,Math.min(672,Math.max(contentsY,coverEnd?.bottom+20 || 0)),width);
 
       newPage('Истории выпуска');
       let first = coverEnd?.last ?? 0;
@@ -11803,7 +11825,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
         if (first<coverCopy.rows.length) newPage('Истории выпуска');
       }
 
-      const shortStory = item=>item && !item.list && answers[item.key].length<=460;
+      const shortStory = item=>item && !item.list && (answers[item.key] || '').length<=460;
       for (let index=0;index<stories.length;index++) {
         const item = stories[index];
         const next = stories[index+1];
@@ -11925,7 +11947,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     line(margin,top,right,top,ink,.85);
     top += 13;
     const cover = photoIndex('name');
-    const briefingsTop = 656;
+    let briefingsTop = 656;
     const leadBottom = briefingsTop-19;
     const leadSpace = leadBottom-top;
     let introRemainder;
@@ -11934,30 +11956,32 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     if (!leadCopy) {
       const frame = cover>=0 ? photoFrame(cover,width,leadSpace) : {w:width,h:leadSpace};
       framed(cover,margin+(width-frame.w)/2,top+(leadSpace-frame.h)/2,frame.w,frame.h);
-    } else if (cover>=0 && landscape(cover)) {
+    } else if (cover>=0 && landscape(cover) && photos[cover].width*72/photoWarningResolution >= width*.45) {
       leadCopy = copyPlan(intro,width,2,12.3);
       const minPhotoHeight = leadSpace*.60;
       if (leadCopy.height>leadSpace-minPhotoHeight-14) leadCopy = copyPlan(intro,width,2,12,false,true);
       const frame = photoFrame(cover,width,Math.max(minPhotoHeight,leadSpace-leadCopy.height-14));
       framed(cover,margin+(width-frame.w)/2,top,frame.w,frame.h);
-      const {last} = drawIntro(leadCopy,margin,top+frame.h+14,leadBottom,2);
+      const {last,bottom} = drawIntro(leadCopy,margin,top+frame.h+14,leadBottom,2);
+      briefingsTop = Math.min(briefingsTop,bottom+24);
       if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:2};
     } else if (cover>=0 || leadCopy.height<=leadSpace-5) {
       const frame = cover>=0 ? photoFrame(cover,width-leadWidth-columnGap,leadSpace)
         : {w:width-leadWidth-columnGap,h:leadSpace};
       const {w:photoWidth,h:height} = frame;
       leadWidth = width-photoWidth-columnGap;
-      const photoLeft = theme===0 ? margin : margin+leadWidth+columnGap;
-      const textLeft = theme===0 ? photoLeft+photoWidth+columnGap : margin;
+      const photoLeft = margin+leadWidth+columnGap;
+      const textLeft = margin;
       framed(cover,photoLeft,top,photoWidth,height);
       if (cover>=0) leadCopy = copyPlan(intro,leadWidth,1,13.3);
       if (leadCopy.height>leadSpace) leadCopy = copyPlan(intro,leadWidth,1,12.3,false,true);
       const {last,bottom:leadEnd} = drawIntro(leadCopy,textLeft,top,leadBottom,1);
       if (last<leadCopy.rows.length) introRemainder = {copy:leadCopy,last,columns:1};
-      const separator = theme===0 ? textLeft-columnGap/2 : photoLeft-columnGap/2;
+      const separator = photoLeft-columnGap/2;
       line(separator,top,separator,Math.max(top+height,leadEnd));
       const quote = [answers.memory,answers.ritual,answers.achievement,answers.wish]
         .flatMap(value=>value?.match(/«[^«»\r\n]{12,140}»/gu) ?? [])[0];
+      if (cover>=0) briefingsTop = Math.min(briefingsTop,Math.max(top+height,leadEnd)+30);
       if (quote && leadEnd+94<briefingsTop) {
         const pull = titlePlan(quote,leadWidth,19,12);
         if (leadEnd+62+pull.size+(pull.rows.length-1)*pull.leading<briefingsTop) {
@@ -12000,11 +12024,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const pad = note ? 13 : 0;
       w -= 2*pad;
       const title = titlePlan(theme===1?heading.toLocaleUpperCase('ru'):heading,w,narrow?(featured?30:24):theme===2?37:34);
-      const value = answers[item.key];
-      const crop = christmas && item.key==='memory' && photo>=0;
-      const sidePhoto = photo>=0 && !crop && !landscape(photo) && value.length<=1000 && (!christmas || !narrow && !dense);
+      const value = answers[item.key] || '';
+      const sidePhoto = photo>=0 && value && !landscape(photo) && value.length<=1000 && (!christmas || !narrow && !dense);
       const frame = photo>=0
-        ? crop ? {w,h:Math.min(w*10/16,230),crop} : sidePhoto ? photoFrame(photo,(w-columnGap)*.48,christmas?250:315)
+        ? sidePhoto ? photoFrame(photo,(w-columnGap)*.48,christmas?250:315)
           : photoFrame(photo,w,christmas?(featured?177:230):295)
         : null;
       const short = !item.list && value.length<155;
@@ -12028,7 +12051,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       if (frame) {
         const photoX = sidePhoto ? x+copyWidth+columnGap : x+(w-frame.w)/2;
         if (sidePhoto) line(photoX-columnGap/2,y+bodyTop,photoX-columnGap/2,y+bodyTop+frame.h);
-        framed(photo,photoX,y+bodyTop,frame.w,frame.h,'plate',frame.crop);
+        framed(photo,photoX,y+bodyTop,frame.w,frame.h);
       }
     }
 
@@ -12053,7 +12076,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     function continueArticle(plan) {
       const {item,copy,copyTop,closing} = plan;
       const capacity = Math.max(2,Math.floor((pageBottom-cursor-copyTop-copy.size-8)/copy.leading));
-      const columns = theme===1 && !item.summary && copy.value.length>=620 ? 3 : 2;
+      const {columns} = copy;
       let first = 0;
       while (first<copy.rows.length) {
         const top = first ? pageTop+32 : cursor+copyTop;
@@ -12076,17 +12099,6 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
     }
 
-    function photoPage(item,index) {
-      newPage(item.label);
-      text('ФОТОХРОНИКА',margin,pageTop+11,10,accent,true);
-      const heading = headlineFor(item);
-      const start = drawTitle(titlePlan(heading,width,32),margin,pageTop+21,heading)+17;
-      const frame = photoFrame(index,width,pageBottom-start-73);
-      framed(index,margin+(width-frame.w)/2,start,frame.w,frame.h);
-      const note = titlePlan(name,width,14);
-      cursor = drawTitle(note,margin,start+frame.h+13,name)+20;
-    }
-
     newPage(introRemainder ? 'Первая полоса' : articleItems[0]?.label ?? 'Материалы выпуска');
     if (introRemainder) {
       const {copy,columns} = introRemainder;
@@ -12105,7 +12117,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       const nextItem = articleItems[index+1];
       if (item.key==='wish' && pages.length===2 && cursor>pageTop) newPage(item.label);
       const isBrief = article=>article && !article.list && article.key!=='wish' &&
-        answers[article.key].length<550 && photoIndex(article.key)<0;
+        (answers[article.key] || '').length<550 && photoIndex(article.key)<0;
       if (isBrief(item) && isBrief(nextItem)) {
         const half = (width-columnGap)/2;
         const left = planArticle(item,half,-1,true);
@@ -12121,20 +12133,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       }
 
       const indexOfPhoto = photoIndex(item.key);
-      if (indexOfPhoto>=0 && !canPlacePhoto()) newPage(item.label);
-      let plan = planArticle(item,width,canPlacePhoto()?indexOfPhoto:-1);
-      if (plan.height+cursor>pageBottom && cursor>pageTop) {
-        newPage(item.label);
-        plan = planArticle(item,width,canPlacePhoto()?indexOfPhoto:-1);
-      }
-      if (cursor+plan.height>pageBottom && plan.photo>=0) plan = planArticle(item,width);
-      if (cursor+plan.height>pageBottom) plan = planArticle(item,width,-1,false,true);
+      let plan = planArticle(item,width,indexOfPhoto);
+      const anotherPhoto = indexOfPhoto>=0 && marks.some(mark=>mark.type==='photo');
+      if (anotherPhoto || (cursor>pageTop && cursor+plan.height>pageBottom &&
+          (plan.height<=pageBottom-pageTop || cursor+plan.copyTop+plan.copy.leading*6>pageBottom))) newPage(item.label);
+      if (cursor+plan.height>pageBottom) plan = planArticle(item,width,indexOfPhoto,false,true);
       if (cursor+plan.height>pageBottom) continueArticle(plan);
       else {
         drawArticle(plan,margin,cursor,width);
         cursor+=plan.height+22;
       }
-      if (indexOfPhoto>=0 && plan.photo<0) photoPage(item,indexOfPhoto);
     }
 
     if (pages.length%2) {
@@ -12178,13 +12186,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   function photoPlacement(mark,width,height) {
-    if (!mark.crop) {
-      return {bounds:fitImage(mark,width,height),source:{x:0,y:0,w:width,h:height}};
-    }
-    const scale = Math.max(mark.w/width,mark.h/height);
-    const w = mark.w/scale;
-    const h = mark.h/scale;
-    return {bounds:mark,source:{x:(width-w)/2,y:(height-h)/2,w,h}};
+    return {bounds:fitImage(mark,width,height),source:{x:0,y:0,w:width,h:height}};
   }
 
   function photoPrintChecks(photos) {
@@ -12279,7 +12281,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
             const right = Math.floor((fitted.x+fitted.w)*previewScale);
             const bottom = Math.floor((fitted.y+fitted.h)*previewScale);
             if (right>left && bottom>top) {
-              livingFrame = {x:left,y:top,w:right-left,h:bottom-top,...(mark.crop && {crop:true})};
+              livingFrame = {x:left,y:top,w:right-left,h:bottom-top};
               motionVideo = {file,grayscale:theme!==0};
             }
           }
@@ -12635,7 +12637,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
       showAnswerError('Заполните ответ перед сборкой.');
       return;
     }
-    const photos = selectedPhotos(true);
+    const photos = selectedPhotos();
     setBusy(true);
     generation.removeAttribute('data-error');
     const ink = startGenerationInk(photos.length);
@@ -12650,15 +12652,21 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     try {
       await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
       const edited = await editIssueAnswers();
+      let staticFallback = false;
       if (photos.length && !edited.demo) {
         generationProgress(photos,[],ink);
-        await generatePhotoVideos(photos,retry===true,ink);
+        try {
+          await generatePhotoVideos(photos,retry===true,ink);
+        } catch {
+          staticFallback = true;
+        }
       }
       byId('generation-status').textContent = 'Вёрстаем страницы и готовим PDF…';
       ink.layout(0,1);
       const issue = await renderIssue(edited.answers,photos,ink.layout);
       issue.unchangedAnswers = edited.unchanged;
       issue.demo = edited.demo;
+      issue.staticFallback = staticFallback;
       issue.saveId = draft.saveId;
       preparePrintGuide(issue);
       if (draft.issue) {
@@ -12705,8 +12713,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     byId('result-title').textContent = draft.saved || issue.savedFor ? 'Газета готова' : 'Предпросмотр выпуска';
     byId('issue-name').textContent = issue.name;
     const editNote = byId('text-edit-note');
-    editNote.hidden = !issue.demo && !issue.unchangedAnswers?.length;
-    editNote.textContent = issue.demo ? 'Демовыпуск: исходный текст и фотографии без внешней обработки.' : 'Некоторые ответы вошли в газету без редакторских правок.';
+    editNote.hidden = !issue.staticFallback && !issue.demo && !issue.unchangedAnswers?.length;
+    editNote.textContent = issue.staticFallback ? 'Анимация недоступна. Исходные фотографии сохранены в выпуске.' : issue.demo ? 'Демовыпуск: исходный текст и фотографии без внешней обработки.' : 'Некоторые ответы вошли в газету без редакторских правок.';
     byId('ready-theme').textContent = TITLES[theme];
     byId('ready-cover').src = issue.cover;
     byId('print-format').textContent = `Формат А4 · ${pageCountText(issue.previews.length)}`;

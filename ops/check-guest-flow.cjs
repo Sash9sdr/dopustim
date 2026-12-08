@@ -38,6 +38,7 @@ async function scenario(browser, origin, data, book) {
       assert.equal(await page.locator('#account-dialog').isVisible(),false);
     }
     else {
+      await page.locator('#archive').evaluate(archive => archive.scrollIntoView({behavior:'instant'}));
       await page.locator('[data-catalog-index="2"]').click();
       await page.locator('.catalog-read').click();
       await page.locator('#sample-book').waitFor();
@@ -132,7 +133,7 @@ async function scenario(browser, origin, data, book) {
   } finally { await context.close(); }
 }
 
-async function main() {
+async function withDemo(run) {
   const data = await mkdtemp(join(tmpdir(),'dopustim-guest-'));
   const server = spawn(process.env.PYTHON || '.venv/bin/python',['-Bu','-c',[
     'import runpy,sys,pathlib','sys.path.insert(0,"app")',
@@ -147,12 +148,15 @@ async function main() {
   try {
     const origin = String(await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('Demo failed to start')})])).trim();
     browser = await chromium.launch({channel:'chrome'});
-    await scenario(browser,origin,data,true);
-    await scenario(browser,origin,data,false);
+    await run(browser,origin,data);
   } finally {
     await browser?.close();
     if (server.exitCode === null && server.signalCode === null) { const stopped = once(server,'exit'); server.kill(); await stopped; }
     await rm(data,{recursive:true,force:true});
   }
 }
-main().catch(error=>{console.error(error);process.exitCode=1});
+module.exports = { withDemo, requestMail };
+if (require.main === module) withDemo(async (browser,origin,data)=>{
+  await scenario(browser,origin,data,true);
+  await scenario(browser,origin,data,false);
+}).catch(error=>{console.error(error);process.exitCode=1});
