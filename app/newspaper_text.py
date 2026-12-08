@@ -228,7 +228,7 @@ def correct_roster(original, candidate):
     return "\n".join(result), kept
 
 
-def edit_answers(provider, body, *, reserve):
+def edit_answers(provider, body, *, reserve, demo=False):
     edition = body.get("edition", "christmas")
     if not isinstance(edition, str) or edition not in EDITORIAL_VOICES:
         raise TextEditError(400,"text_input")
@@ -239,6 +239,8 @@ def edit_answers(provider, body, *, reserve):
         limits = {key:LIMITS[key] for key in EDITABLE}
         context = {key:answers[key] for key in ("name","sender")}
         instructions = ""
+    if demo:
+        return {"answers": answers, "unchanged": [], "demo": True}
     if provider is None:
         raise TextEditError(503,"text_offline")
 
