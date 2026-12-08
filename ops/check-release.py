@@ -297,7 +297,7 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
             for volume, title in titles.items():
                 with urlopen(origin + "/book?volume=" + volume, timeout=5) as response:
                     page = response.read().decode("utf-8")
-                    assert 'id="book-workspace" class=' in page
+                    assert 'id="book-workspace" hidden class=' in page
                     assert f'<title>Анкета для книги «{title}»' in page
             book_customer, book_id = check_books(origin, data)
             check_ai_access(origin, book_customer)

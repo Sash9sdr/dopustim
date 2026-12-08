@@ -1674,7 +1674,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <section class="home-hero wrap" aria-labelledby="gift-picker-title">
     <div data-enter>
       <h1 id="gift-picker-title">Вы нашли идеальный <em>подарок для близких</em></h1>
-      <p>Подарите персональную газету или книгу на заказ. Начните анкету без регистрации. Почта понадобится, чтобы сохранить подарок и открыть его позже.</p>
+      <p>Подарите персональную газету или книгу на заказ. Посмотрите примеры и выберите оформление. Чтобы создать свой подарок, войдите по электронной почте.</p>
       <a class="home-action" href="#gifts">Выбрать подарок
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-5-5 5 5 5-5"/></svg>
       </a>
@@ -12805,7 +12805,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   window.giftStudio = {
-    open:openStudio, close:closeStudio,
+    open(requestedTransition) {
+      if (pendingSaved) return openStudio(requestedTransition);
+      const route = location.hash;
+      window.giftAccount.enterForm(()=>{
+        if (location.hash===route) openStudio(requestedTransition);
+      },()=>navigate(issuePath(editionIndex)));
+    },
+    close:closeStudio,
     openSaved:openSavedIssue,
     loadFonts, addVoiceControl,
     cancelVoice(){activeVoice?.cancel();},
@@ -12885,7 +12892,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   const panels = [...dialog.querySelectorAll('[data-account-panel]')];
   let available = false, session, panel, locked = false, saving = false;
   let address, challenge, linkProof, pendingSave, pendingAccountAction;
-  let checkingSession = false;
+  let checkingSession = false, cancelEntry;
   const bookRoute = document.documentElement.hasAttribute('data-book-route');
   const requestedOrder = new URLSearchParams(location.search).get('order');
   const directIssue = !bookRoute && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedOrder || '') ? requestedOrder : '';
@@ -13065,6 +13072,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   }
 
   async function afterLogin() {
+    cancelEntry = null;
     if (pendingAccountAction) {
       const action = pendingAccountAction;
       pendingAccountAction = null;
@@ -13090,6 +13098,23 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
   window.giftAccount = {
     get available(){return available;},
     get signedIn(){return Boolean(session?.email);},
+    async enterForm(open, cancel) {
+      cancelEntry = cancel;
+      pendingAccountAction = open;
+      if (linkProof) return;
+      try {
+        session = await api('/session');
+        if (pendingAccountAction !== open) return;
+        if (!session.email) return emailForm();
+        pendingAccountAction = null;
+        cancelEntry = null;
+        await open();
+      } catch {
+        session ||= {};
+        emailForm();
+        node('status').textContent = 'Не удалось открыть анкету. Проверьте соединение и войдите по почте.';
+      }
+    },
     async withCustomerAccount(action) {
       if (locked || checkingSession) return;
       checkingSession = true;
@@ -13125,6 +13150,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
     pendingAccountAction = null;
     linkProof = null;
     codeInput.value = '';
+    const cancel = cancelEntry;
+    cancelEntry = null;
+    cancel?.();
   });
   node('email-form').addEventListener('submit',event=>{
     event.preventDefault();
@@ -14062,16 +14090,18 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 
   pane.querySelector('.gift-scene').style.setProperty('--studio-scene','url("' + ISSUE_ART[2].scene + '")');
   studio.loadFonts().catch(() => {});
-  restoreDraft();
-  if (screen === 'review') review(false);
-  else renderStep({focus:false});
   const directOrder = new URLSearchParams(location.search).get('order');
-  if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directOrder || '')) {
-    window.giftAccount.withCustomerAccount(async () => {
+  window.giftAccount.enterForm(async () => {
+    pane.hidden = false;
+    if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(directOrder || '')) {
       try { saved(await api('/' + directOrder),false); }
       catch { await showHistory(); }
-    }).catch(() => showHistory());
-  }
+      return;
+    }
+    restoreDraft();
+    if (screen === 'review') review(false);
+    else renderStep();
+  },()=>location.assign('/books'));
 })();
 </script>
 </body>

@@ -401,8 +401,7 @@ def book_page(volume):
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
             .replace(b"<title>", title, 1)
             .replace(b"<!-- book-selection -->", selection, 1)
-            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1)
-            .replace(b'id="book-workspace" hidden', b'id="book-workspace"', 1))
+            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1))
 
 
 def digest(value):

@@ -7,6 +7,20 @@ const { join } = require('node:path');
 const { once } = require('node:events');
 const assert = require('node:assert/strict');
 
+async function requestMail(page, data, email) {
+  await page.locator('#account-email').fill(email);
+  await page.locator('#account-email-form button[type=submit]').click();
+  await page.locator('#account-code').waitFor();
+  const letters = await readdir(join(data,'demo-mail'));
+  let message;
+  for (const file of letters) {
+    const letter = JSON.parse(await readFile(join(data,'demo-mail',file),'utf8'));
+    if (letter.email === email) message = letter;
+  }
+  assert.ok(message);
+  return message;
+}
+
 async function scenario(browser, origin, data, book) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -18,8 +32,39 @@ async function scenario(browser, origin, data, book) {
     await page.goto(origin);
     await page.locator('.home-action').first().click();
     await page.locator(book ? 'a[href="/books"]:visible' : 'a[href="/newspaper#archive"]:visible').last().click();
+    if (book) {
+      await page.locator('[data-key="chamber-of-secrets"]').click();
+      await page.locator('#shelf-plot').waitFor();
+      assert.equal(await page.locator('#account-dialog').isVisible(),false);
+    }
+    else {
+      await page.locator('[data-catalog-index="2"]').click();
+      await page.locator('.catalog-read').click();
+      await page.locator('#sample-book').waitFor();
+      assert.equal(await page.locator('#account-dialog').isVisible(),false);
+      await page.locator('#issue-preview .close').click();
+    }
     await page.locator(book ? '#open-questionnaire' : '.catalog-create').click();
     const review = page.locator('#' + product + '-review');
+    const entry = page.url();
+    await page.locator('#account-email').waitFor();
+    assert.equal(await page.locator('#'+product+'-form').isVisible(),false);
+    await page.reload();
+    await page.locator('#account-email').waitFor();
+    assert.equal(await page.locator('#'+product+'-form').isVisible(),false);
+    const message = await requestMail(page, data, email);
+    if (book) {
+      await page.locator('#account-code').fill(message.code);
+      await page.locator('#account-code-form button[type=submit]').click();
+    } else {
+      await page.goto(message.link);
+      await page.locator('#account-confirm-link').click();
+    }
+    await page.locator('#'+product+'-form').waitFor();
+    assert.ok(page.url().includes(book ? 'chamber-of-secrets' : '/hogwarts/create'));
+    await page.goto(entry);
+    await page.locator('#'+product+'-form').waitFor();
+    assert.equal(await page.locator('#account-dialog').isVisible(),false);
     for (let step = 0; step < 25 && !await review.isVisible(); step++) {
       const field = page.locator('#' + product + '-field');
       await field.waitFor();
@@ -32,24 +77,22 @@ async function scenario(browser, origin, data, book) {
       await page.waitForTimeout(160);
     }
     await review.waitFor();
-    await page.locator(book ? '#book-save' : '#gift-build').click();
-    await page.locator('#account-email').fill(email);
-    await page.locator('#account-email-form button[type=submit]').click();
-    await page.locator('#account-code').waitFor();
-    const letters = await readdir(join(data,'demo-mail'));
-    let message;
-    for (const file of letters) {
-      const letter = JSON.parse(await readFile(join(data,'demo-mail',file),'utf8'));
-      if (letter.email === email) message = letter;
-    }
-    assert.ok(message);
     if (book) {
-      await page.locator('#account-code').fill(message.code);
-      await page.locator('#account-code-form button[type=submit]').click();
-    } else {
-      await page.goto(message.link);
+      const answers = await page.locator('#book-review-answers').innerText();
+      await context.clearCookies();
+      await page.reload();
+      await page.locator('#account-email').waitFor();
+      assert.equal(await review.isVisible(),false);
+      // Requests to the same mailbox have a 30-second cooldown in the demo too.
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,(message.sent+31)*1000-Date.now())));
+      const renewed = await requestMail(page,data,email);
+      await page.goto(renewed.link);
       await page.locator('#account-confirm-link').click();
       await review.waitFor();
+      assert.equal(await page.locator('#book-review-answers').innerText(),answers);
+      await page.locator('#book-save').click();
+    }
+    else {
       let dropped = false;
       await page.route('**/api/orders', async route => {
         if (dropped || route.request().method() !== 'POST') return route.continue();
