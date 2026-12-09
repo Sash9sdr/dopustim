@@ -1,6 +1,6 @@
 """Exercise the catalog, book page and account storage in an isolated demo."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from email import policy
 from email.parser import BytesParser
 from http.cookiejar import CookieJar
@@ -19,8 +19,33 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from uuid import uuid4
 
+ROOT = Path(__file__).resolve().parents[1]
 ADMIN = "owner@example.test"
 BOOK_JPEG = b"\xff\xd8\xff\xe0\x00\x02\xff\xd9"
+
+
+def fixture_pdf():
+    stream = b"BT /F1 14 Tf 40 790 Td (Dopustim test gift) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = len(pdf)
+    size = len(objects) + 1
+    pdf.extend(f"xref\n0 {size}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf.extend(f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(pdf)
 
 
 def api(client, origin, path, body=None, status=200):
@@ -116,7 +141,7 @@ def check_admin(origin, data, book_customer, book_id):
         with client.open(origin + "/admin", timeout=5) as response:
             page = response.read().decode()
             assert 'id="use-passkey"' in page and 'id="customers"' not in page
-        for kind in ("customers", "customer", "order", "pdf", "brief", "books", "book/source", "book/update", "book/pdf", "book/send"):
+        for kind in ("customers", "customer", "order", "pdf", "brief", "books", "statistics", "book/source", "book/update", "book/pdf", "book/send"):
             assert api(client, origin, f"/api/admin/{kind}", {}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/admin/authenticate/begin", {}, 404) == {"error": "admin_key_missing"}
     setup = "a" * 32
@@ -168,7 +193,7 @@ def check_admin(origin, data, book_customer, book_id):
     ready = {**book_keys, "version": work["version"], "status": "ready", "gift_url": "https://gift.example.test/book"}
     assert api(administrator, origin, update, ready, 400) == {"error": "book_pdf_required"}
     assert api(book_customer, origin, customer_record + "/pdf", status=404) == {"error": "book_missing"}
-    pdf = b"%PDF-1.4\n"
+    pdf = fixture_pdf()
     completed = api(administrator, origin, update, {**ready, "pdf": base64.b64encode(pdf).decode()})
     assert [entry["status"] for entry in completed["history"]] == ["new", "in_progress", "ready"]
     assert [item["id"] for item in api(administrator, origin, "/api/admin/books", {"status": "ready"})["orders"]] == [book_id]
@@ -192,8 +217,20 @@ def check_admin(origin, data, book_customer, book_id):
     jpeg = base64.b64encode(b"\xff\xd8\xff").decode()
     snapshot = {"owner": "newspaper-owner@example.test", "id": str(uuid4()), "theme": "christmas", "title": "Выпуск",
                 "pages": [{"jpeg": jpeg, "alt": "Обложка", "text": "Статья"}], "pdf": base64.b64encode(pdf).decode()}
+    notice = Path(data, f"newspaper-delivery-{snapshot['id']}.eml")
+    notice.mkdir()
     assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
+    assert api(customer, origin, "/api/orders/" + snapshot["id"])["pdf"] == snapshot["pdf"]
+    with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db:
+        state = db.execute("SELECT state FROM newspaper_mail_delivery WHERE id=?", (snapshot["id"],)).fetchone()
+        assert state == ("failed",)
+    notice.rmdir()
     assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
+    captured = notice.read_bytes()
+    mail = BytesParser(policy=policy.default).parsebytes(captured)
+    assert str(mail["To"]) == snapshot["owner"] and next(mail.iter_attachments()).get_payload(decode=True) == pdf
+    assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
+    assert notice.read_bytes() == captured
     assert api(customer, origin, "/api/orders", {**snapshot, "title": "Изменённый выпуск"}, 409) == {"error": "order_conflict"}
     assert api(customer, origin, "/api/orders", {**snapshot, "price": -100}, 400) == {"error": "order"}
     keys = {"email": snapshot["owner"], "id": snapshot["id"]}
@@ -214,21 +251,83 @@ def check_admin(origin, data, book_customer, book_id):
     assert api(administrator, origin, "/api/admin/customers", {}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/session")["email"] == ADMIN
 
+    return snapshot, delivered, pdf, customer
 
-root = Path(__file__).resolve().parents[1]
-with socket.socket() as listener:
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-origin = f"http://127.0.0.1:{port}"
 
-with TemporaryDirectory(prefix="dopustim-release-") as data:
+def check_backup(data, book_id, reader, before):
+    newspaper, book, pdf, other = before
+    source = Path(data, "demo.sqlite3")
+    backup = Path(data, "backup.sqlite3")
+    restored = Path(data, "restored")
+    cli = [sys.executable, "-B", str(ROOT / "ops" / "backup-site.py")]
+
+    # Readers pinned before creating these orders keep the new data in WAL. The
+    # extra uncommitted row must not be captured by the independent backup process.
+    assert Path(data, "demo.sqlite3-wal").stat().st_size > 0
+    with closing(sqlite3.connect(source.as_uri() + "?immutable=1", uri=True)) as main_file:
+        assert main_file.execute("SELECT COUNT(*) FROM orders").fetchone() == (0,)
+    with closing(sqlite3.connect(source)) as pending:
+        pending.execute("INSERT INTO customers VALUES ('pending@example.test', 1)")
+        subprocess.run(cli + ["backup", source, backup], check=True, timeout=15)
+        pending.rollback()
+    assert backup.stat().st_mode & 0o777 == 0o600
+    assert not list(Path(data).glob("backup.sqlite3-*"))
+    original = backup.read_bytes()
+    subprocess.run(cli + ["restore", backup, restored, "--demo"], check=True, timeout=15)
+    assert restored.stat().st_mode & 0o777 == 0o700
+    with closing(sqlite3.connect(restored / "demo.sqlite3")) as db:
+        assert db.execute("SELECT COUNT(*) FROM customers WHERE email='pending@example.test'").fetchone() == (0,)
+        assert db.execute("SELECT content FROM book_sources WHERE id=?", (book_id,)).fetchone() == (BOOK_JPEG,)
+        timeline = db.execute("SELECT status FROM book_status_history WHERE id=? ORDER BY version", (book_id,))
+        assert [row[0] for row in timeline] == ["in_progress", "ready", "sent"]
+        assert db.execute("SELECT state FROM book_mail_delivery WHERE id=?", (book_id,)).fetchone() == ("sent",)
+
+    for command, result in [
+        (["backup", source, backup], "Already exists"),
+        (["restore", backup, restored, "--demo"], "File exists"),
+    ]:
+        rejected = subprocess.run(cli + command, capture_output=True, text=True, timeout=15)
+        assert rejected.returncode != 0 and result in rejected.stderr, rejected.stderr
+    assert backup.read_bytes() == original
+    corrupt = Path(data, "invalid.sqlite3")
+    corrupt.write_bytes(b"This is not a database.")
+    invalid = Path(data, "invalid-restore")
+    rejected = subprocess.run(cli + ["restore", corrupt, invalid, "--demo"], capture_output=True, timeout=15)
+    assert rejected.returncode != 0 and not invalid.exists()
+
+    with running_demo(restored) as origin:
+        # Both original sessions should still work against the restored database.
+        assert api(reader, origin, "/api/session")["email"] == "book-owner@example.test"
+        assert api(other, origin, "/api/session")["email"] == newspaper["owner"]
+        library = "/api/book-briefs"
+        record = library + "/" + book_id
+        assert [item["id"] for item in api(reader, origin, library)["briefs"]].count(book_id) == 1
+        saved = api(reader, origin, record)
+        assert saved["status"] == "sent" and saved["gift_url"] == book["gift_url"] and saved["has_pdf"]
+        with reader.open(origin + record + "/pdf", timeout=5) as response:
+            assert response.headers.get_content_type() == "application/pdf" and response.read() == pdf
+        assert api(other, origin, library) == {"briefs": []}
+        for suffix in ("", "/pdf"):
+            assert api(other, origin, record + suffix, status=404) == {"error": "book_missing"}
+        paper = api(other, origin, "/api/orders/" + newspaper["id"])
+        assert paper["pages"] == newspaper["pages"] and base64.b64decode(paper["pdf"]) == pdf
+        assert api(reader, origin, "/api/orders/" + newspaper["id"], status=404) == {"error": "order_missing"}
+    print("SQLite backup: committed WAL data, newspaper preview and both PDFs restored, order access isolated")
+
+
+@contextmanager
+def running_demo(data):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
     env = {key: value for key, value in os.environ.items() if key not in {"POLZA_API_KEY", "NEWSPAPER_CLAMD_SOCKET"}}
     env["NEWSPAPER_ADMIN_EMAIL"] = ADMIN
     args = [
-        sys.executable, "-B", str(root / "app" / "start-site.py"),
-        "--demo", "--port", str(port), "--data", data,
+        sys.executable, "-B", str(ROOT / "app" / "start-site.py"),
+        "--demo", "--port", str(port), "--data", str(data),
     ]
-    with subprocess.Popen(args, cwd=root, env=env) as app:
+    with subprocess.Popen(args, cwd=ROOT, env=env) as app:
         try:
             for _ in range(40):
                 try:
@@ -241,7 +340,16 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     time.sleep(0.15)
             else:
                 raise RuntimeError("Application did not become ready")
+            yield origin
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                app.wait(timeout=5)
 
+
+def check_release():
+    with TemporaryDirectory(prefix="dopustim-release-") as data:
+        with running_demo(data) as origin:
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
@@ -299,10 +407,14 @@ with TemporaryDirectory(prefix="dopustim-release-") as data:
                     page = response.read().decode("utf-8")
                     assert 'id="book-workspace" hidden class=' in page
                     assert f'<title>Анкета для книги «{title}»' in page
-            book_customer, book_id = check_books(origin, data)
-            check_ai_access(origin, book_customer)
-            check_admin(origin, data, book_customer, book_id)
-        finally:
-            if app.poll() is None:
-                app.terminate()
-                app.wait(timeout=5)
+            with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as pinned:
+                pinned.execute("BEGIN")
+                pinned.execute("SELECT COUNT(*) FROM orders").fetchone()
+                book_customer, book_id = check_books(origin, data)
+                check_ai_access(origin, book_customer)
+                before = check_admin(origin, data, book_customer, book_id)
+                check_backup(data, book_id, book_customer, before)
+
+
+if __name__ == "__main__":
+    check_release()

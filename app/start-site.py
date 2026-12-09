@@ -4,6 +4,7 @@ import argparse
 from array import array
 import base64
 from contextlib import closing, contextmanager
+from datetime import date, datetime, time as wall_time, timedelta
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from functools import cache
@@ -30,6 +31,7 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
+from zoneinfo import ZoneInfo
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
 from newspaper_text import TextEditError, edit_answers
@@ -65,7 +67,7 @@ BOOK_DELIVERABLE_STATUSES = {"ready", "sent"}
 BOOK_SOURCE_LIMIT = 5 * 1024 * 1024
 BOOK_SOURCE_COUNT = 5
 BOOK_PDF_LIMIT = 32 * 1024 * 1024
-BOOK_ATTACHMENT_LIMIT = 17 * 1024 * 1024
+MAIL_PDF_ATTACHMENT_LIMIT = 17 * 1024 * 1024
 BOOK_SOURCE_TYPES = {
     "image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-",
 }
@@ -121,6 +123,11 @@ CREATE TABLE IF NOT EXISTS text_edit_usage (
 CREATE TABLE IF NOT EXISTS orders (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, title TEXT NOT NULL,
     theme TEXT NOT NULL, created INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (email,id)
+);
+CREATE TABLE IF NOT EXISTS newspaper_mail_delivery (
+    email TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL,
+    PRIMARY KEY (email,id),
+    FOREIGN KEY (email,id) REFERENCES orders(email,id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS book_briefs (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, hero TEXT NOT NULL,
@@ -571,6 +578,34 @@ class SiteServer(ThreadingHTTPServer):
         finally:
             smtp.close()
 
+    def send_newspaper(self, address, identifier, encoded_pdf):
+        message = EmailMessage()
+        message["From"] = formataddr(("Допустим,", "noreply@example.test" if self.demo else self.sender))
+        message["To"] = address
+        message["Subject"] = "Ваша подарочная газета готова"
+        message["Date"] = formatdate(localtime=True)
+        message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
+        order_url = f"{self.origin}/newspaper?order={identifier}"
+        pdf = (base64.b64decode(encoded_pdf)
+               if len(encoded_pdf) <= 4 * ((MAIL_PDF_ATTACHMENT_LIMIT + 2) // 3) else b"")
+        attached = 0 < len(pdf) <= MAIL_PDF_ATTACHMENT_LIMIT
+        print_text = ("PDF для печати приложен к письму." if attached else
+                      "PDF для печати можно скачать в заказе.")
+        message.set_content(f"Здравствуйте!\n\nВаша персональная газета готова.\n\n"
+                            f"Открыть выпуск: {order_url}\nВойдите с этой почтой.\n\n"
+                            f"{print_text}\n\nДопустим,\n")
+        message.add_alternative(f"""<html lang="ru"><body>
+          <h1>Ваша подарочная газета готова</h1>
+          <p><a href="{escape(order_url, quote=True)}">Открыть выпуск</a> и войти с этой почтой.</p>
+          <p>{print_text}</p>
+        </body></html>""", subtype="html")
+        if attached:
+            message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Газета для печати.pdf")
+        if self.demo:
+            (self.inbox.parent / f"newspaper-delivery-{identifier}.eml").write_bytes(message.as_bytes())
+        else:
+            self.send_mail(message)
+
     def send_book(self, address, identifier, gift_url, pdf):
         message = EmailMessage()
         message["From"] = formataddr(("Допустим,", "noreply@example.test" if self.demo else self.sender))
@@ -579,7 +614,7 @@ class SiteServer(ThreadingHTTPServer):
         message["Date"] = formatdate(localtime=True)
         message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
         order_url = f"{self.origin}/book?order={identifier}"
-        attached = len(pdf) <= BOOK_ATTACHMENT_LIMIT
+        attached = len(pdf) <= MAIL_PDF_ATTACHMENT_LIMIT
         print_text = ("PDF для печати приложен к письму." if attached else
                       "PDF для печати можно скачать в «Моих заказах». Войдите с этой почтой.")
         display_pdf = "PDF для печати во вложении" if attached else "Скачать PDF для печати"
@@ -885,13 +920,37 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 existing = db.execute("SELECT title,theme,content FROM orders WHERE email=? AND id=?",
                                       (owner, identifier)).fetchone()
+                now = int(time.time())
                 if existing is None:
                     self.reserve_order_space(db, owner, len(content.encode()))
                     db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",
-                               (owner, identifier, title, theme, int(time.time()), content))
-                elif tuple(existing) != (title, theme, content):
-                    raise RequestError(409, "order_conflict")
+                               (owner, identifier, title, theme, now, content))
+                    db.execute("INSERT INTO newspaper_mail_delivery VALUES (?,?,'sending',?)",
+                               (owner, identifier, now))
+                    send = True
+                else:
+                    if tuple(existing) != (title, theme, content):
+                        raise RequestError(409, "order_conflict")
+                    send = db.execute("""UPDATE newspaper_mail_delivery SET state='sending',updated=?
+                                         WHERE email=? AND id=? AND state='failed'""",
+                                      (now, owner, identifier)).rowcount == 1
+        if send:
+            self.deliver_newspaper(db, owner, identifier, body["pdf"])
         self.send_json({"id": identifier})
+
+    def deliver_newspaper(self, db, owner, identifier, pdf):
+        state = "sent"
+        try:
+            self.server.send_newspaper(owner, identifier, pdf)
+        except MailDeliveryUncertain:
+            state = "uncertain"
+        except OSError:
+            state = "failed"
+        with db:
+            db.execute("UPDATE newspaper_mail_delivery SET state=?,updated=? WHERE email=? AND id=?",
+                       (state, int(time.time()), owner, identifier))
+        if state != "sent":
+            print(f"Newspaper mail {state} for order {identifier}", file=sys.stderr, flush=True)
 
     def book_briefs(self, method, path, db):
         owner = self.account(db, required=True)
@@ -933,6 +992,32 @@ class Handler(BaseHTTPRequestHandler):
         if not row or row["pdf"] is None:
             raise RequestError(404, "book_missing")
         self.reply_book_file(row["pdf"], "application/pdf", f"book-{identifier}.pdf")
+
+    def admin_statistics(self, db, body):
+        dates = (body.get("from", ""), body.get("to", ""))
+        if any(not isinstance(value, str) or (value and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value))
+               for value in dates):
+            raise RequestError(400, "admin_period")
+        zone = ZoneInfo("Europe/Moscow")
+        try:
+            first, last = (date.fromisoformat(value) if value else None for value in dates)
+            if first and last and first > last:
+                raise ValueError
+            start = int(datetime.combine(first, wall_time.min, zone).timestamp()) if first else -2**63
+            end = int(datetime.combine(last + timedelta(days=1), wall_time.min, zone).timestamp()) if last else 2**63 - 1
+        except (ValueError, OverflowError, OSError):
+            raise RequestError(400, "admin_period") from None
+
+        rows = db.execute(f"""SELECT 'newspapers' AS product,'saved' AS status,COUNT(*) AS count
+                              FROM orders WHERE created>=?1 AND created<?2
+                              UNION ALL
+                              SELECT 'books',COALESCE(f.status,'new'),COUNT(*)
+                              FROM {BOOK_ORDER_JOIN} WHERE b.created>=?1 AND b.created<?2
+                              GROUP BY COALESCE(f.status,'new')""", (start, end))
+        counts = {"newspapers": {"saved": 0}, "books": dict.fromkeys(BOOK_STATUSES, 0)}
+        for row in rows:
+            counts[row["product"]][row["status"]] = row["count"]
+        self.send_json(counts)
 
     def admin_book_dashboard(self, db, body):
         query, status, offset = body.get("query", ""), body.get("status", ""), body.get("offset", 0)
@@ -1082,11 +1167,14 @@ class Handler(BaseHTTPRequestHandler):
         if not active:
             raise RequestError(404, "missing")
         if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer", "/api/admin/order",
-                                            "/api/admin/pdf", "/api/admin/brief", "/api/admin/books",
+                                            "/api/admin/pdf", "/api/admin/brief", "/api/admin/books", "/api/admin/statistics",
                                             "/api/admin/book/update", "/api/admin/book/source", "/api/admin/book/pdf",
                                             "/api/admin/book/send"):
             raise RequestError(404, "missing")
         body = self.body(8192 + 4 * ((BOOK_PDF_LIMIT + 2) // 3)) if path == "/api/admin/book/update" else self.body()
+        if path == "/api/admin/statistics":
+            self.admin_statistics(db, body)
+            return
         if path == "/api/admin/books":
             self.admin_book_dashboard(db, body)
             return
@@ -1094,13 +1182,19 @@ class Handler(BaseHTTPRequestHandler):
             query, offset = body.get("query", ""), body.get("offset", 0)
             if not isinstance(query, str) or len(query) > 254 or type(offset) is not int or not 0 <= offset <= 2147483647:
                 raise RequestError(400, "admin_query")
-            query = query.strip().lower()
+            query = query.strip().casefold()
+            db.create_function("casefold", 1, str.casefold, deterministic=True)
             rows = db.execute(
                 """SELECT c.email, c.created,
                           (SELECT COUNT(*) FROM orders WHERE email=c.email) AS newspapers,
                           (SELECT COUNT(*) FROM book_briefs WHERE email=c.email) AS books
-                   FROM customers c WHERE instr(c.email, ?) > 0
-                   ORDER BY c.created DESC, c.email LIMIT ? OFFSET ?""",
+                   FROM customers c
+                   WHERE ?1='' OR instr(c.email,?1)>0
+                      OR EXISTS (SELECT 1 FROM orders o WHERE o.email=c.email
+                                 AND (instr(o.id,?1)>0 OR instr(casefold(o.title),?1)>0))
+                      OR EXISTS (SELECT 1 FROM book_briefs b WHERE b.email=c.email
+                                 AND (instr(b.id,?1)>0 OR instr(casefold(b.hero),?1)>0))
+                   ORDER BY c.created DESC, c.email LIMIT ?2 OFFSET ?3""",
                 (query, ADMIN_PAGE_SIZE + 1, offset),
             ).fetchall()
             counts = db.execute("""SELECT (SELECT COUNT(*) FROM customers) AS customers,
@@ -1111,11 +1205,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         email = email_address(body.get("email"))
         if path == "/api/admin/customer":
+            db.execute("BEGIN")
             customer = db.execute("SELECT email,created FROM customers WHERE email=?", (email,)).fetchone()
             if not customer:
                 raise RequestError(404, "admin_record")
             orders = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC,id DESC", (email,))
-            briefs = db.execute(f"SELECT {BOOK_ORDER_META} FROM {BOOK_ORDER_JOIN} WHERE b.email=? ORDER BY b.created DESC,b.id DESC",
+            briefs = db.execute(f"""SELECT {BOOK_ORDER_META}, f.pdf IS NOT NULL AS has_pdf,
+                                      (SELECT COUNT(*) FROM book_sources s WHERE s.email=b.email AND s.id=b.id) AS files
+                                      FROM {BOOK_ORDER_JOIN} WHERE b.email=? ORDER BY b.created DESC,b.id DESC""",
                                 (BOOK_DEFAULT_VOLUME, email))
             self.send_json({"customer": dict(customer), "orders": [dict(row) for row in orders],
                             "briefs": [dict(row) for row in briefs]})
