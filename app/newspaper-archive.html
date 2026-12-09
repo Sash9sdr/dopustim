@@ -218,9 +218,16 @@
   .answer-list dt { font-weight: 700; }
   .answer-list dd, #page-text { overflow-wrap: anywhere; white-space: pre-wrap; }
   #page-text { max-width: 72ch; }
-  .admin-nav { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin-block: 1rem 1.3rem; }
+  .admin-nav { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--line); margin-block: 1rem 1.3rem; }
   .admin-nav button { border: 0; border-radius: 0; border-bottom: 2px solid transparent; }
   .admin-nav button[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+  #stats-tools { margin-block: 1rem; }
+  #stats-tools label { flex: 0 1 10rem; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: .85rem; margin-block: .9rem; }
+  .stats-grid section { padding: .85rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--sheet); }
+  .stats-grid .source-file { padding-inline: 0; }
+  .stats-grid strong { font-variant-numeric: tabular-nums; }
+  .record-row .record-id { flex-basis: 100%; overflow-wrap: anywhere; }
   .book-table { width:100%; border-collapse:collapse; table-layout:fixed; }
   .book-table th, .book-table td { padding:.55rem .85rem; text-align:left; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
   .book-table th { color:var(--quiet); background:var(--paper); font-size:.875rem; font-weight:620; }
@@ -277,11 +284,25 @@
 <main id="main" class="wrap" tabindex="-1">
   <h1>Клиенты и заказы</h1>
   <nav class="admin-nav" aria-label="Разделы админки">
-    <button id="nav-books" class="button quiet" type="button" aria-current="page">Заказы книг</button>
+    <button id="nav-stats" class="button quiet" type="button" aria-current="page">Сводка</button>
+    <button id="nav-books" class="button quiet" type="button">Заказы книг</button>
     <button id="nav-clients" class="button quiet" type="button">Клиенты</button>
   </nav>
   <p id="status" role="status" aria-live="polite"></p>
-  <section id="book-queue" aria-labelledby="queue-title">
+  <section id="statistics" aria-labelledby="stats-title">
+    <h2 id="stats-title" tabindex="-1">Сводка по заказам</h2>
+    <p class="meta">Заказы, созданные в выбранные даты, по текущему статусу. Даты по Москве.</p>
+    <form class="controls" id="stats-tools">
+      <label for="stats-from">С<input id="stats-from" type="date"></label>
+      <label for="stats-to">По<input id="stats-to" type="date"></label>
+      <button type="submit" class="button primary">Показать</button>
+      <button type="button" class="button" id="stats-all">За всё время</button>
+    </form>
+    <p id="stats-period" class="meta" role="status"></p>
+    <div id="stats-products" class="stats-grid"></div>
+    <p class="meta">Сводка показывает количество заказов. Подтверждённые оплаты в системе не учитываются.</p>
+  </section>
+  <section id="book-queue" aria-labelledby="queue-title" hidden>
     <h2 id="queue-title" tabindex="-1">Заказы книг</h2>
     <div id="book-totals" class="totals meta" hidden></div>
     <form id="book-queue-tools" class="controls">
@@ -310,7 +331,7 @@
       <span>Анкеты <b id="total-books"></b></span>
     </div>
     <form class="controls" id="search">
-      <label for="query">Поиск по почте<input id="query" type="search" maxlength="254" autocomplete="off" spellcheck="false"></label>
+      <label for="query">Email, номер заказа или имя героя<input id="query" type="search" maxlength="254" autocomplete="off" spellcheck="false"></label>
       <button type="submit" class="button primary">Найти</button>
       <button id="reset-search" type="button" class="button" hidden>Сбросить</button>
     </form>
@@ -359,11 +380,13 @@
       </div>
       <form id="book-update" class="subsection">
         <h3>Готовая книга</h3>
+        <p class="meta" id="book-visibility" role="status"></p>
         <label for="book-ready-file">PDF книги<input id="book-ready-file" type="file" accept="application/pdf,.pdf"></label>
         <label for="book-gift-url">Подарочная ссылка<input id="book-gift-url" type="url" maxlength="2048" placeholder="https://" autocomplete="off"></label>
         <label for="book-stage">Статус заказа<select id="book-stage"></select></label>
         <div class="controls">
-          <button type="submit" class="button primary">Сохранить изменения</button>
+          <button type="submit" class="button">Сохранить изменения</button>
+          <button type="submit" class="button primary" id="publish-book">Выдать в кабинете</button>
           <button type="button" class="button" id="download-book" hidden>Скачать PDF книги</button>
           <button type="button" class="button" id="refresh-book" hidden>Обновить карточку</button>
         </div>
@@ -371,7 +394,7 @@
       </form>
       <div id="book-mail-actions" hidden>
         <p id="book-mail-recipient"></p>
-        <button class="button primary" type="button" id="send-book">Отправить клиенту</button>
+        <button class="button" type="button" id="send-book">Отправить письмо клиенту</button>
         <p class="meta" id="book-mail-status" role="status"></p>
       </div>
       <details class="subsection">
@@ -394,7 +417,10 @@
     house:'Факультет', magic:'Магическая способность', people:'Другие герои', memories:'Воспоминания',
     adventure:'Приключение', boundaries:'Что исключить из истории', dedication:'Посвящение'
   };
-  const panels = ['book-queue','registry','customer','record'];
+  const panels = ['statistics','book-queue','registry','customer','record'];
+  const calendar = new Intl.DateTimeFormat('sv-SE', {
+    timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'
+  });
   let offset = 0, query = '', currentCustomer, currentOrder, page = 0, busy = false;
   let customerButton, recordButton;
   let bookRecord, bookBack;
@@ -410,8 +436,11 @@
   function panel(name, focus) {
     for (const id of panels) get(id).hidden = id !== name;
     const books = name === 'book-queue' || (name === 'record' && bookBack === 'book-queue');
-    get('nav-books').setAttribute('aria-current', books ? 'page' : 'false');
-    get('nav-clients').setAttribute('aria-current', books ? 'false' : 'page');
+    const current = name === 'statistics' ? 'nav-stats' : books ? 'nav-books' : 'nav-clients';
+    for (const id of ['nav-stats','nav-books','nav-clients']) {
+      if (id === current) get(id).setAttribute('aria-current','page');
+      else get(id).removeAttribute('aria-current');
+    }
     if (focus) focus.focus();
   }
 
@@ -459,7 +488,8 @@
         get('page-image').removeAttribute('src');
         location.replace('/admin');
       } else {
-        message(error.message === 'admin_record' ? 'Запись больше недоступна.' : 'Не удалось загрузить данные. Попробуйте ещё раз.', true);
+        message(({admin_record:'Запись больше недоступна.', admin_period:'Проверьте даты периода.'})[error.message] ||
+          'Не удалось загрузить данные. Попробуйте ещё раз.', true);
       }
     } finally {
       clearTimeout(pending);
@@ -487,6 +517,34 @@
     const badge = make('span', stages[value], 'stage');
     badge.dataset.stage = value;
     return badge;
+  }
+
+  async function showStatistics(focus = false) {
+    const from = get('stats-from').value;
+    const to = get('stats-to').value;
+    const counts = await request('/api/admin/statistics', {from,to});
+    const products = [
+      ['newspapers','Газеты', {saved:'Сохранены'}],
+      ['books','Книги',stages]
+    ];
+    const blocks = products.map(([product,label,statuses]) => {
+      const section = make('section','');
+      section.id = 'stats-' + product;
+      const heading = make('h3',label);
+      heading.append(document.createTextNode(' · ' + Object.values(counts[product]).reduce((sum,count)=>sum+count,0)));
+      const list = make('ul','','list');
+      for (const [status,title] of Object.entries(statuses)) {
+        const item = make('li','','source-file');
+        item.append(make('span',title),make('strong',counts[product][status]));
+        list.append(item);
+      }
+      section.append(heading,list);
+      return section;
+    });
+    get('stats-products').replaceChildren(...blocks);
+    const labelDate = value => value.split('-').reverse().join('.');
+    get('stats-period').textContent = [from && 'С ' + labelDate(from), to && 'по ' + labelDate(to)].filter(Boolean).join(' ') || 'За всё время';
+    panel('statistics', focus ? get('stats-title') : null);
   }
 
   async function showBookQueue(view = bookView, focus = false) {
@@ -539,7 +597,7 @@
     get('totals').hidden = false;
     get('ledger').hidden = !rows.length;
     get('empty-registry').hidden = !!rows.length;
-    get('empty-registry').textContent = query ? 'По этому адресу ничего не найдено.' : 'Пока никто не подтвердил почту.';
+    get('empty-registry').textContent = query ? 'По этому запросу ничего не найдено.' : 'Пока никто не подтвердил почту.';
     get('reset-search').hidden = !query;
     get('pagination').hidden = !offset && !data.more;
     get('page-list').textContent = 'Страница ' + (1 + offset / data.pageSize);
@@ -556,10 +614,15 @@
     get('customer-title').textContent = customer.email;
     get('customer-meta').textContent = 'Почта подтверждена ' + dateText(customer.created);
     const orderRows = orders.map(order => row('record-row', [
-      make('b', order.title), make('span', (themes[order.theme] || order.theme) + ' · ' + dateText(order.created))
+      make('b', order.title), make('span', 'Сохранена · PDF', 'stage'),
+      make('span', (themes[order.theme] || order.theme) + ' · ' + dateText(order.created)),
+      make('span', 'Заказ № ' + order.id, 'record-id')
     ], cell => showOrder(order, cell)));
-    const briefRows = briefs.map(brief => row('record-row', [make('b', brief.hero), bookStage(brief.status), make('span', dateText(brief.created))],
-      cell => showBrief(brief, cell, 'customer')));
+    const briefRows = briefs.map(brief => row('record-row', [
+      make('b', brief.hero), bookStage(brief.status), make('span', dateText(brief.created)),
+      make('span', 'Исходные файлы: ' + brief.files + (brief.has_pdf ? ' · PDF загружен' : '')),
+      make('span', 'Заказ № ' + brief.id, 'record-id')
+    ], cell => showBrief(brief, cell, 'customer')));
     get('customer-orders').replaceChildren(...(orderRows.length ? orderRows : [make('li','Выпусков пока нет.','empty')]));
     get('customer-briefs').replaceChildren(...(briefRows.length ? briefRows : [make('li','Анкет пока нет.','empty')]));
     panel('customer', get('customer-title'));
@@ -594,6 +657,10 @@
     get('book-gift-url').value = data.gift_url;
     get('book-ready-file').value = '';
     get('download-book').hidden = !data.has_pdf;
+    const published = data.has_pdf && ['ready','sent'].includes(data.status);
+    get('publish-book').hidden = published;
+    get('book-visibility').textContent = published ? 'Книга доступна в кабинете клиента.'
+      : 'Для выдачи в кабинете прикрепите PDF. Подарочную ссылку можно добавить отдельно.';
     get('refresh-book').hidden = true;
     renderBookMail(data);
     get('book-update-status').textContent = 'Обновлено ' + dateText(data.updated);
@@ -657,12 +724,24 @@
     bookBack = null;
     currentOrder = order;
     await readPage(0);
-    openRecord(order.title, (themes[order.theme] || order.theme) + ' · ' + dateText(order.created), button, true);
+    openRecord(order.title, [themes[order.theme] || order.theme, dateText(order.created), 'Заказ № ' + order.id].join(' · '), button, true);
   }
 
   for (const [value,label] of Object.entries(stages)) {
     for (const id of ['book-stage','book-filter']) get(id).append(new Option(label,value));
   }
+  get('stats-from').value = calendar.format(new Date(Date.now() - 29 * 86400000));
+  get('stats-to').value = calendar.format(new Date());
+  get('nav-stats').onclick = () => act(() => showStatistics(true));
+  get('stats-tools').onsubmit = event => {
+    event.preventDefault();
+    act(() => showStatistics());
+  };
+  get('stats-all').onclick = () => act(async () => {
+    get('stats-from').value = '';
+    get('stats-to').value = '';
+    await showStatistics();
+  });
   get('nav-books').onclick = () => act(() => showBookQueue(bookView, true));
   get('nav-clients').onclick = () => act(async () => {
     await showRegistry();
@@ -716,15 +795,16 @@
       const input = get('book-ready-file');
       const file = input.files[0];
       const notice = get('book-update-status');
-      const payload = {...bookReference(), version:bookRecord.version, status:get('book-stage').value,
-        gift_url:get('book-gift-url').value.trim()};
+      const publish = event.submitter === get('publish-book');
+      const payload = {...bookReference(), version:bookRecord.version,
+        status:publish ? 'ready' : get('book-stage').value, gift_url:get('book-gift-url').value.trim()};
       try {
         if (file) {
           if (file.size > 32 * 1024 * 1024) throw new Error('book_pdf');
           payload.pdf = await encodeFile(file);
         }
         showBookDetails(await request('/api/admin/book/update', payload));
-        notice.textContent = 'Изменения сохранены. ' + notice.textContent;
+        notice.textContent = (publish ? 'Книга выдана в кабинете клиента. ' : 'Изменения сохранены. ') + notice.textContent;
       } catch (error) {
         if (error.message === 'missing') throw error;
         if (error.message === 'book_stale' || error.message === 'book_mailing') get('refresh-book').hidden = false;
@@ -779,7 +859,7 @@
       act(() => showBookQueue());
     }
   }, 15000);
-  act(() => showBookQueue());
+  act(() => showStatistics());
 })();
 </script>
 </template>
