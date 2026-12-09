@@ -21,6 +21,43 @@ async function requestMail(page, data, email) {
   return message;
 }
 
+async function openQuestionnaire(page, origin, book) {
+  await page.goto(origin);
+  await page.locator('.home-action').first().click();
+  await page.locator(book ? 'a[href="/books"]:visible' : 'a[href="/newspaper#archive"]:visible').last().click();
+  if (book) {
+    await page.locator('[data-key="chamber-of-secrets"]').click();
+    await page.locator('#shelf-plot').waitFor();
+    assert.equal(await page.locator('#account-dialog').isVisible(),false);
+  }
+  else {
+    await page.locator('#archive').evaluate(archive => archive.scrollIntoView({behavior:'instant'}));
+    await page.locator('[data-catalog-index="2"]').click();
+    await page.locator('.catalog-read').click();
+    await page.locator('#sample-book').waitFor();
+    assert.equal(await page.locator('#account-dialog').isVisible(),false);
+    await page.locator('#issue-preview .close').click();
+  }
+  await page.locator(book ? '#open-questionnaire' : '.catalog-create').click();
+}
+
+async function fillQuestionnaire(page, book) {
+  const product = book ? 'book' : 'gift';
+  const review = page.locator('#' + product + '-review');
+  for (let step = 0; step < 25 && !await review.isVisible(); step++) {
+    const field = page.locator('#' + product + '-field');
+    await field.waitFor();
+    const choice = field.locator('input[type=radio]').first();
+    if (await choice.count()) await choice.locator('..').click();
+    for (const input of await field.locator('input[type=text]:visible, textarea:visible').all()) {
+      await input.fill(await input.getAttribute('inputmode') === 'numeric' ? '28' : 'Александра любит старые карты');
+    }
+    await page.locator('#' + product + '-next').click();
+    await page.waitForTimeout(160);
+  }
+  await review.waitFor();
+}
+
 async function scenario(browser, origin, data, book) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -29,23 +66,7 @@ async function scenario(browser, origin, data, book) {
   const product = book ? 'book' : 'gift';
   const email = product + '@example.test';
   try {
-    await page.goto(origin);
-    await page.locator('.home-action').first().click();
-    await page.locator(book ? 'a[href="/books"]:visible' : 'a[href="/newspaper#archive"]:visible').last().click();
-    if (book) {
-      await page.locator('[data-key="chamber-of-secrets"]').click();
-      await page.locator('#shelf-plot').waitFor();
-      assert.equal(await page.locator('#account-dialog').isVisible(),false);
-    }
-    else {
-      await page.locator('#archive').evaluate(archive => archive.scrollIntoView({behavior:'instant'}));
-      await page.locator('[data-catalog-index="2"]').click();
-      await page.locator('.catalog-read').click();
-      await page.locator('#sample-book').waitFor();
-      assert.equal(await page.locator('#account-dialog').isVisible(),false);
-      await page.locator('#issue-preview .close').click();
-    }
-    await page.locator(book ? '#open-questionnaire' : '.catalog-create').click();
+    await openQuestionnaire(page, origin, book);
     const review = page.locator('#' + product + '-review');
     const entry = page.url();
     await page.locator('#account-email').waitFor();
@@ -66,18 +87,7 @@ async function scenario(browser, origin, data, book) {
     await page.goto(entry);
     await page.locator('#'+product+'-form').waitFor();
     assert.equal(await page.locator('#account-dialog').isVisible(),false);
-    for (let step = 0; step < 25 && !await review.isVisible(); step++) {
-      const field = page.locator('#' + product + '-field');
-      await field.waitFor();
-      const choice = field.locator('input[type=radio]').first();
-      if (await choice.count()) await choice.locator('..').click();
-      for (const input of await field.locator('input[type=text]:visible, textarea:visible').all()) {
-        await input.fill(await input.getAttribute('inputmode') === 'numeric' ? '28' : 'Александра любит старые карты');
-      }
-      await page.locator('#' + product + '-next').click();
-      await page.waitForTimeout(160);
-    }
-    await review.waitFor();
+    await fillQuestionnaire(page, book);
     if (book) {
       const answers = await page.locator('#book-review-answers').innerText();
       await context.clearCookies();
@@ -133,17 +143,19 @@ async function scenario(browser, origin, data, book) {
   } finally { await context.close(); }
 }
 
-async function withDemo(run) {
+async function withDemo(run, {adminEmail = ''} = {}) {
   const data = await mkdtemp(join(tmpdir(),'dopustim-guest-'));
+  const host = adminEmail ? 'localhost' : '127.0.0.1';
   const server = spawn(process.env.PYTHON || '.venv/bin/python',['-Bu','-c',[
     'import runpy,sys,pathlib','sys.path.insert(0,"app")',
     'app=runpy.run_path("app/start-site.py")',
-    'server=app["SiteServer"](0,pathlib.Path(sys.argv[1]),"http://127.0.0.1",True)',
-    'server.origin="http://127.0.0.1:"+str(server.server_port)',
-    'server.host_header="127.0.0.1:"+str(server.server_port)',
-
-    'print(server.origin,flush=True)','server.serve_forever()'].join('\n'),data],
-    {env:{...process.env,NEWSPAPER_ADMIN_EMAIL:'',NEWSPAPER_CLAMD_SOCKET:'',POLZA_API_KEY:''},stdio:['ignore','pipe','inherit']});
+    'host=sys.argv[2]',
+    'server=app["SiteServer"](0,pathlib.Path(sys.argv[1]),"http://"+host,True)',
+    'server.host_header=host+":"+str(server.server_port)',
+    'server.origin="http://"+server.host_header',
+    'if server.admin_keys: server.admin_keys.origin=server.origin',
+    'print(server.origin,flush=True)','server.serve_forever()'].join('\n'),data,host],
+    {env:{...process.env,NEWSPAPER_ADMIN_EMAIL:adminEmail,NEWSPAPER_CLAMD_SOCKET:'',POLZA_API_KEY:''},stdio:['ignore','pipe','inherit']});
   let browser;
   try {
     const origin = String(await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('Demo failed to start')})])).trim();
@@ -155,7 +167,7 @@ async function withDemo(run) {
     await rm(data,{recursive:true,force:true});
   }
 }
-module.exports = { withDemo, requestMail };
+module.exports = { withDemo, requestMail, openQuestionnaire, fillQuestionnaire };
 if (require.main === module) withDemo(async (browser,origin,data)=>{
   await scenario(browser,origin,data,true);
   await scenario(browser,origin,data,false);
