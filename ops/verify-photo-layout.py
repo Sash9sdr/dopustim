@@ -93,17 +93,21 @@ def check(folder):
                             assert closing and len(doc.pages)==4 and 'рассказываем истории.' in ' '.join(page.extract_text().split()), stem
                     continued |= 'ПРОДОЛЖЕНИЕ' in page.extract_text()
                     if idx == 0:
+                        if theme=='hogwarts':
+                            headlines = page.extract_text()
+                            assert 'ЕЖЕДНЕВНЫЙ ПРОРОК' in headlines and 'ГЛАВНАЯ ГАЗЕТА ВОЛШЕБНОГО МИРА' in headlines, stem
+                            assert any(char['fontname'].endswith('Prophet') for char in page.chars), stem
                         if case in ('short','long'):
                             assert 'рождественская-соколова-воронцова' in page.extract_text().lower(),stem
                         if size:
-                            cover_count += verify_photo(page,preview,printed,size,False,theme!='christmas')
+                            cover_count += verify_photo(page,preview,printed,size,False,theme=='soviet-new-year')
                         for row,image in enumerate((printed,preview)):
                             image = image.copy()
                             image.thumbnail((206,290))
                             sheet.paste(image,(col*210,row*320+20))
                             labels.text((col*210+2,row*320+3),case+(' PDF',' preview')[row],fill='black')
                     elif case in expect_story:
-                        count = verify_photo(page,preview,printed,(1700,440),True,theme!='christmas')
+                        count = verify_photo(page,preview,printed,(1700,440),True,theme=='soviet-new-year')
                         if count:
                             assert 'истори' in page.extract_text().lower()
                         if count:

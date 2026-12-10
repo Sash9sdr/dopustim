@@ -364,7 +364,11 @@ def format_ruble_price(amount):
 
 @cache
 def site_templates():
-    picker, page = extract_template(SITE.read_bytes(), b"gift-picker-template")
+    palette, page = extract_template(SITE.read_bytes(), b"storefront-palette")
+    page = page.replace(b"<!-- storefront-palette -->", palette)
+    glass, page = extract_template(page, b"storefront-liquid-cta")
+    page = page.replace(b"<!-- storefront-liquid-cta -->", glass)
+    picker, page = extract_template(page, b"gift-picker-template")
     shelf, page = extract_template(page, b"bookshelf-template")
     customer, page = extract_template(page, b"customer-account-template")
     admin, page = extract_template(page, b"private-admin-template")

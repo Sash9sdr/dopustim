@@ -189,7 +189,7 @@ export default function App() {
       <header className="dashboard-bar">
         <Logo />
         <nav aria-label="Личный кабинет" className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <a className="quiet-link" href="/">Все подарки</a>
+          <a className="quiet-link account-all-gifts" href="/">Все подарки</a>
           <button className="quiet-link inline-flex items-center gap-2" type="button" disabled={busy} onClick={logout}>
             <LogOut size={16} aria-hidden /> Выйти
           </button>
@@ -231,7 +231,7 @@ export default function App() {
         <section className="account-panel">
           <header className="account-bar">
             <Logo />
-            <a href="/" className="quiet-link inline-flex items-center gap-2"><ArrowLeft size={16} aria-hidden /> Все подарки</a>
+            <a href="/" className="quiet-link account-all-gifts"><ArrowLeft size={16} aria-hidden /><span>Все подарки</span></a>
           </header>
           <div className="form-wrap">
             <motion.div

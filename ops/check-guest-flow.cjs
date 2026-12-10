@@ -137,6 +137,19 @@ async function scenario(browser, origin, data, book) {
     await rows.first().waitFor();
     assert.equal(await rows.count(),1);
     assert.ok((await rows.first().getAttribute('href')).includes(order));
+    await page.setViewportSize({width:320,height:800});
+    const allGifts = page.getByRole('link', {name:'Все подарки',exact:true});
+    const giftsLabelFits = await allGifts.evaluate(link => {
+      const area = link.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(link);
+      const label = text.getBoundingClientRect();
+      return area.height >= 44 && text.getClientRects().length === 1 &&
+        label.left >= area.left && label.right <= area.right &&
+        area.right <= innerWidth && document.documentElement.scrollWidth === innerWidth;
+    });
+    assert.ok(giftsLabelFits, 'The account link fits on a 320 px viewport');
+    await page.setViewportSize({width:390,height:844});
     await rows.first().click();
     await result.waitFor();
     console.log(product+' passed: guest, login, save, reload, account and reopen');
