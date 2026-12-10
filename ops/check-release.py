@@ -8,6 +8,7 @@ import base64
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import sqlite3
@@ -401,7 +402,8 @@ def check_release():
                 page = response.read().decode("utf-8")
                 assert "<h1" in page and "Выберите книгу" in page
                 assert 'id="book-workspace"' not in page
-                assert [page.index(f'data-key="{key}"') for key in titles] == sorted(page.index(f'data-key="{key}"') for key in titles)
+                shelf_volumes = re.findall(r'<button type="button" class="volume" data-key="([^"]+)"', page)
+            assert shelf_volumes == list(titles), shelf_volumes
             for volume, title in titles.items():
                 with urlopen(origin + "/book?volume=" + volume, timeout=5) as response:
                     page = response.read().decode("utf-8")
