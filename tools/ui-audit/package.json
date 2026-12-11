@@ -1,0 +1,20 @@
+{
+  "name": "dopustim-ui-audit",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "scan": "node scan.mjs",
+    "mcp": "node mcp.mjs",
+    "mcp:smoke": "node mcp-smoke.mjs"
+  },
+  "devDependencies": {
+    "@playwright/mcp": "0.0.87",
+    "@yitec/renderlint": "0.2.0",
+    "playwright": "1.66.0"
+  }
+}

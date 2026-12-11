@@ -26,6 +26,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/dopustim-venv"
           "$RUNNER_TEMP/dopustim-venv/bin/python" -m pip install -r requirements.txt
           "$RUNNER_TEMP/dopustim-venv/bin/python" -B ops/check-release.py
+          "$RUNNER_TEMP/dopustim-venv/bin/python" -B ops/check-newspaper-horoscope-api.py
+          "$RUNNER_TEMP/dopustim-venv/bin/python" -B ops/check-storefront-performance.py
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

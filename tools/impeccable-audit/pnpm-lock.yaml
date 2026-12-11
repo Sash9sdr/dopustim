@@ -1,0 +1,75 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      impeccable:
+        specifier: 4.13.8
+        version: 4.13.8
+
+packages:
+
+  '@impeccable/cli-darwin-arm64@0.1.42':
+    resolution: {integrity: sha512-IDY5wmrsX8OhM+TUeJfOruz0zLmXBzCt3ohHcP2Sdd1/4JY2vuJJ6/E7azH09TUATAKPQ2Isxluzr1fT12Ontg==}
+    cpu: [arm64]
+    os: [darwin]
+    hasBin: true
+
+  '@impeccable/cli-darwin-x64@0.1.42':
+    resolution: {integrity: sha512-l4t7D8JrR0z1V1F/m8mKU+7QWo+lsmbiI/Bt5IdATHnol8HdyY9Oyw00L9/EcBmOVBuZ9OHt7iEAKv0Q+rqIdg==}
+    cpu: [x64]
+    os: [darwin]
+    hasBin: true
+
+  '@impeccable/cli-linux-arm64@0.1.42':
+    resolution: {integrity: sha512-rMEnlm3RYh7FVlIY6Z0TkHp2mWpuTl1myb/YJmT3JqqjWZt2dKPtnkFSXHjpIWls8jt0CudMEXRoip0m7OHG9Q==}
+    cpu: [arm64]
+    os: [linux]
+    hasBin: true
+
+  '@impeccable/cli-linux-x64@0.1.42':
+    resolution: {integrity: sha512-8XI8GpNBjN+QqGDiG+tkxpNHv/OTjadWk9xaifJc/x202/YAYuUY8V0oYro+dcw+DSCyk+d/08+SxE4c3GRAsA==}
+    cpu: [x64]
+    os: [linux]
+    hasBin: true
+
+  '@impeccable/cli-windows-x64@0.1.42':
+    resolution: {integrity: sha512-nE6tNdY1gu89GFvmHsE9+UV45Z5Giosg8UGL4X8gyHKEC8M0UvZTHs5Zuza9oNrzzjUUjcvB00X2VDc+3OxerA==}
+    cpu: [x64]
+    os: [win32]
+    hasBin: true
+
+  impeccable@4.13.8:
+    resolution: {integrity: sha512-HI6VJ88DMXoAqAWEQZg8buXIVk+OVoyX+4LLSGdlOEHjQ+D7/xtZ3H9Y9FDOf9qLtQCjwyM+PYyhowX4IRUT+w==}
+    engines: {node: '>=18.19.0'}
+    hasBin: true
+
+snapshots:
+
+  '@impeccable/cli-darwin-arm64@0.1.42':
+    optional: true
+
+  '@impeccable/cli-darwin-x64@0.1.42':
+    optional: true
+
+  '@impeccable/cli-linux-arm64@0.1.42':
+    optional: true
+
+  '@impeccable/cli-linux-x64@0.1.42':
+    optional: true
+
+  '@impeccable/cli-windows-x64@0.1.42':
+    optional: true
+
+  impeccable@4.13.8:
+    optionalDependencies:
+      '@impeccable/cli-darwin-arm64': 0.1.42
+      '@impeccable/cli-darwin-x64': 0.1.42
+      '@impeccable/cli-linux-arm64': 0.1.42
+      '@impeccable/cli-linux-x64': 0.1.42
+      '@impeccable/cli-windows-x64': 0.1.42

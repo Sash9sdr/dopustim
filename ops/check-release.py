@@ -271,11 +271,13 @@ def check_backup(data, book_id, reader, before):
         pending.execute("INSERT INTO customers VALUES ('pending@example.test', 1)")
         subprocess.run(cli + ["backup", source, backup], check=True, timeout=15)
         pending.rollback()
-    assert backup.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert backup.stat().st_mode & 0o777 == 0o600
     assert not list(Path(data).glob("backup.sqlite3-*"))
     original = backup.read_bytes()
     subprocess.run(cli + ["restore", backup, restored, "--demo"], check=True, timeout=15)
-    assert restored.stat().st_mode & 0o777 == 0o700
+    if os.name == "posix":
+        assert restored.stat().st_mode & 0o777 == 0o700
     with closing(sqlite3.connect(restored / "demo.sqlite3")) as db:
         assert db.execute("SELECT COUNT(*) FROM customers WHERE email='pending@example.test'").fetchone() == (0,)
         assert db.execute("SELECT content FROM book_sources WHERE id=?", (book_id,)).fetchone() == (BOOK_JPEG,)
@@ -288,7 +290,8 @@ def check_backup(data, book_id, reader, before):
         (["restore", backup, restored, "--demo"], "File exists"),
     ]:
         rejected = subprocess.run(cli + command, capture_output=True, text=True, timeout=15)
-        assert rejected.returncode != 0 and result in rejected.stderr, rejected.stderr
+        already_exists = result in rejected.stderr or (os.name == "nt" and "[WinError 183]" in rejected.stderr)
+        assert rejected.returncode != 0 and already_exists, rejected.stderr
     assert backup.read_bytes() == original
     corrupt = Path(data, "invalid.sqlite3")
     corrupt.write_bytes(b"This is not a database.")
@@ -354,7 +357,7 @@ def check_release():
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
-                                 'href="/newspaper#archive"', 'href="/books"')
+                                 '<a class="gift-option" href="/newspaper"', '<a class="gift-option" href="/books"')
                 section_order = [page.index(marker) for marker in home_sections]
                 assert section_order == sorted(section_order)
                 assert 'href="/account"' in page
@@ -364,7 +367,8 @@ def check_release():
             with urlopen(origin + "/account", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 assert 'id="customer-account-root"' in page
-                assert 'data-logo="data:image/' in page and 'data-scene="data:image/' in page
+                assert re.search(r'data-logo="/assets/storefront/[0-9a-f]{64}\.webp"', page), "missing versioned account logo"
+                assert 'data-scene="data:image/' in page
                 assert 'account-shell' in page and 'id="private-admin-template"' not in page
                 assert '"/privacy"' in page
             legal = {
@@ -400,7 +404,8 @@ def check_release():
             }
             with urlopen(origin + "/books", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                assert "<h1" in page and "Выберите книгу" in page
+                assert '<h1 id="book-shelf-title">' in page
+                assert 'id="open-questionnaire" href="/book?volume=philosophers-stone"' in page
                 assert 'id="book-workspace"' not in page
                 shelf_volumes = re.findall(r'<button type="button" class="volume" data-key="([^"]+)"', page)
             assert shelf_volumes == list(titles), shelf_volumes

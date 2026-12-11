@@ -63,12 +63,16 @@ python ops/verify-photo-layout.py .local-data/photo-layout-XXXXXX
 
 Следующие команды предназначены для первичной установки на новом VPS. Выполните их из корня репозитория или папки распакованного пакета.
 
+Перед первым выпуском с файлами `/assets/storefront/` отдельно обновите упаковщик на VPS из проверенной версии репозитория: `sudo install -m 0755 ops/pull-release.sh /usr/local/sbin/dopustim-pull-release`. Таймер запускает именно эту установленную копию и не обновляет её из Git. Старый скрипт не копирует изображения, шрифты и скрипты витрины.
+
 ```sh
 sudo apt update
 sudo apt install python3 nginx certbot apache2-utils
 sudo install -d -m 0755 /opt/dopustim /var/www/dopustim-acme
 sudo install -d -m 0700 /etc/dopustim
 sudo install -m 0644 app/*.py app/newspaper-archive.html /opt/dopustim/
+sudo install -d -m 0755 /opt/dopustim/assets/storefront
+sudo install -m 0644 app/assets/storefront/* /opt/dopustim/assets/storefront/
 sudo install -m 0644 dopustim.service /etc/systemd/system/dopustim.service
 sudo test -e /etc/dopustim/app.env || sudo install -m 0600 app.env.example /etc/dopustim/app.env
 sudoedit /etc/dopustim/app.env
@@ -134,3 +138,21 @@ python app/start-site.py --demo --port 8768 --data .local-data/restored
 Для восстановления `site.sqlite3` опустите `--demo` у команды `restore`. Она создаёт новый каталог с правами `0700`. Переключение рабочей службы на восстановленные данные выполняется отдельно.
 
 Проверка `python ops/check-release.py` сама создаёт синтетические заказы, делает снимок работающей базы и проверяет на втором демо кабинет владельца, исходник книги, историю статусов и PDF. Отдельный аккаунт не получает доступ к чужому заказу. Для проверки админки с виртуальным ключом и повторной отправкой после сбоя используйте `node ops/check-admin.cjs` с теми же зависимостями, что у проверки пути гостя.
+
+## Виртуальная открытка: локальное демо
+
+В режиме `--demo` на главной странице появляется третий подарок. Можно собрать
+открытку на `/postcard` или открыть готовый пример с темой `new-year`, `owl` или
+`birthday`. Отправитель придумывает вопрос и ответ и добавляет пробную HTTPS-ссылку.
+Получатель открывает анимированный конверт и видит подарок только после верного ответа.
+
+Проверка работающего локального сервера:
+
+```sh
+python ops/check-postcard-api.py http://127.0.0.1:19278
+```
+
+Ссылки из локального демо открываются только на компьютере, где оно запущено.
+Пробные открытки исчезают через сутки или при перезапуске процесса. Не вставляйте
+действующие коды и приватные ссылки на сертификаты: загадка создаёт сюрприз,
+а не заменяет авторизацию. В обычном режиме каталог и маршруты открыток выключены.

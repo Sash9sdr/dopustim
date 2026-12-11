@@ -1,0 +1,8 @@
+{
+  "name": "dopustim-impeccable-audit",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": { "audit": "node audit.mjs" },
+  "devDependencies": { "impeccable": "4.13.8" }
+}

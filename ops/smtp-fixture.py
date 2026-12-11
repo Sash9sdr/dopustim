@@ -97,7 +97,7 @@ def serve(data):
             app = runpy.run_path(str(ROOT / "app" / "start-site.py"))
             edit_answers = app["edit_answers"]
 
-            def local_edit(provider, body, *, reserve, demo):
+            def local_edit(provider, body, *, reserve, demo, reserve_horoscope=None):
                 return edit_answers(provider, body, reserve=reserve, demo=True)
 
             app["Handler"].dispatch.__globals__["edit_answers"] = local_edit

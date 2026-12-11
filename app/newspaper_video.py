@@ -88,13 +88,13 @@ class Polza:
         self.http = build_opener(DirectHTTPS())
         self.windows_curl = shutil.which("curl.exe") if os.name == "nt" else None
 
-    def request(self, url, payload=None, *, content_type="application/json"):
+    def request(self, url, payload=None, *, content_type="application/json", timeout=50):
         headers = {"Authorization": "Bearer " + self.key, "Accept": "application/json"}
         data = None
         if payload is not None:
             headers["Content-Type"] = content_type
             data = json.dumps(payload).encode() if content_type == "application/json" else payload
-        with self.http.open(Request(url, data=data, headers=headers), timeout=50) as response:
+        with self.http.open(Request(url, data=data, headers=headers), timeout=timeout) as response:
             return json.loads(response.read(1024 * 1024))
 
     def transcribe(self, recording):

@@ -4,6 +4,9 @@ const { createHash, randomBytes } = require('node:crypto');
 const { mkdir, readFile, readdir, rmdir } = require('node:fs/promises');
 const { join } = require('node:path');
 const { withDemo } = require('./check-guest-flow.cjs');
+const responsive = process.env.RESPONSIVE_STAGE;
+if(responsive && !/^[a-z0-9-]+$/.test(responsive)) throw Error('Invalid responsive stage');
+const sweep = responsive && new (require('./responsive-admin-sweep.cjs').Sweep)(responsive);
 
 const ownerEmail = 'owner@example.test';
 const readerEmail = 'reader@example.test';
@@ -14,6 +17,17 @@ const giftLink = 'https://gift.example.test/book';
 const hash = input => createHash('sha256').update(input).digest('hex');
 
 async function signIn(page, origin, data, email) {
+  if(sweep) {
+    const headers={Origin:origin};
+    const request=await page.request.post(origin+'/api/login/request',{headers,data:{email}});
+    assert.equal(request.status(),200);
+    const {challenge}=await request.json();
+    const {code}=JSON.parse(await readFile(join(data,'demo-mail',hash(email)+'.json'),'utf8'));
+    const verified=await page.request.post(origin+'/api/login/verify',{headers,data:{challenge,code}});
+    assert.deepEqual(await verified.json(),{email});
+    return;
+  }
+
   await page.goto(origin + '/account');
   await page.locator('#customer-email').fill(email);
   await page.getByRole('button',{name:'Получить код',exact:true}).click();
@@ -69,7 +83,7 @@ withDemo(async (browser, origin, data) => {
     contexts.push(context);
     await context.route('**/*',route=>new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
-    page.setDefaultTimeout(12000);
+    page.setDefaultTimeout(sweep ? 40000 : 12000);
     return page;
   }
 
@@ -78,6 +92,7 @@ withDemo(async (browser, origin, data) => {
     const reader = await newPage();
     const other = await newPage();
     await assertRestricted(reader,origin);
+    if(sweep) await sweep.capture(reader,'admin-locked');
     await signIn(admin,origin,data,ownerEmail);
     await signIn(reader,origin,data,readerEmail);
     await signIn(other,origin,data,otherEmail);
@@ -110,10 +125,12 @@ withDemo(async (browser, origin, data) => {
       protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,
       isUserVerified:true,automaticPresenceSimulation:true
     }});
+    if(sweep) await sweep.capture(admin,'admin-setup');
     await admin.locator('#setup-code').fill(setup);
     await admin.locator('#create-passkey').click();
     await admin.getByRole('heading',{name:'Сводка по заказам'}).waitFor();
 
+    await admin.locator('#stats-products h3').first().waitFor();
     await admin.locator('#stats-from').fill('2026-02-11');
     await admin.locator('#stats-to').fill('2026-02-11');
     await admin.locator('#stats-tools button[type=submit]').click();
@@ -123,9 +140,16 @@ withDemo(async (browser, origin, data) => {
     await admin.locator('#stats-from').fill('2026-02-12');
     await admin.locator('#stats-tools button[type=submit]').click();
     await admin.getByText('Проверьте даты периода.',{exact:true}).waitFor();
+    if(sweep) await sweep.capture(admin,'admin-stats-error');
     await admin.locator('#stats-all').click();
     await admin.getByRole('heading',{name:'Газеты · 2',exact:true}).waitFor();
     await admin.getByRole('heading',{name:'Книги · 3',exact:true}).waitFor();
+    if(sweep) {
+      await sweep.capture(admin,'admin-stats');
+      await admin.locator('#nav-books').click();
+      await admin.locator('#book-queue-list .row').first().waitFor();
+      await sweep.capture(admin,'admin-book-queue');
+    }
     await admin.locator('#nav-clients').click();
     for (const query of [readerEmail.toUpperCase(),bookId,paperId,'МАРИЯ ВЕТРОВА','ИРИНА СЕВЕРОВА']) {
       await admin.locator('#query').fill(query);
@@ -133,15 +157,18 @@ withDemo(async (browser, origin, data) => {
       await admin.locator('#search button[type=submit]').click();
       assert.deepEqual((await (await response).json()).customers.map(item=>item.email),[readerEmail],query);
     }
+    if(sweep) await sweep.capture(admin,'admin-customers');
     await admin.locator('#customers').getByRole('button',{name:new RegExp(readerEmail)}).click();
     const bookRow = admin.locator('#customer-briefs').getByRole('button',{name:/Мария Ветрова/});
     assert.match(await bookRow.innerText(),/Новый[\s\S]*Исходные файлы: 1/);
     const paperRow = admin.locator('#customer-orders').getByRole('button',{name:/Ирина Северова/});
     assert.match(await paperRow.innerText(),/Сохранена · PDF/);
     await paperRow.click();
+    if(sweep) { await admin.locator('#download').waitFor(); await sweep.capture(admin,'admin-newspaper-reader'); }
     assert.deepEqual(await download(admin,admin.locator('#download')),pdf);
     await admin.locator('#back-customer').click();
     await bookRow.click();
+    if(sweep) { await admin.locator('#book-editor').waitFor(); await sweep.capture(admin,'admin-book-editor'); }
     assert.deepEqual(await download(admin,admin.getByRole('button',{name:'Скачать Материалы.pdf'})),pdf);
 
     await admin.locator('#publish-book').click();
@@ -190,9 +217,11 @@ withDemo(async (browser, origin, data) => {
 
     await admin.locator('#logout').click();
     await admin.locator('#use-passkey').waitFor();
+    if(sweep) await sweep.capture(admin,'admin-passkey-login');
     await assertRestricted(admin,origin);
     await admin.locator('#use-passkey').click();
     await admin.getByRole('heading',{name:'Сводка по заказам'}).waitFor();
+    if(sweep) await sweep.finish();
     console.log('Admin: passkey enrollment and login, guest/customer roles, search, period, statuses, files, manual delivery and retry after a confirmed mail failure');
   } finally {
     await Promise.all(contexts.map(context=>context.close()));
