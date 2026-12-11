@@ -1,0 +1,7 @@
+minimumReleaseAgeExclude:
+  - '@impeccable/cli-darwin-arm64@0.1.42'
+  - '@impeccable/cli-darwin-x64@0.1.42'
+  - '@impeccable/cli-linux-arm64@0.1.42'
+  - '@impeccable/cli-linux-x64@0.1.42'
+  - '@impeccable/cli-windows-x64@0.1.42'
+  - impeccable@4.13.8

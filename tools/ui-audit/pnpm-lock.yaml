@@ -1,0 +1,97 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      '@playwright/mcp':
+        specifier: 0.0.87
+        version: 0.0.87
+      '@yitec/renderlint':
+        specifier: 0.2.0
+        version: 0.2.0
+      playwright:
+        specifier: 1.66.0
+        version: 1.66.0
+
+packages:
+
+  '@playwright/mcp@0.0.87':
+    resolution: {integrity: sha512-ivU11P0el3ZO0LcZtOT/4H0bhJ6fKqQvDZqz1GvMDbUeFxHlW4f2Y6ufJuxXWqcHfNfo6ihYHhiXyjL0ZbcO+Q==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  '@yitec/renderlint@0.2.0':
+    resolution: {integrity: sha512-De8+uNt8jHJYxEWOSVfxfQmhRnedDReVYgdo9wlzSU3S9h0AG4XjgtMhHOS/o7b2xtTXlfq50N9nXwt4fHejEw==}
+    engines: {node: '>=18.17'}
+    hasBin: true
+
+  playwright-core@1.65.2:
+    resolution: {integrity: sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright-core@1.66.0:
+    resolution: {integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright-core@1.66.0-alpha-2026-12-10:
+    resolution: {integrity: sha512-JnQGegGauejK4UDCnAP1R9VtT9Mh5Rwl9g9G1DSyAk9Q/s+eAu9I2H70NHFZJBc8Hrhy+LbDcjjJcCI97FqJEg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.65.2:
+    resolution: {integrity: sha512-Bfg9lfUnqknFzjWrvz2GMckl656TWYwDHiR+T8MQK1V+Sp1D+ODuxpcsnMQ31BYH+LBiKs6kXRMInesqO8F41w==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.66.0:
+    resolution: {integrity: sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  playwright@1.66.0-alpha-2026-12-10:
+    resolution: {integrity: sha512-J//mXAazQEU+R/cloHKRHp+a+mSvwJ8NhLu27kVqi2ZIxsZhBCyqRA6zRZanecqC3jV5BMhjAkYrRA6U6V+BtQ==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  pngjs@7.0.0:
+    resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
+    engines: {node: '>=14.19.0'}
+
+snapshots:
+
+  '@playwright/mcp@0.0.87':
+    dependencies:
+      playwright: 1.66.0-alpha-2026-12-10
+      playwright-core: 1.66.0-alpha-2026-12-10
+
+  '@yitec/renderlint@0.2.0':
+    dependencies:
+      playwright: 1.65.2
+      pngjs: 7.0.0
+
+  playwright-core@1.65.2: {}
+
+  playwright-core@1.66.0: {}
+
+  playwright-core@1.66.0-alpha-2026-12-10: {}
+
+  playwright@1.65.2:
+    dependencies:
+      playwright-core: 1.65.2
+
+  playwright@1.66.0:
+    dependencies:
+      playwright-core: 1.66.0
+
+  playwright@1.66.0-alpha-2026-12-10:
+    dependencies:
+      playwright-core: 1.66.0-alpha-2026-12-10
+
+  pngjs@7.0.0: {}

@@ -244,14 +244,15 @@ export default function App() {
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
                   : codeStep ? <>Отправили код на <strong>{email}</strong>.</>
-                  : 'Введите почту. Пришлём код для входа и доступа к вашим заказам.'}
+                  : demo ? 'В демо используйте адрес с окончанием .test.'
+                  : 'Пришлём код для входа и доступа к заказам.'}
               </p>
               {step === 'email' ? (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={event => {
                   event.preventDefault();
                   void sendCode();
                 }}>
-                  <InputGroup label="Электронная почта" placeholder="name@example.ru" type="email" id="customer-email"
+                  <InputGroup label="Электронная почта" placeholder={demo ? 'reader@example.test' : 'name@example.ru'} type="email" id="customer-email"
                     name="email" autoComplete="email" inputMode="email" required maxLength={254}
                     value={email} onChange={event => setEmail(event.target.value)} disabled={busy} inputRef={field} />
                   {error && <p role="alert" className="account-error">{error}</p>}
@@ -259,7 +260,6 @@ export default function App() {
                     {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
                   </button>
                   <a className="quiet-link w-fit" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
-                  {demo && <p className="form-hint">Деморежим. Подойдёт почта с окончанием <b>.test</b>.</p>}
                 </form>
               ) : (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={verify}>

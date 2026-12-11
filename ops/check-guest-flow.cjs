@@ -24,7 +24,7 @@ async function requestMail(page, data, email) {
 async function openQuestionnaire(page, origin, book) {
   await page.goto(origin);
   await page.locator('.home-action').first().click();
-  await page.locator(book ? 'a[href="/books"]:visible' : 'a[href="/newspaper#archive"]:visible').last().click();
+  await page.locator(book ? 'a[href="/books"]:visible' : 'a.gift-option[href="/newspaper"]:visible').last().click();
   if (book) {
     await page.locator('[data-key="chamber-of-secrets"]').click();
     await page.locator('#shelf-plot').waitFor();
@@ -156,10 +156,10 @@ async function scenario(browser, origin, data, book) {
   } finally { await context.close(); }
 }
 
-async function withDemo(run, {adminEmail = ''} = {}) {
+async function withDemo(run, {adminEmail = '', newspaperProviderFixture = false} = {}) {
   const data = await mkdtemp(join(tmpdir(),'dopustim-guest-'));
   const host = adminEmail ? 'localhost' : '127.0.0.1';
-  const server = spawn(process.env.PYTHON || '.venv/bin/python',['-Bu','-c',[
+  const server = spawn(process.env.PYTHON || '.venv/bin/python',newspaperProviderFixture ? ['-Bu','ops/fixture-newspaper-provider.py',data] : ['-Bu','-c',[
     'import runpy,sys,pathlib','sys.path.insert(0,"app")',
     'app=runpy.run_path("app/start-site.py")',
     'host=sys.argv[2]',

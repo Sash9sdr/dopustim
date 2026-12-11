@@ -296,3 +296,18 @@
   .account-shell { padding-block: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-bottom)); }
   .candle-toggle { display: none; }
 }
+
+/* Warm storefront controls; keep candle and hall layers untouched. */
+@media (forced-colors: none) {
+  #customer-account-root { --account-gold:#f7b537; --account-gold-hover:#ffcd6b; --account-line:#b7836d; }
+  #customer-account-root .account-card { border-color:#e4a95c81; border-radius:16px; }
+  #customer-account-root .account-panel { background:#33040e; }
+  #customer-account-root .account-input { border-radius:8px; background:#4a1520; color:#fff3dc; }
+  #customer-account-root .account-input::placeholder { color:#d3b5a7; }
+  #customer-account-root .account-input:focus { border-color:var(--account-gold); }
+  #customer-account-root .account-input[aria-invalid="true"] { border-color:#ffc1ad; }
+  #customer-account-root .account-primary { border-radius:999px; border-color:#ffe0a2; color:#29190e; box-shadow:inset 0 1px 0 #fff6dd9c; }
+  #customer-account-root .account-primary:focus-visible { outline:2px solid #29190e; outline-offset:-5px; }
+  #customer-account-root .order-row { border-radius:8px; }
+  #customer-account-root .order-row:is(:hover,:focus-visible) { background:#42131c; }
+}

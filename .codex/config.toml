@@ -1,0 +1,10 @@
+# Project-scoped developer tooling. Requires tools/ui-audit's frozen dependencies.
+[mcp_servers.dopustim_ui]
+command = "node"
+args = ["tools/ui-audit/mcp.mjs"]
+startup_timeout_sec = 45
+tool_timeout_sec = 60
+
+
+[mcp_servers.dopustim_ui.env]
+DOPUSTIM_AUDIT_ORIGIN = "http://127.0.0.1:19325"

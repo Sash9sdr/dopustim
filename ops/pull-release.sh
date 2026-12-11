@@ -16,9 +16,11 @@ export GIT_SSH_COMMAND="ssh -F /dev/null -i $keydir/release_ed25519 -o Identitie
 git --git-dir="$repo" fetch --no-tags origin refs/heads/deploy
 revision=$(git --git-dir="$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
 [[ $revision =~ ^[0-9a-f]{40}$ ]]
-if git --git-dir="$repo" cat-file -e "$revision:app/admin_passkey.py"; then
-    files+=(admin_passkey.py)
-fi
+for module in admin_passkey.py newspaper_horoscope.py; do
+    if git --git-dir="$repo" cat-file -e "$revision:app/$module"; then
+        files+=("$module")
+    fi
+done
 next="$app/releases/$revision"
 current=$(readlink -f "$app/current")
 
@@ -32,15 +34,47 @@ fi
 
 if [[ ! -d "$next" ]]; then
     staging=$(mktemp -d "$app/releases/.incoming.XXXXXXXX")
-    trap 'for file in "${files[@]}"; do rm -f -- "$staging/$file"; done; rmdir -- "$staging"' EXIT
+    # The private mktemp tree contains only files extracted below (never links).
+    trap 'find "$staging" -depth -delete' EXIT
     for file in "${files[@]}"; do
         git --git-dir="$repo" cat-file blob "$revision:app/$file" > "$staging/$file"
     done
-    python3 - "$staging" <<'PY'
+    python3 - "$staging" "$repo" "$revision" <<'PY'
+from hashlib import sha256
 from pathlib import Path
+import re
+import subprocess
 import sys
-for path in Path(sys.argv[1]).glob("*.py"):
+staging, repo, revision = sys.argv[1:]
+dest = Path(staging)
+for path in dest.glob("*.py"):
     compile(path.read_bytes(), str(path), "exec")
+
+# Content-addressed storefront files only: reject unexpected names, Git links and bad digests.
+prefix = b"app/assets/storefront/"
+name_pattern = rb"[0-9a-f]{64}\.(?:avif|gif|jpe?g|js|otf|png|svg|ttf|webp|woff2?)"
+git = ["git", "--git-dir", repo]
+listing = subprocess.check_output(git + ["ls-tree", "-r", "-z", revision, "--", prefix.decode()])
+assets = dest / "assets" / "storefront"
+assets.mkdir(parents=True)
+copied = set()
+for row in listing.split(b"\0"):
+    if not row:
+        continue
+    metadata, path = row.split(b"\t", 1)
+    mode, kind, oid = metadata.split()
+    name = path.removeprefix(prefix)
+    if mode != b"100644" or kind != b"blob" or not path.startswith(prefix) or not re.fullmatch(name_pattern, name):
+        raise SystemExit("Unexpected storefront asset entry")
+    payload = subprocess.check_output(git + ["cat-file", "blob", oid.decode()])
+    if sha256(payload).hexdigest().encode() != name.split(b".", 1)[0]:
+        raise SystemExit("Storefront asset digest mismatch: " + name.decode())
+    (assets / name.decode()).write_bytes(payload)
+    copied.add(name)
+markup = (dest / "newspaper-archive.html").read_bytes()
+referenced = set(re.findall(rb"/assets/storefront/(" + name_pattern + rb")(?![A-Za-z0-9_.-])", markup))
+if not referenced <= copied:
+    raise SystemExit("Storefront asset missing from the release")
 PY
     test -s "$staging/newspaper-archive.html"
     chmod 0755 "$staging"

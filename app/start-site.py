@@ -38,6 +38,16 @@ from newspaper_text import TextEditError, edit_answers
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
+STOREFRONT_ASSETS = SITE.parent / "assets" / "storefront"
+STOREFRONT_MIME = {
+    "webp": "image/webp", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+    "avif": "image/avif", "svg": "image/svg+xml", "gif": "image/gif", "woff": "font/woff",
+    "woff2": "font/woff2", "otf": "font/otf", "ttf": "font/ttf", "js": "text/javascript",
+}
+STOREFRONT_NAME = re.compile(r"[a-f0-9]{64}\.(" + "|".join(STOREFRONT_MIME) + ")")
+STOREFRONT_PREFIX = "/assets/storefront/"
+STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT_NAME.pattern.encode() + rb")(?![A-Za-z0-9_.-])")
+PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
 NEWSPAPER_PRICE_RUB = 1290
 BOOK_PRICE_RUB = 5780
 LEGAL_TITLES = {
@@ -88,6 +98,7 @@ THEMES = ("christmas", "soviet-new-year", "hogwarts")
 LOGIN_AGE = 15 * 60
 SESSION_AGE = 30 * 24 * 60 * 60
 ORDER_LIMIT = 96 * 1024 * 1024
+NEWSPAPER_PAGE_LIMIT = 24  # Leaves room for the personalized closing section.
 CUSTOMER_ORDER_LIMIT = 50
 CUSTOMER_STORAGE_LIMIT = 512 * 1024 * 1024
 FREE_STORAGE_RESERVE = 512 * 1024 * 1024
@@ -363,8 +374,19 @@ def format_ruble_price(amount):
 
 
 @cache
+def strip_postcard_demo(markup):
+    return re.sub(rb"<!-- postcard-demo:start -->.*?<!-- postcard-demo:end -->", b"", markup, flags=re.S)
+
+
+@cache
 def site_templates():
-    palette, page = extract_template(SITE.read_bytes(), b"storefront-palette")
+    source = SITE.read_bytes()
+    # Fail before listening if an older release installer omitted the storefront files.
+    for name in {match[1].decode() for match in STOREFRONT_REFERENCE.finditer(source)}:
+        asset = STOREFRONT_ASSETS / name
+        if asset.is_symlink() or not asset.is_file():
+            raise RuntimeError(f"Missing storefront release file: {name}")
+    palette, page = extract_template(source, b"storefront-palette")
     page = page.replace(b"<!-- storefront-palette -->", palette)
     glass, page = extract_template(page, b"storefront-liquid-cta")
     page = page.replace(b"<!-- storefront-liquid-cta -->", glass)
@@ -380,7 +402,7 @@ def site_templates():
     newspaper_price_marker = b"<!-- newspaper-price -->"
     book_price_marker = b"<!-- book-price -->"
     picker = picker.replace(newspaper_price_marker, newspaper_price).replace(book_price_marker, book_price)
-    logo = re.search(rb'<header class="brand-bar wrap">\s*<img src="([^"]+)"', picker)
+    logo = re.search(rb'<header class="brand-bar wrap">\s*(?:<a\b[^>]*>\s*)?<img src="([^"]+)"', picker)
     if not logo:
         raise RuntimeError("Missing customer account logo")
     legal_pages = {}
@@ -407,10 +429,11 @@ def site_templates():
 def book_page(volume):
     settings = {"selected": volume, "default": BOOK_DEFAULT_VOLUME, "volumes": BOOK_VOLUMES}
     selection = b'<script type="application/json" id="book-selection">' + json.dumps(settings, ensure_ascii=False).encode() + b"</script>"
-    title = f"<title>Анкета для книги «{BOOK_VOLUMES[volume][0]}» — ".encode()
-    return (site_templates()[2]
+    title = f"<title>Анкета для книги «{BOOK_VOLUMES[volume][0]}» — Допустим,</title>".encode()
+    markup = re.sub(rb"<title>[^<]*</title>", lambda _match: title, site_templates()[2], count=1)
+    markup = re.sub(rb'<meta name="description" content="[^"]*">', b'<meta name="robots" content="noindex, nofollow">', markup, count=1)
+    return (markup
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
-            .replace(b"<title>", title, 1)
             .replace(b"<!-- book-selection -->", selection, 1)
             .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1))
 
@@ -444,7 +467,7 @@ def validate_snapshot(body):
     if not isinstance(title, str) or not title.strip() or len(title) > 160 or theme not in THEMES:
         raise RequestError(400, "order")
     pages = body.get("pages")
-    if not isinstance(pages, list) or not 1 <= len(pages) <= 20:
+    if not isinstance(pages, list) or not 1 <= len(pages) <= NEWSPAPER_PAGE_LIMIT:
         raise RequestError(400, "order")
     checked = []
     for page in pages:
@@ -506,6 +529,11 @@ class SiteServer(ThreadingHTTPServer):
         self.host_header = urlsplit(origin).netloc
         self.secure = origin.startswith("https://")
         self.demo = demo
+        if demo:
+            # The public release does not need or load the local postcard editor.
+            import postcard_demo
+            self.postcard_demo = postcard_demo
+            self.postcards = postcard_demo.DemoPostcards()
         admin = os.environ.get("NEWSPAPER_ADMIN_EMAIL", "").strip()
         self.admin_email = email_address(admin) if admin else None
         self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
@@ -649,11 +677,16 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def reply(self, status, data, kind, cookie=None, headers=()):
+    def reply(self, status, data, kind, cookie=None, headers=(), *, cache_control="no-store", head_length=None):
+        if not self.server.demo and kind.startswith("text/html") and b"<!-- postcard-demo:start -->" in data:
+            data = strip_postcard_demo(data)
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data) if head_length is None else head_length))
+        if getattr(self, "_postcard_route", False):
+            cache_control = "private, no-store"
+            self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -664,7 +697,25 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in headers:
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def storefront_asset(self, name):
+        match = STOREFRONT_NAME.fullmatch(name)
+        if not match:
+            raise RequestError(404, "missing")
+        asset = STOREFRONT_ASSETS / name
+        if asset.is_symlink() or not asset.is_file():
+            raise RequestError(404, "missing")
+        try:
+            if self.command == "HEAD":
+                data, head_length = b"", asset.stat().st_size
+            else:
+                data, head_length = asset.read_bytes(), None
+        except FileNotFoundError:
+            raise RequestError(404, "missing") from None
+        self.reply(200, data, STOREFRONT_MIME[match[1]], head_length=head_length,
+                   cache_control="private, max-age=31536000, immutable")
 
     def send_json(self, data, status=200, cookie=None):
         self.reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", cookie)
@@ -686,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400, "content")
         return data
 
-    def reserve_ai_request(self, account, *, voice=False):
+    def reserve_ai_request(self, account, *, voice=False, optional=False):
         table, global_limit, account_limit, error = (
             ("voice_usage", self.server.daily_voice_requests, 40, "voice_rate") if voice else
             ("text_edit_usage", self.server.daily_text_edits, 12, "text_daily_limit")
@@ -701,6 +752,8 @@ class Handler(BaseHTTPRequestHandler):
                 f"FROM {table} WHERE day=?", (client, day),
             ).fetchone()
             if total >= global_limit or own >= account_limit:
+                if optional:
+                    return False
                 raise RequestError(429, error)
             db.execute(f"INSERT INTO {table} VALUES (?,?,1) "
                        "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
@@ -1259,7 +1312,7 @@ class Handler(BaseHTTPRequestHandler):
             ))
             return
         page = body.get("page", 0)
-        if type(page) is not int or not 0 <= page < 20:
+        if type(page) is not int or not 0 <= page < NEWSPAPER_PAGE_LIMIT:
             raise RequestError(400, "admin_query")
         row = db.execute(
             """SELECT title,theme,created,json_array_length(content, '$.pages') AS total,
@@ -1270,11 +1323,74 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(404, "admin_record")
         self.send_json({**dict(row), "page": json.loads(row["page"])})
 
+    def postcard_request(self, method, path, query):
+        if not self.server.demo:
+            raise RequestError(404, "missing")
+        if method == "POST" and self.headers.get("Origin") != self.server.origin:
+            raise RequestError(403, "origin")
+        module = self.server.postcard_demo
+        cards = self.server.postcards
+        theme = parse_qs(query, keep_blank_values=True).get("theme", ["new-year"])[0]
+        if path == "/postcard/":
+            path = "/postcard"
+        try:
+            if path == "/postcard" or path.startswith("/postcard/"):
+                if method not in ("GET", "HEAD"):
+                    raise RequestError(405, "method")
+                status = 200
+                token = path.removeprefix("/postcard/")
+                if path == "/postcard/sample-gift":
+                    markup = module.sample_gift()
+                elif path == "/postcard" or token == "demo" or module.TOKEN.fullmatch(token):
+                    markup = module.page()
+                    if path != "/postcard":
+                        try:
+                            cards.metadata(token, theme)
+                        except module.PostcardError:
+                            status = 404  # Still render the friendly recipient page for expired links.
+                else:
+                    raise RequestError(404, "postcard_missing")
+                csp = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                       "font-src 'self' data:; img-src 'self' data:; connect-src 'self'; "
+                       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+                self.reply(status, markup, "text/html; charset=utf-8", headers=(("Content-Security-Policy", csp),))
+                return
+            if (method, path) == ("POST", "/api/postcards"):
+                self.send_json(cards.create(self.body(20 * 1024)), status=201)
+                return
+            parts = path.split("/")
+            if len(parts) in (4, 5) and (parts[3] == "demo" or module.TOKEN.fullmatch(parts[3])):
+                if method == "GET" and len(parts) == 4:
+                    self.send_json(cards.metadata(parts[3], theme))
+                    return
+                if method == "POST" and len(parts) == 5 and parts[4] == "unlock":
+                    self.send_json(cards.unlock(parts[3], theme, self.body(2048).get("answer")))
+                    return
+            raise RequestError(404, "postcard_missing")
+        except module.PostcardError as error:
+            raise RequestError(error.status, error.code) from None
+
+    def storefront_page(self, markup, canonical_path):
+        if not self.server.demo and self.server.origin.rstrip("/") == PUBLIC_STOREFRONT_ORIGIN:
+            tag = f'<link rel="canonical" href="{PUBLIC_STOREFRONT_ORIGIN}{canonical_path}">\n'.encode()
+            return markup.replace(b"</head>", tag + b"</head>", 1)
+        return markup
+
     def dispatch(self, method):
         if self.headers.get("Host") != self.server.host_header:
             raise RequestError(421, "host")
         url = urlsplit(self.path)
         path = url.path
+        self._postcard_route = (path in ("/postcard", "/api/postcards") or
+                                path.startswith(("/postcard/", "/api/postcards/")))
+        if self._postcard_route:
+            self.postcard_request(method, path, url.query)
+            return
+        if method in ("GET", "HEAD") and path.startswith(STOREFRONT_PREFIX):
+            self.storefront_asset(path[len(STOREFRONT_PREFIX):])
+            return
+        if method == "HEAD":
+            raise RequestError(405, "method")
         if method == "GET" and (legal_path := path.removesuffix("/")) in LEGAL_TITLES:
             self.reply(200, site_templates()[6][legal_path], "text/html; charset=utf-8", headers=(
                 ("X-Robots-Tag", "noindex, nofollow"),
@@ -1283,17 +1399,20 @@ class Handler(BaseHTTPRequestHandler):
             ))
             return
         if method == "GET" and path == "/":
-            self.reply(200, site_templates()[0], "text/html; charset=utf-8")
+            self.reply(200, self.storefront_page(site_templates()[0], "/"), "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/books", "/books/"):
-            self.reply(200, site_templates()[1], "text/html; charset=utf-8")
+            self.reply(200, self.storefront_page(site_templates()[1], "/books"), "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
-            self.reply(200, site_templates()[2], "text/html; charset=utf-8")
+            if "order" in parse_qs(url.query, keep_blank_values=True):
+                self.reply(200, site_templates()[2], "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
+            else:
+                self.reply(200, self.storefront_page(site_templates()[2], "/newspaper"), "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/book", "/book/"):
             chosen = parse_qs(url.query).get("volume", [None])[0]
-            self.reply(200, book_page(book_volume(chosen)), "text/html; charset=utf-8")
+            self.reply(200, book_page(book_volume(chosen)), "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
             return
         if method == "GET" and path in ("/account", "/account/", "/login", "/login/"):
             self.reply(200, site_templates()[5], "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
@@ -1306,7 +1425,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/text-edit":
             account = self.require_customer()
             self.send_json(edit_answers(self.server.polza, self.body(128 * 1024),
-                                        reserve=lambda: self.reserve_ai_request(account), demo=self.server.demo))
+                                        reserve=lambda: self.reserve_ai_request(account), demo=self.server.demo,
+                                        reserve_horoscope=lambda: self.reserve_ai_request(account, optional=True)))
             return
         if method == "POST" and path == "/api/voice/transcribe":
             self.transcribe_answer(self.require_customer())
@@ -1368,6 +1488,9 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
 
+    def do_HEAD(self):
+        self.handle_request("HEAD")
+
     def do_GET(self):
         self.handle_request("GET")
 
@@ -1389,6 +1512,7 @@ def main():
         parser.error("Set NEWSPAPER_ORIGIN to the public HTTPS origin. For a local test use --demo.")
     if not args.demo and not all(os.environ.get(key) for key in ("NEWSPAPER_SMTP_HOST", "NEWSPAPER_SMTP_FROM")):
         parser.error("Set NEWSPAPER_SMTP_HOST and NEWSPAPER_SMTP_FROM.")
+    site_templates()  # Validate the release and warm the first visit before accepting traffic.
     args.data.mkdir(parents=True, exist_ok=True)
     with SiteServer(args.port, args.data, origin, args.demo) as server:
         print(f"Допустим, · {origin}", flush=True)

@@ -1,8 +1,11 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const bundle = await build({
-  entryPoints: [new URL('./storefront-glass.tsx', import.meta.url).pathname],
+  absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
+  entryPoints: [fileURLToPath(new URL('./storefront-glass.tsx', import.meta.url))],
   bundle: true,
   minify: true,
   format: 'iife',
@@ -18,12 +21,15 @@ const source = readFileSync(html, 'utf8');
 const slot = /<!-- storefront-glass-bundle:start -->[\s\S]*?<!-- storefront-glass-bundle:end -->/;
 if (!slot.test(source)) throw new Error('Missing storefront glass bundle slot');
 
+// Keep the checked-in browser bundle content-addressed and cacheable across pages.
+const assetDir = new URL('../assets/storefront/', import.meta.url);
+const js = ('/*! bilalgursen/liquid-glass, bd3f621. ' + license.trim() + '\n*/\n' + script.trim() + '\n').replace(/\r\n/g, '\n');
+const name = createHash('sha256').update(js).digest('hex') + '.js';
+mkdirSync(assetDir, { recursive: true });
+writeFileSync(new URL(name, assetDir), js);
 const generated = [
   '<!-- storefront-glass-bundle:start -->',
-  '<script>',
-  '/*! bilalgursen/liquid-glass, bd3f621. ' + license.trim() + '\n*/',
-  script.trim(),
-  '</script>',
+  '<script defer src="/assets/storefront/' + name + '"></script>',
   '<!-- storefront-glass-bundle:end -->',
 ].join('\n');
 

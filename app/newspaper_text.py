@@ -3,6 +3,8 @@
 import json
 import re
 import secrets
+import time
+from http.client import HTTPException
 from difflib import SequenceMatcher
 from urllib.error import HTTPError
 
@@ -228,7 +230,253 @@ def correct_roster(original, candidate):
     return "\n".join(result), kept
 
 
-def edit_answers(provider, body, *, reserve, demo=False):
+
+
+_SUMMARIES = {"hobbies", "milestones", "habits", "sayings"}
+# Match the articles the site prints, in the same main-story order. Account,
+# form metadata, sender/cover text and general wishes are not biography sources.
+_GROUP_ARTICLES = ("intro","memory","hobbies","milestones","funny","sayings","tradition",
+                   "habits","future","place","gratitude")
+_PERSON_ARTICLES = ("intro","traits","achievement","memory","ritual","lesson","gratitude")
+_PERSON_SUBJECTLESS = {"ritual", "achievement", "traits"}
+_UNSAFE_CONTACT = re.compile(
+    r"@|(?:https?://|www\.|(?:t|vk)\.me/)|(?:\d[\s+()\-]*){7,}|"
+    r"\b(?:парол[ья]|паспорт|снилс|инн|адрес|пропис[ак]|карт[аыу] банка|код доступа)\w*|"
+    r"(?<!\w)(?:ул\.|улиц\w*|проспект\w*|переул\w*|квартир\w*|дата рождения|"
+    r"д\.\s*\d|(?:родил[а-я]*|др)\s+\d|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|"
+    r"\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))",
+    re.I,
+)
+# Keep context-only evidence for a one-person portrait when the prose describes
+# their effect rather than starting with the hero's name ("С ней даже ...").
+_PORTRAIT_CUE = re.compile(r"^(?:(?:с|у|рядом с) (?:ней|ним|неё|него)|"
+                          r"(?:его|её) (?:шутк|смех|рассказ|выпечк|хобби|любим|фирменн|увлечен|коллекц))", re.I)
+_TIME_LEAD = re.compile(r"^(?:кажд(?:ый|ую|ые|ое)|однажды|обычно|вечером|утром|зимой|летом|"
+                       r"по (?:пятницам|субботам|выходным|воскресеньям)|в тот|на этот)\b", re.I)
+_WORD = re.compile(r"[^\W\d_]+(?:[-’'][^\W\d_]+)*", re.UNICODE)
+_SHARED = re.compile(r"^(?:и|с|со|вместе|вдвоём|втроём)\b", re.I)
+_INDIRECT = re.compile(r"^(?:говорит|считает|знает|помнит|видел[аи]?|рассказ\w*|сказал[аи]?|"
+                       r"написал[аи]?|увидел[аи]?|услышал[аи]?|слышал[аи]?)\b", re.I)
+_PRONOUN = re.compile(r"^(?:он|она)[ \t]+", re.I)
+_ACTION = re.compile(r"(?:[аеёия]т(?:ся)?|[аю]ет(?:ся)?|ит(?:ся)?|[её]т|ла|ил|ал|ял)$", re.I)
+_ADVERBS = re.compile(r"^(?:(?:часто|обычно|всегда|редко|иногда|почти|никогда|не)\b[ \t]+)+", re.I)
+# Exclude personal activity from scene-setting; only these neutral setting cues
+# can reach the prompt without a single participant assigned to them.
+_SCENE = re.compile(
+    r"^(?:(?:в|на|из) (?:дом[еу]|кухн\w*|комнат\w*|окн\w*|двор\w*|зал\w*|сад\w*)\s+"
+    r"(?:пахло|звучал\w*|играла музыка|раздавал\w*|горел\w*|мерцал\w*|падал снег)|"
+    r"на столе (?:стоял\w*|лежал\w*|дымил\w*)|"
+    r"за окном (?:падал снег|темнело|шел снег|шёл снег))\b", re.I,
+)
+_PERSON_ACTION = re.compile(
+    r"^(?:любит|печ[её]т|готовит|рисует|собирает|вяжет|читает|записывает|"
+    r"заваривает|угощает|подпевает|по[её]т|сочиняет|сме[её]тся|улыбается|"
+    r"хранит|береж[её]т|запоминает|фотографирует|придумывает|расставляет|вырезает|"
+    r"вышивает|складывает|выращивает|мастерит|чинит|мечтает|выбирает|разводит краски)\b", re.I,
+)
+_WITH_OTHERS = re.compile(
+    r"\b(?:родн\w*|родител\w*|подруг\w*|друг(?:а|ом|е)?|друз\w*|сестр\w*|"
+    r"брата?|братом|товарищ\w*|знаком\w*|гост\w*|коллег\w*|сосед\w*|"
+    r"сын\w*|доч\w*|мам\w*|пап\w*|бабуш\w*|дедуш\w*)\b", re.I,
+)
+
+
+def _sentences(value):
+    # Complete clauses only: never cut a line midway to make a source quote fit.
+    return (s.strip() for s in re.split(r"(?<=[.!?…])\s+|[\r\n;]+|,\s+(?:а|но|и)\s+(?=[А-ЯЁA-Z])", value))
+
+
+def _aliases(name):
+    """Match exact nominated subjects; never use fuzzy or declined-name guessing."""
+    primary = re.split(r"\s+[—–-]\s+|[,(:]", name.strip(), maxsplit=1)[0].strip()
+    tokens = _WORD.findall(primary)
+    return {s for s in [name.strip(), primary, *(w for w in tokens if w[:1].isupper())] if len(s)>1}
+
+
+def _has_name(value, name):
+    return re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)", value, re.I) is not None
+
+
+def _safe_excerpt(value):
+    return (3 <= len(value) <= 320 and not _UNSAFE_CONTACT.search(value) and
+            not any(ord(ch)<32 for ch in value) and
+            not any(ch in value for ch in "<>{}[]"))
+
+
+def horoscope_material(body, finished):
+    """Assemble an anonymized copy of publishable article excerpts, before the horoscope is added."""
+    group = body.get("subject") == "group"
+    original = body["answers"]["people"].splitlines() if group else [finished["name"]]
+    names = finished["people"].splitlines() if group else [finished["name"]]
+    people = [{"id":f"p{i+1}", "name":name.strip(), "facts":[]} for i,name in enumerate(names)]
+    aliases = [_aliases(a) | _aliases(b) for a,b in zip(original,names)]
+    sender = {a for a in _aliases(finished.get("sender","")) if len(a)>2}
+    unpublished_names = sender | set().union(*aliases)
+    sections = []
+
+    def add(excerpts, i, fact):
+        fact = fact.strip()
+        if not _safe_excerpt(fact) or any(_has_name(fact, a) for a in unpublished_names):
+            return False
+        words = _WORD.findall(fact)
+        # An additional capitalized word is often a third party or a location.
+        # Keep an ordinary sentence-initial word; reject "Егор печёт ..." too.
+        if (any(w[0].isupper() for w in words[1:]) or
+            len(words)>1 and words[0][0].isupper() and _ACTION.search(words[1]) and
+            not (_ACTION.search(words[0]) or _TIME_LEAD.match(fact) or
+                 _PRONOUN.match(fact) or _ADVERBS.match(fact) or _PORTRAIT_CUE.match(fact))):
+            return False
+        own = people[i]["facts"]
+        if fact not in own:
+            if len(own)>=6:
+                return False
+            own.append(fact)
+        item = {"id":people[i]["id"],"text":fact}
+        if item not in excerpts:
+            excerpts.append(item)
+        return True
+
+    if group:
+        original = [n.strip() for n in original]
+    slots = body.get("summarySlots")
+    for key in (_GROUP_ARTICLES if group else _PERSON_ARTICLES):
+        if not finished.get(key):
+            continue
+        excerpts = []
+        if key in _SUMMARIES:
+            rows = []
+            for line in finished[key].splitlines():
+                # Exact prefix matching also handles display names containing dashes.
+                matches = [(len(name), i, line[len(name)+3:]) for i,name in enumerate(original)
+                           if line.startswith(name+" — ")]
+                if not matches:
+                    rows.append(([], ""))
+                    continue
+                longest = max(length for length,_,_ in matches)
+                candidates = [(i,fact) for length,i,fact in matches if length==longest]
+                rows.append(([i for i,_ in candidates], candidates[0][1]))
+            indices = slots.get(key) if isinstance(slots, dict) else None
+            if (not isinstance(indices, list) or len(indices)!=len(rows) or
+                any(type(i) is not int or i not in eligible for i,(eligible,_) in zip(indices,rows)) or
+                indices!=sorted(set(indices))):
+                indices = None
+            for j,(eligible, fact) in enumerate(rows):
+                if not eligible:
+                    continue
+                if indices is not None:
+                    i = indices[j]
+                elif len(eligible)==1:
+                    i = eligible[0]
+                else:
+                    # A flat legacy summary omits blanks; assign matching names
+                    # only if ALL duplicate slots are present, in roster order.
+                    peers = [k for k,(ids,_) in enumerate(rows) if ids==eligible]
+                    if len(peers)!=len(eligible):
+                        continue
+                    i = eligible[peers.index(j)]
+                add(excerpts, i, fact)
+        else:
+            scene_count = 0
+            # Continuity is local to the same paragraph and only through an
+            # explicit pronoun immediately following a known subject.
+            for paragraph in re.split(r"[\r\n]+", finished[key]):
+                previous_id = None
+                for sentence in _sentences(paragraph):
+                    previous, previous_id = previous_id, None
+                    if not _safe_excerpt(sentence):
+                        continue
+                    leads = []
+                    for i,variants in enumerate(aliases):
+                        for name in sorted(variants, key=lambda n:(-len(n),n)):
+                            match = re.match(re.escape(name)+r"(?!\w)[ \t]*[,:—–-]?[ \t]+(.*)$", sentence, re.I)
+                            lead = ""
+                            if not match and _TIME_LEAD.match(sentence):
+                                match = re.match(r"(?P<when>[\w\s,–—-]{1,48}?)\s+"+re.escape(name)+r"(?!\w)[ \t]+(.+)$", sentence, re.I)
+                                if match:
+                                    lead = match.group("when").strip(" ,")
+                                    if any(w[0].isupper() for w in _WORD.findall(lead)[1:]):
+                                        match = None
+                            if match:
+                                leads.append((len(name),i,match.groups()[-1].strip(),lead))
+                                break
+                    if leads:
+                        longest = max(row[0] for row in leads)
+                        leads = [row for row in leads if row[0]==longest]
+                    if len(leads)==1:
+                        _, i, detail, lead = leads[0]
+                        if not _INDIRECT.match(detail) and not _SHARED.match(detail):
+                            if add(excerpts, i, (lead+" " if lead else "")+detail) and not _WITH_OTHERS.search(detail):
+                                previous_id = i
+                    elif not leads:
+                        pronoun = _PRONOUN.match(sentence)
+                        predicate = _ADVERBS.sub("",sentence)
+                        verb = _WORD.search(predicate)
+                        if (previous is not None and pronoun and
+                                _PERSON_ACTION.match(_ADVERBS.sub("",sentence[pronoun.end():]))):
+                            # Keep the original anonymous pronoun here: when
+                            # assembled in order the context reads like a story.
+                            if add(excerpts,previous,sentence) and not _WITH_OTHERS.search(sentence):
+                                previous_id = previous
+                        elif (not group and key in _PERSON_SUBJECTLESS and
+                              not _INDIRECT.match(predicate) and
+                              (pronoun or _PORTRAIT_CUE.match(sentence) or verb and _ACTION.search(verb[0]))):
+                            if add(excerpts,0,sentence) and not _WITH_OTHERS.search(sentence):
+                                previous_id = 0
+                        elif (scene_count < 2 and len(sentence) <= 160 and _SCENE.match(sentence)
+                              and not re.search(r"\d",sentence) and not _WITH_OTHERS.search(sentence)
+                              and not any(w[0].isupper() for w in _WORD.findall(sentence)[1:])
+                              and not any(_has_name(sentence,a) for a in unpublished_names)):
+                            excerpts.append({"id":None,"text":sentence})
+                            scene_count += 1
+        if excerpts:
+            sections.append({"section":key,"excerpts":excerpts})
+    return people, sections
+
+
+def horoscope_participants(body, finished):
+    """Compatibility helper for callers checking only per-person facts."""
+    return horoscope_material(body, finished)[0]
+
+
+HOROSCOPE_TIMEOUT = 28.0
+TEXT_PIPELINE_BUDGET = 64.0
+
+
+def _horoscope(theme, people, provider=None, *, newspaper=None, reserve=None, deadline=0):
+    from newspaper_horoscope import section_title, build_messages, validate_response, fallback_entries
+
+    result = {"title":section_title(theme)}
+    # Preserve the edited newspaper even when the optional second call is slow,
+    # unavailable, over quota or editorial validation rejects its response.
+    if provider is not None and any(p["facts"] for p in people):
+        seconds = min(HOROSCOPE_TIMEOUT, deadline - time.monotonic())
+        if seconds >= 8 and (reserve is None or reserve() is not False):
+            record = {"type":"object","additionalProperties":False,
+                      "properties":{k:{"type":"string"} for k in ("id","text","evidence")},
+                      "required":["id","text","evidence"]}
+            schema = {"type":"object","additionalProperties":False,"required":["entries"],
+                      "properties":{"entries":{"type":"array","items":record}}}
+            try:
+                reply = provider.request(CHAT_API, {
+                    "model":MODEL, "messages":build_messages(theme, people, newspaper=newspaper), "temperature":0.55,
+                    "max_tokens":5000,  # Gemini includes reasoning tokens here.
+                    "response_format":{"type":"json_schema","json_schema":{
+                        "name":"newspaper_horoscope","strict":True,"schema":schema}},
+                }, timeout=seconds)
+                first = reply["choices"][0]
+                if first.get("finish_reason") not in (None,"stop"):
+                    raise ValueError("horoscope_incomplete")
+                result["entries"] = validate_response(first["message"]["content"], people, theme,
+                                                     recover_rows=True)
+                return result
+            except (HTTPException, OSError, IndexError, KeyError, TypeError, ValueError):
+                pass
+    result["entries"] = fallback_entries(theme, people)
+    return result
+
+
+def edit_answers(provider, body, *, reserve, demo=False, reserve_horoscope=None):
+    deadline = time.monotonic() + TEXT_PIPELINE_BUDGET
     edition = body.get("edition", "christmas")
     if not isinstance(edition, str) or edition not in EDITORIAL_VOICES:
         raise TextEditError(400,"text_input")
@@ -240,7 +488,8 @@ def edit_answers(provider, body, *, reserve, demo=False):
         context = {key:answers[key] for key in ("name","sender")}
         instructions = ""
     if demo:
-        return {"answers": answers, "unchanged": [], "demo": True}
+        return {"answers": answers, "unchanged": [], "demo": True,
+                "horoscope":_horoscope(edition, horoscope_participants(body, answers))}
     if provider is None:
         raise TextEditError(503,"text_offline")
 
@@ -293,4 +542,7 @@ def edit_answers(provider, body, *, reserve, demo=False):
             if kept:
                 unchanged.append(key)
         result[key] = candidate
-    return {"answers":result,"unchanged":unchanged}
+    people, newspaper = horoscope_material(body,result)
+    return {"answers":result,"unchanged":unchanged,
+            "horoscope":_horoscope(edition, people, provider, newspaper=newspaper,
+                                   reserve=reserve_horoscope or reserve, deadline=deadline)}
