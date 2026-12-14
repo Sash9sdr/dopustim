@@ -3,6 +3,7 @@
 import argparse
 from array import array
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from datetime import date, datetime, time as wall_time, timedelta
 from email.message import EmailMessage
@@ -33,7 +34,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from zoneinfo import ZoneInfo
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
-from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
+from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, VideoError, VideoQueue
 from newspaper_text import TextEditError, edit_answers
 
 
@@ -77,7 +78,6 @@ BOOK_DELIVERABLE_STATUSES = {"ready", "sent"}
 BOOK_SOURCE_LIMIT = 5 * 1024 * 1024
 BOOK_SOURCE_COUNT = 5
 BOOK_PDF_LIMIT = 32 * 1024 * 1024
-MAIL_PDF_ATTACHMENT_LIMIT = 17 * 1024 * 1024
 BOOK_SOURCE_TYPES = {
     "image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-",
 }
@@ -439,7 +439,7 @@ def book_page(volume):
     return (markup
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
             .replace(b"<!-- book-selection -->", selection, 1)
-            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB), 1))
+            .replace(b"<!-- book-price -->", format_ruble_price(BOOK_PRICE_RUB)))
 
 
 def digest(value):
@@ -528,7 +528,7 @@ def validate_cover_video(video):
 
 
 class SiteServer(ThreadingHTTPServer):
-    def __init__(self, port, data, origin, demo, video_provider=None):
+    def __init__(self, port, data, origin, demo):
         self.origin = origin
         self.host_header = urlsplit(origin).netloc
         self.secure = origin.startswith("https://")
@@ -558,15 +558,27 @@ class SiteServer(ThreadingHTTPServer):
             db.executescript(ADMIN_SCHEMA)
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
-        key = None if demo else os.environ.get("POLZA_API_KEY")
-        self.polza = Polza(key) if key else None
+        # No approved processor or cross-border route. Never construct a real provider,
+        # even with a legacy API key, and never resume paid jobs from an earlier release.
+        self.polza = None
+        self.login_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="login")
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
         self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
-        self.clamd_socket = os.environ.get("NEWSPAPER_CLAMD_SOCKET", "")
+        self.clamd_socket = "" if demo else os.environ.get("NEWSPAPER_CLAMD_SOCKET", "")
         self.upload_slots = threading.BoundedSemaphore(2)
-        self.videos = VideoQueue(self.connect, video_provider or self.polza,
+        self.videos = VideoQueue(self.connect, None,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
+
+    @property
+    def synthetic_checkout(self):
+        # --demo always uses the loopback origin, .test addresses and its own database.
+        # This is not a switch for accepting production orders.
+        return self.demo
+
+    def server_close(self):
+        super().server_close()
+        self.login_workers.shutdown(wait=True)
 
     def connect(self):
         db = sqlite3.connect(self.database)
@@ -614,61 +626,36 @@ class SiteServer(ThreadingHTTPServer):
         finally:
             smtp.close()
 
-    def send_newspaper(self, address, identifier, encoded_pdf):
+    def send_ready(self, product, address, identifier):
+        # Only an authenticated deep link. No gift token, file, name or questionnaire.
+        item = {"newspaper": "газета", "book": "книга"}[product]
+        subject = f"Ваша подарочная {item} готова"
         message = EmailMessage()
         message["From"] = formataddr(("Допустим,", "noreply@example.test" if self.demo else self.sender))
         message["To"] = address
-        message["Subject"] = "Ваша подарочная газета готова"
+        message["Subject"] = subject
         message["Date"] = formatdate(localtime=True)
         message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
-        order_url = f"{self.origin}/newspaper?order={identifier}"
-        pdf = (base64.b64decode(encoded_pdf)
-               if len(encoded_pdf) <= 4 * ((MAIL_PDF_ATTACHMENT_LIMIT + 2) // 3) else b"")
-        attached = 0 < len(pdf) <= MAIL_PDF_ATTACHMENT_LIMIT
-        print_text = ("PDF для печати приложен к письму." if attached else
-                      "PDF для печати можно скачать в заказе.")
-        message.set_content(f"Здравствуйте!\n\nВаша персональная газета готова.\n\n"
-                            f"Открыть выпуск: {order_url}\nВойдите с этой почтой.\n\n"
-                            f"{print_text}\n\nДопустим,\n")
+        order_url = f"{self.origin}/{product}?order={identifier}"
+        hint = "Войдите с этой почтой, чтобы открыть заказ и скачать PDF."
+        message.set_content(f"{subject}.\n\nЛичный кабинет: {order_url}\n{hint}\n")
         message.add_alternative(f"""<html lang="ru"><body>
-          <h1>Ваша подарочная газета готова</h1>
-          <p><a href="{escape(order_url, quote=True)}">Открыть выпуск</a> и войти с этой почтой.</p>
-          <p>{print_text}</p>
+          <h1>{subject}</h1>
+          <p><a href="{escape(order_url, quote=True)}">Открыть заказ в личном кабинете</a></p>
+          <p>{hint}</p>
         </body></html>""", subtype="html")
-        if attached:
-            message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Газета для печати.pdf")
         if self.demo:
-            (self.inbox.parent / f"newspaper-delivery-{identifier}.eml").write_bytes(message.as_bytes())
+            (self.inbox.parent / f"{product}-delivery-{identifier}.eml").write_bytes(message.as_bytes())
         else:
             self.send_mail(message)
 
-    def send_book(self, address, identifier, gift_url, pdf):
-        message = EmailMessage()
-        message["From"] = formataddr(("Допустим,", "noreply@example.test" if self.demo else self.sender))
-        message["To"] = address
-        message["Subject"] = "Ваша подарочная книга готова"
-        message["Date"] = formatdate(localtime=True)
-        message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
-        order_url = f"{self.origin}/book?order={identifier}"
-        attached = len(pdf) <= MAIL_PDF_ATTACHMENT_LIMIT
-        print_text = ("PDF для печати приложен к письму." if attached else
-                      "PDF для печати можно скачать в «Моих заказах». Войдите с этой почтой.")
-        display_pdf = "PDF для печати во вложении" if attached else "Скачать PDF для печати"
-        message.set_content(f"Здравствуйте!\n\nВаша персональная книга готова.\n\nПодарочная версия с анимациями:\n"
-                            f"{gift_url}\n\n{print_text}\n{order_url}\n\nДопустим,\n")
-        message.add_alternative(f"""<html lang="ru"><body style="margin:0;background:#f5efe5;color:#26201b;font-family:Arial,sans-serif">
-          <div style="max-width:520px;margin:auto;padding:32px 20px">
-          <p style="font-weight:bold">Допустим,</p><h1 style="font-size:27px">Ваша подарочная книга готова</h1>
-          <p><a style="color:#233f9a" href="{escape(gift_url, quote=True)}">Открыть подарочную версию с анимациями</a></p>
-          <p>{print_text}</p><p><a style="color:#233f9a" href="{escape(order_url, quote=True)}">{display_pdf if not attached else 'Открыть заказ'}</a></p>
-          </div></body></html>""", subtype="html")
-        if attached:
-            message.add_attachment(pdf, maintype="application", subtype="pdf", filename="Книга для печати.pdf")
-        if self.demo:
-            (self.inbox.parent / f"book-delivery-{identifier}.eml").write_bytes(message.as_bytes())
-        else:
-            self.send_mail(message)
-        return attached
+    def deliver_login(self, address, code, link, challenge):
+        try:
+            self.send_login(address, code, link)
+        except (OSError, smtplib.SMTPException, MailDeliveryUncertain):
+            with closing(self.connect()) as db, db:
+                db.execute("DELETE FROM challenges WHERE id=?", (challenge,))
+            print("Sign-in mail unavailable", file=sys.stderr, flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -816,6 +803,11 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         return str(peer)
 
+    def can_sign_in(self, db, address):
+        # Preserve current customers and initial setup for the designated administrator.
+        return (self.server.synthetic_checkout or address == self.server.admin_email or
+                db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone() is not None)
+
     def request_login(self, db):
         request = self.body()
         address = email_address(request.get("email"))
@@ -839,7 +831,7 @@ class Handler(BaseHTTPRequestHandler):
                 return_path += "?" + urlencode({"order": identifier})
             elif request.get("edition") in THEMES:
                 return_path += "?" + urlencode({"edition": request["edition"]})
-        if self.server.demo and not address.endswith(".test"):
+        if self.server.synthetic_checkout and not address.endswith(".test"):
             raise RequestError(400, "demo_email")
         now = int(time.time())
         ip = self.client_ip()
@@ -850,19 +842,26 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM sends WHERE sent<=?", (now - 3600,))
             db.execute("DELETE FROM challenges WHERE expires<=?", (now,))
-            times = db.execute("SELECT MAX(sent),COUNT(*) FROM sends WHERE email=?", (address,)).fetchone()
+            # Equal rate limits and public response for known and unknown recipients.
+            # Read legacy clear-text rate rows until their one-hour window expires.
+            rate_id = self.server.proof("rate", address)
+            times = db.execute("SELECT MAX(sent),COUNT(*) FROM sends WHERE email IN (?,?)",
+                               (rate_id, address)).fetchone()
             ip_count = db.execute("SELECT COUNT(*) FROM sends WHERE ip=?", (ip,)).fetchone()[0]
             if (times[0] and now-times[0]<30) or times[1]>=5 or ip_count>=100:
                 raise RequestError(429, "rate")
-            db.execute("INSERT INTO sends VALUES (?,?,?)", (address, ip, now))
-            db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
-                       (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
-        try:
-            self.server.send_login(address, code, f"{self.server.origin}{return_path}#/login/{challenge}/{link_token}")
-        except (OSError, smtplib.SMTPException, MailDeliveryUncertain):
-            with db:
-                db.execute("DELETE FROM challenges WHERE id=?", (challenge,))
-            raise RequestError(503, "mail") from None
+            db.execute("INSERT INTO sends VALUES (?,?,?)", (rate_id, ip, now))
+            eligible = self.can_sign_in(db, address)
+            if eligible:
+                db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
+                           (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
+        if eligible:
+            link = f"{self.server.origin}{return_path}#/login/{challenge}/{link_token}"
+            if self.server.synthetic_checkout:
+                self.server.send_login(address, code, link)
+            else:
+                # A synchronous SMTP wait or SMTP-specific error would expose account membership.
+                self.server.login_workers.submit(self.server.deliver_login, address, code, link, challenge)
         self.send_json({"challenge": challenge})
 
     def verify_login(self, db):
@@ -878,7 +877,7 @@ class Handler(BaseHTTPRequestHandler):
         with db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM challenges WHERE id=? AND expires>?", (challenge, now)).fetchone()
-            if row and row["attempts"] < 5:
+            if row and row["attempts"] < 5 and self.can_sign_in(db, row["email"]):
                 actual = self.server.proof(challenge, code) if is_code else digest(link)
                 if hmac.compare_digest(actual, row["code" if is_code else "link"]):
                     address = row["email"]
@@ -996,13 +995,13 @@ class Handler(BaseHTTPRequestHandler):
                                          WHERE email=? AND id=? AND state='failed'""",
                                       (now, owner, identifier)).rowcount == 1
         if send:
-            self.deliver_newspaper(db, owner, identifier, body["pdf"])
+            self.deliver_newspaper(db, owner, identifier)
         self.send_json({"id": identifier})
 
-    def deliver_newspaper(self, db, owner, identifier, pdf):
+    def deliver_newspaper(self, db, owner, identifier):
         state = "sent"
         try:
-            self.server.send_newspaper(owner, identifier, pdf)
+            self.server.send_ready("newspaper", owner, identifier)
         except MailDeliveryUncertain:
             state = "uncertain"
         except OSError:
@@ -1163,13 +1162,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(409, "book_stale")
             if order["status"] != "ready" or not order["has_pdf"] or not order["gift_url"]:
                 raise RequestError(400, "book_mail_materials")
-            pdf = db.execute("SELECT pdf FROM book_fulfillment WHERE email=? AND id=?", (email, identifier)).fetchone()[0]
             db.execute("""INSERT INTO book_mail_delivery VALUES (?,?,'sending',?)
                           ON CONFLICT (email,id) DO UPDATE SET state='sending',updated=excluded.updated""",
                        (email, identifier, int(time.time())))
 
         try:
-            self.server.send_book(email, identifier, order["gift_url"], pdf)
+            self.server.send_ready("book", email, identifier)
         except (OSError, MailDeliveryUncertain) as error:
             uncertain = isinstance(error, MailDeliveryUncertain)
             with db:
@@ -1426,6 +1424,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
+        if method == "POST" and not self.server.synthetic_checkout and (
+                path in {"/api/orders", "/api/book-briefs", "/api/text-edit", "/api/voice/transcribe"}
+                or path.startswith(("/api/book-briefs/", "/api/orders/", "/api/photo-generations/"))):
+            # Reject before parsing questionnaires, files, voice or other personal material.
+            # No environment flag or API key may open this release to real orders.
+            self.close_connection = True
+            raise RequestError(403, "intake_closed")
         if method == "POST" and path == "/api/text-edit":
             account = self.require_customer()
             self.send_json(edit_answers(self.server.polza, self.body(128 * 1024),
@@ -1456,7 +1461,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/admin", "/admin/") or path.startswith("/api/admin/"):
                 self.admin(method, path, db)
             elif (method, path) == ("GET", "/api/session"):
-                self.send_json({"email": self.account(db), "demo": self.server.demo})
+                self.send_json({"email": self.account(db), "demo": self.server.synthetic_checkout})
             elif (method, path) == ("POST", "/api/login/request"):
                 self.request_login(db)
             elif (method, path) == ("POST", "/api/login/verify"):

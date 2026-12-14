@@ -127,14 +127,12 @@ async function giveBook(admin, origin, data, order, pdf) {
   await admin.getByText(/^Письмо отправлено /).waitFor();
 }
 
-async function downloadFromLetter(page, letter, url, button, filename, pdf) {
+async function downloadFromLetter(page, letter, url, button, pdf) {
   const link = letter.text.split(/\s+/).find(word => word === url);
   assert.ok(link, 'Expected the order link in the received message');
-  const attachment = letter.attachments[0];
-  assert.equal(letter.attachments.length, 1);
-  assert.equal(attachment.mime, 'application/pdf');
-  assert.equal(attachment.name, filename);
-  assert.deepEqual(Buffer.from(attachment.base64, 'base64'), pdf);
+  assert.deepEqual(letter.attachments, []);
+  assert.ok(!letter.text.includes(bookGift));
+  assert.deepEqual(letter.text.match(/https?:\/\/[^\s]+/g), [url]);
   await page.goto(link);
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator(button).click()]);
   assert.match(file.suggestedFilename(), /\.pdf$/i);
@@ -151,7 +149,8 @@ async function main() {
     const [message] = await Promise.race([once(lines, 'line'), stopped.then(() => { throw Error('SMTP fixture exited'); })]);
     lines.close();
     const {origin} = JSON.parse(message);
-    browser = await chromium.launch({channel: 'chrome'});
+    browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+      ? {executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE} : {channel: 'chrome'});
     async function page(viewport) {
       const context = await browser.newContext({viewport, reducedMotion: 'reduce'});
       await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -175,8 +174,8 @@ async function main() {
     assert.equal(duplicate.status(), 200);
     assert.deepEqual(await duplicate.json(), {id: paperOrder.id});
     await received(data, paperEmail, 'Ваша подарочная газета готова');
-    await downloadFromLetter(paper, paperLetter, paperUrl, '#gift-download', 'Газета для печати.pdf', paperPdf);
-    console.log('Newspaper: SMTP sign-in, automatic ready email, order link and matching attached/downloaded PDF');
+    await downloadFromLetter(paper, paperLetter, paperUrl, '#gift-download', paperPdf);
+    console.log('Newspaper: SMTP sign-in, automatic ready email, order link and no attachments and matching authenticated PDF');
 
     const bookOrder = await customerOrder(reader, origin, data, bookEmail, true);
     assert.equal(await reader.locator('#book-customer-pdf').isVisible(), false);
@@ -186,9 +185,8 @@ async function main() {
     await fixture.close();
     await giveBook(admin, origin, data, bookOrder.id, bookPdf);
     const bookLetter = await received(data, bookEmail, 'Ваша подарочная книга готова');
-    assert.ok(bookLetter.text.includes(bookGift));
     await downloadFromLetter(reader, bookLetter, origin + '/book?order=' + bookOrder.id, '#book-customer-pdf',
-      'Книга для печати.pdf', bookPdf);
+      bookPdf);
     assert.equal((await paper.request.get(origin + '/api/book-briefs/' + bookOrder.id + '/pdf')).status(), 404);
     assert.equal((await reader.request.get(origin + '/api/orders/' + paperOrder.id)).status(), 404);
     console.log('Book: SMTP sign-in, manual admin publication/passwordless WebAuthn, ready email, order link and matching PDF');

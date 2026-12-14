@@ -51,6 +51,8 @@ def main():
     app = runpy.run_path(str(ROOT / "app" / "start-site.py"))
 
     class FixtureServer(app["SiteServer"]):
+        synthetic_checkout = True  # Offline fixture only, no production override.
+
         def send_login(self, address, code, link):
             assert address.endswith("@example.test")
             self.inbox.mkdir(exist_ok=True)
@@ -62,8 +64,8 @@ def main():
         def send_mail(self, message):
             raise AssertionError("This test must never send external mail")
 
-        def send_newspaper(self, address, identifier, encoded_pdf):
-            assert address.endswith("@example.test") and encoded_pdf
+        def send_ready(self, product, address, identifier):
+            assert product == "newspaper" and address.endswith("@example.test")
 
     with FixtureServer(0, data, "http://127.0.0.1", False) as server:
         server.origin = f"http://127.0.0.1:{server.server_port}"

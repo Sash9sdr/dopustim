@@ -209,10 +209,10 @@ def check_admin(origin, data, book_customer, book_id):
     assert api(administrator, origin, send, shipping) == dispatched
     assert [entry["status"] for entry in dispatched["history"]] == ["new", "in_progress", "ready", "sent"]
     letter = BytesParser(policy=policy.default).parsebytes(Path(data, f"book-delivery-{book_id}.eml").read_bytes())
-    assert str(letter["To"]) == customer_email and "Книга для печати.pdf" == next(letter.iter_attachments()).get_filename()
-    assert next(letter.iter_attachments()).get_payload(decode=True) == pdf
-    plain = letter.get_body(preferencelist=("plain",)).get_content()
-    assert ready["gift_url"] in plain and origin + "/book?order=" + book_id in plain
+    assert str(letter["To"]) == customer_email and not list(letter.iter_attachments())
+    for mime in ("plain", "html"):
+        body = letter.get_body(preferencelist=(mime,)).get_content()
+        assert ready["gift_url"] not in body and origin + "/book?order=" + book_id in body
     assert api(book_customer, origin, customer_record)["status"] == "sent"
 
     jpeg = base64.b64encode(b"\xff\xd8\xff").decode()
@@ -229,7 +229,10 @@ def check_admin(origin, data, book_customer, book_id):
     assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
     captured = notice.read_bytes()
     mail = BytesParser(policy=policy.default).parsebytes(captured)
-    assert str(mail["To"]) == snapshot["owner"] and next(mail.iter_attachments()).get_payload(decode=True) == pdf
+    assert str(mail["To"]) == snapshot["owner"] and not list(mail.iter_attachments())
+    for mime in ("plain", "html"):
+        body = mail.get_body(preferencelist=(mime,)).get_content()
+        assert origin + "/newspaper?order=" + snapshot["id"] in body
     assert api(customer, origin, "/api/orders", snapshot) == {"id": snapshot["id"]}
     assert notice.read_bytes() == captured
     assert api(customer, origin, "/api/orders", {**snapshot, "title": "Изменённый выпуск"}, 409) == {"error": "order_conflict"}
