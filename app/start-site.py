@@ -34,8 +34,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from zoneinfo import ZoneInfo
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
-from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, VideoError, VideoQueue
-from newspaper_text import TextEditError, local_edition
+from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
+from newspaper_text import TextEditError, edit_answers, local_edition
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
@@ -558,15 +558,19 @@ class SiteServer(ThreadingHTTPServer):
             db.executescript(ADMIN_SCHEMA)
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
-        # No approved processor or cross-border route. Never construct a real provider,
-        # even with a legacy API key, and never resume paid jobs from an earlier release.
-        self.polza = None
+        # Private, password-protected test site only. A key alone must not open intake.
+        self.creative_preview = (
+            not demo and origin == PUBLIC_STOREFRONT_ORIGIN and
+            os.environ.get("DOPUSTIM_CREATIVE_PREVIEW") == "1" and
+            bool(os.environ.get("POLZA_API_KEY", "").strip())
+        )
+        self.polza = Polza(os.environ["POLZA_API_KEY"].strip()) if self.creative_preview else None
         self.login_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="login")
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
         self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
         self.clamd_socket = "" if demo else os.environ.get("NEWSPAPER_CLAMD_SOCKET", "")
         self.upload_slots = threading.BoundedSemaphore(2)
-        self.videos = VideoQueue(self.connect, None,
+        self.videos = VideoQueue(self.connect, self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
 
@@ -576,8 +580,13 @@ class SiteServer(ThreadingHTTPServer):
         # This is not a switch for accepting production orders.
         return self.demo
 
-    def prepare_edition(self, body):
-        # The production path never accepts a provider, even if an old key exists.
+    @property
+    def intake_enabled(self):
+        return self.synthetic_checkout or self.creative_preview
+
+    def prepare_edition(self, body, *, reserve=None, reserve_horoscope=None):
+        if self.creative_preview:
+            return edit_answers(self.polza, body, reserve=reserve, reserve_horoscope=reserve_horoscope)
         return local_edition(body, demo=self.demo)
 
     def server_close(self):
@@ -820,7 +829,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def can_sign_in(self, db, address):
         # Preserve current customers and initial setup for the designated administrator.
-        return (self.server.synthetic_checkout or address == self.server.admin_email or
+        return (self.server.intake_enabled or address == self.server.admin_email or
                 db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone() is not None)
 
     def request_login(self, db):
@@ -1439,16 +1448,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
-        if method == "POST" and not self.server.synthetic_checkout and (
+        if method == "POST" and not self.server.intake_enabled and (
                 path in {"/api/orders", "/api/book-briefs", "/api/text-edit", "/api/voice/transcribe"}
                 or path.startswith(("/api/book-briefs/", "/api/orders/", "/api/photo-generations/"))):
             # Reject before parsing questionnaires, files, voice or other personal material.
-            # No environment flag or API key may open this release to real orders.
             self.close_connection = True
             raise RequestError(403, "intake_closed")
         if method == "POST" and path == "/api/text-edit":
-            self.require_customer()
-            self.send_json(self.server.prepare_edition(self.body(128 * 1024)))
+            account = self.require_customer()
+            self.send_json(self.server.prepare_edition(
+                self.body(128 * 1024),
+                reserve=lambda: self.reserve_ai_request(account),
+                reserve_horoscope=lambda: self.reserve_ai_request(account, optional=True)))
             return
         if method == "POST" and path == "/api/voice/transcribe":
             self.transcribe_answer(self.require_customer())
@@ -1474,7 +1485,10 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/admin", "/admin/") or path.startswith("/api/admin/"):
                 self.admin(method, path, db)
             elif (method, path) == ("GET", "/api/session"):
-                self.send_json({"email": self.account(db), "demo": self.server.synthetic_checkout})
+                session = {"email": self.account(db), "demo": self.server.synthetic_checkout}
+                if self.server.creative_preview:
+                    session["creativePreview"] = True
+                self.send_json(session)
             elif (method, path) == ("POST", "/api/login/request"):
                 self.request_login(db)
             elif (method, path) == ("POST", "/api/login/verify"):

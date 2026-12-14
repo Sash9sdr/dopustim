@@ -12,6 +12,7 @@ from threading import Thread
 from time import time
 from urllib.request import HTTPCookieProcessor, build_opener
 from uuid import uuid4
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app"))
@@ -93,6 +94,32 @@ def check():
         with app["SiteServer"](0, Path(data), "http://127.0.0.1", True) as demo:
             assert demo.synthetic_checkout and demo.polza is None and demo.videos.provider is None
             assert demo.database.name == "demo.sqlite3"
+    with TemporaryDirectory(prefix="creative-preview-") as data, patch.dict(os.environ, DOPUSTIM_CREATIVE_PREVIEW="1"):
+        # Never construct a real provider or use an external mailbox in the test.
+        with patch.dict(app["SiteServer"].__init__.__globals__, Polza=lambda key: object()):
+            with IsolatedSite(0, Path(data), app["PUBLIC_STOREFRONT_ORIGIN"], False) as server:
+                assert server.creative_preview and server.intake_enabled and not server.synthetic_checkout
+                assert server.videos.provider is server.polza and server.polza is not None
+                server.host_header = "127.0.0.1:" + str(server.server_port)
+                server.origin = origin = "http://" + server.host_header
+                server.secure = False
+                runner = Thread(target=server.serve_forever)
+                runner.start()
+                try:
+                    client = build_opener(HTTPCookieProcessor(CookieJar()))
+                    state = api(client, origin, "/api/session")
+                    assert state == {"email": None, "demo": False, "creativePreview": True}
+                    for endpoint in ("orders", "book-briefs", "text-edit", "voice/transcribe"):
+                        assert api(client, origin, "/api/" + endpoint, {}, 401) == {"error": "login"}
+                    ticket = api(client, origin, "/api/login/request", {"email": unknown})
+                    address, code = letters.get(timeout=3)
+                    assert address == unknown
+                    assert api(client, origin, "/api/login/verify", {**ticket, "code": code}) == {"email": unknown}
+                    assert api(client, origin, "/api/session")["email"] == unknown
+                finally:
+                    server.shutdown()
+                    runner.join()
+    print("Creative preview: new account by code, private tools enabled, authentication required")
     print("Closed preview: archive preserved, intake rejected, old signup denied, real AI disabled")
 
 
