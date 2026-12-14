@@ -128,7 +128,7 @@ async function scenario(browser, origin, data, book) {
     await page.waitForURL(url => url.searchParams.has('order'), {timeout:90000});
     const order = new URL(page.url()).searchParams.get('order');
     await page.locator(book ? '#book-saved-title' : '#gift-result-title').waitFor();
-    assert.match(await page.locator(book ? '#book-saved-hint' : '#gift-save-status').innerText(),/Заказ не оформлен/);
+    assert.match(await page.locator(book ? '#book-saved-hint' : '#gift-text-edit-note').innerText(),/Заказ не оформлен/);
     await page.reload();
     const result = page.locator(book ? '#book-saved-title' : '#gift-result-title');
     await result.waitFor();

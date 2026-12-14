@@ -6927,7 +6927,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       ? '<div class="room-motion"><div class="firelight"></div><div class="snowfall"></div></div>'
       : '';
     const restore = !pendingSaved && !drafts.has(theme);
-    if (!drafts.has(theme)) drafts.set(theme,loadDraft(theme));
+    if (restore) drafts.set(theme,loadDraft(theme));
     draft = pendingSaved?.theme===theme
       ? {step:0, issue:pendingSaved.issue, view:'ready', saved:true}
       : drafts.get(theme);
@@ -9314,8 +9314,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       : draft.saved || issue.savedFor ? 'Газета готова' : 'Предпросмотр выпуска';
     byId('issue-name').textContent = issue.name;
     const editNote = byId('text-edit-note');
-    editNote.hidden = !issue.staticFallback && !issue.demo && !issue.unchangedAnswers?.length;
-    editNote.textContent = issue.staticFallback ? 'Анимация недоступна. Исходные фотографии сохранены в выпуске.' : issue.demo ? 'Демовыпуск: исходный текст и фотографии без внешней обработки.' : 'Некоторые ответы вошли в газету без редакторских правок.';
+    editNote.hidden = !window.giftAccount?.demo && !issue.staticFallback && !issue.demo && !issue.unchangedAnswers?.length;
+    editNote.textContent = window.giftAccount?.demo ? 'Это демоверсия. Заказ не оформлен, оплаты нет.'
+      : issue.staticFallback ? 'Анимация недоступна. Исходные фотографии сохранены в выпуске.' : issue.demo ? 'Демовыпуск: исходный текст и фотографии без внешней обработки.' : 'Некоторые ответы вошли в газету без редакторских правок.';
     byId('ready-theme').textContent = TITLES[theme];
     byId('ready-cover').src = issue.cover;
     byId('print-format').textContent = `Формат А4 · ${pageCountText(issue.previews.length)}`;
@@ -9642,7 +9643,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function showSavedStatus(issue) {
     saveButton.disabled = saving;
     saveStatus.textContent = issue.savedFor && issue.savedFor===session?.email
-      ? (session.demo ? 'Это демоверсия. Заказ не оформлен, оплаты нет.' : 'Выпуск сохранён в личном кабинете.') : '';
+      ? 'Выпуск сохранён в личном кабинете.' : '';
     saveButton.hidden = Boolean(issue.savedFor && issue.savedFor===session?.email);
   }
 
