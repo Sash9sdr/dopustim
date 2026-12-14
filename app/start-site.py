@@ -390,6 +390,10 @@ def site_templates():
     page = page.replace(b"<!-- storefront-palette -->", palette)
     glass, page = extract_template(page, b"storefront-liquid-cta")
     page = page.replace(b"<!-- storefront-liquid-cta -->", glass)
+    # Both the catalogue and its previews use the original pages and book excerpt.
+    for sample in (b"sample-pages", b"sample-spread"):
+        content, page = extract_template(page, sample)
+        page = page.replace(b"<!-- " + sample + b" -->", content)
     picker, page = extract_template(page, b"gift-picker-template")
     shelf, page = extract_template(page, b"bookshelf-template")
     customer, page = extract_template(page, b"customer-account-template")

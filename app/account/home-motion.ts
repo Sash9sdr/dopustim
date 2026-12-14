@@ -68,8 +68,11 @@ function mountWave(canvas: HTMLCanvasElement, reduced: MediaQueryList) {
 
   function resize() {
     if (!context) return;
-    canvas.width = Math.max(1, Math.min(1150, Math.round(canvas.clientWidth)));
-    canvas.height = Math.max(1, Math.round(canvas.clientHeight * canvas.width / Math.max(1, canvas.clientWidth)));
+    // This layer is blurred in CSS. Rasterize just the soft colour bands at
+    // half resolution, independent of screen density and capped on large screens.
+    const scale = Math.min(.5, 640 / Math.max(1, canvas.clientWidth, canvas.clientHeight));
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
     readScroll();
     if (!reduced.matches && !visible) scrollProgress = scrollTarget;
     palette = ribbonLayers.map(layer => {
@@ -265,7 +268,7 @@ function mountWater(reduced: MediaQueryList) {
   reduced.addEventListener('change', () => { if (reduced.matches) clear(); });
 }
 
-export function mountHomeMotion() {
+function mountHomeMotion() {
   const canvas = document.querySelector<HTMLCanvasElement>('.home-wave');
   if (!canvas) return;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -273,3 +276,5 @@ export function mountHomeMotion() {
   mountStepReveals(reduced);
   mountWater(reduced);
 }
+
+mountHomeMotion();
