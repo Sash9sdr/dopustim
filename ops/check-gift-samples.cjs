@@ -27,12 +27,21 @@ async function run(browser, origin, data) {
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   page.on('pageerror', err => errors.push(err.message));
   const el = id => page.locator('#sample-' + id);
-  const preview = kind => page.locator('[data-sample="' + kind + '"]');
+  const preview = kind => page.locator('.gift-preview[data-sample="' + kind + '"]');
   const currentPage = () => el('image').evaluate(async img => { await img.decode(); return img.src; });
   const home = async () => {
     await page.goto(origin + '/#gifts');
     await page.evaluate(() => document.fonts.ready);
   };
+  await page.goto(origin);
+  for (const [selector,kind] of [['.read-example','book'],['.top-links [data-sample]','newspaper']]) {
+    const link = page.locator(selector);
+    await link.click();
+    await page.locator('.sample-view[open][data-mode="' + kind + '"]').waitFor();
+    assert.equal(page.url(), origin + '/', 'Open the sample without leaving the homepage');
+    await page.keyboard.press('Escape');
+    assert(await link.evaluate(a => document.activeElement === a));
+  }
   await home();
   const widths = [320,360,374,375,376,390,414,430,758,759,760,761,768,834,958,959,960,961,1024,1280,1440,1920,2560,3840];
   for (const kind of ['newspaper','book']) {

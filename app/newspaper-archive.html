@@ -1947,7 +1947,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .hero-copy p {max-width:49vw}
     .hero-actions {gap:16px}
     .home-action {gap:14px;padding-inline:1.2em}
-    .home-hero h1 {font-size:5.95vw}
+    .home-hero h1 {font-size:5.55vw}
     .signature {right:-1%;width:39%}
     .gift-step-art {width:94%}
   }
@@ -1959,7 +1959,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .home-account>a {min-width:44px}
     .home-account>a span {display:none}
     .home-menu summary {width:44px;min-width:44px;height:44px}
-    .home-hero {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:min(100svh,1040px);padding-block:calc(var(--head) + clamp(10px,4svh,34px)) 25px;gap:16px}
+    .home-hero {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:min(100svh,1040px);padding-block:calc(var(--head) + clamp(8px,calc(10svh - 48px),34px)) 20px;gap:16px}
     .home-wave {mask-image:linear-gradient(#000c,#0006 31%,#000 64%)}
     .hero-copy {width:100%}
     .home-hero h1 {font-size:clamp(1.9rem,9.3vw,4.2rem);line-height:1.055}
@@ -1967,7 +1967,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .hero-actions {margin-top:20px;gap:14px;flex-wrap:wrap}
     .home-action {gap:9px;font-size:.94rem;min-height:49px}
     .read-example {font-size:.875rem;gap:4px}
-    .signature {position:relative;top:auto;right:auto;translate:0;align-self:center;width:min(92%,max(185px,39svh),410px);margin-top:12px}
+    .signature {position:relative;top:auto;right:auto;translate:0;align-self:center;width:min(92%,max(180px,calc(50svh - 92px)),410px);margin-top:8px}
     .hero-editions {width:100%}
     .gift-step {grid-template-columns:1fr;gap:22px;padding-top:28px}
     .gift-step-art {width:min(76%,320px)}
@@ -1979,8 +1979,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .store-legal {justify-content:start;font-size:.875rem;gap:0 1rem}
   }
   @media (max-width:374px) {
-    .hero-actions {gap:12px}
-    .home-action {font-size:.895rem;padding:0 13px}
+    .hero-actions {gap:10px}
+    .home-action {font-size:.895rem;padding:0 12px}
     .read-example {font-size:.825rem}
     .read-example svg {display:none}
   }
@@ -2330,7 +2330,7 @@ html:has(.sample-view[open]) {overflow:hidden}
           <a class="home-action" href="#gifts">Выбрать подарок
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
           </a>
-          <a class="read-example" href="/books#fragment" data-sample="book" aria-haspopup="dialog">Читать отрывок
+          <a class="read-example" href="/books#fragment" data-sample="book" aria-haspopup="dialog">Пример книги
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg>
           </a>
         </div>
@@ -2480,7 +2480,7 @@ html:has(.sample-view[open]) {overflow:hidden}
             <h3 id="newspaper-name">Персональная газета</h3>
             <p id="newspaper-description">Семейные истории, снимки и&nbsp;любимые фразы. Три стиля на&nbsp;выбор.</p>
             <ul class="gift-details" id="newspaper-details" role="list">
-              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Сборка около 7&nbsp;минут</li>
+              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Сборка ≈ 7&nbsp;мин</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Zm0 0v5h5m-10 5h6m-6 4h4"/></svg>PDF для печати</li>
             </ul>
             <div class="gift-offer">
@@ -2504,7 +2504,7 @@ html:has(.sample-view[open]) {overflow:hidden}
         <a class="gift-option" href="/books" aria-labelledby="book-action" aria-describedby="book-price book-description book-details">
           <div class="gift-copy">
             <h3 id="book-name">Книга на заказ</h3>
-            <p id="book-description">Ваш близкий учится в&nbsp;Хогвартсе и&nbsp;меняет ход событий. Напишем для&nbsp;него роман на&nbsp;<span class="gift-length">250–300 страниц.</span></p>
+            <p id="book-description">Напишем роман, где ваш близкий меняет ход событий в&nbsp;Хогвартсе. Обычно <span class="gift-length">250–300 страниц.</span></p>
             <ul class="gift-details" id="book-details" role="list">
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>До 5&nbsp;дней после оплаты и&nbsp;получения материалов</li>
               <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Zm0 0v5h5m-10 5h6m-6 4h4"/></svg>PDF и подарочная ссылка с&nbsp;анимацией</li>
