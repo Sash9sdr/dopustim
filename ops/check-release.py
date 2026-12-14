@@ -375,7 +375,7 @@ def check_release():
                 "/oferta": ("Публичная оферта", "пяти календарных дней"),
                 "/privacy": ("Политика обработки персональных данных", "Polza.ai"),
                 "/consent": ("Согласия на обработку данных", "Использование изображения"),
-                "/contacts": ("Реквизиты и контакты", "mailto:Dopustim.ustory@gmail.com"),
+                "/contacts": ("Реквизиты и контакты", "mailto:dopustim.ustory@gmail.com"),
             }
             for path, (title, content) in legal.items():
                 with urlopen(origin + path, timeout=5) as response:
