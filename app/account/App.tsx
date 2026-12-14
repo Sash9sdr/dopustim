@@ -189,7 +189,7 @@ export default function App() {
       <header className="dashboard-bar">
         <Logo />
         <nav aria-label="Личный кабинет" className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          <a className="quiet-link account-all-gifts" href="/">Все подарки</a>
+          <a className="quiet-link account-all-gifts" href="/#gifts">Все подарки</a>
           <button className="quiet-link inline-flex items-center gap-2" type="button" disabled={busy} onClick={logout}>
             <LogOut size={16} aria-hidden /> Выйти
           </button>
@@ -216,7 +216,7 @@ export default function App() {
               <BookOpen size={29} aria-hidden />
               <h2>Заказов пока нет</h2>
               <p>Здесь будут ваши книги и сохранённые газеты.</p>
-              <a className="account-primary" href="/">Выбрать подарок <ArrowRight size={17} aria-hidden /></a>
+              <a className="account-primary" href="/#gifts">Выбрать подарок <ArrowRight size={17} aria-hidden /></a>
             </div>
           )}
         </section>
@@ -231,7 +231,7 @@ export default function App() {
         <section className="account-panel">
           <header className="account-bar">
             <Logo />
-            <a href="/" className="quiet-link account-all-gifts"><ArrowLeft size={16} aria-hidden /><span>Все подарки</span></a>
+            <a href="/#gifts" className="quiet-link account-all-gifts"><ArrowLeft size={16} aria-hidden /><span>Все подарки</span></a>
           </header>
           <div className="form-wrap">
             <motion.div
@@ -244,8 +244,8 @@ export default function App() {
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
                   : codeStep ? <>Отправили код на <strong>{email}</strong>.</>
-                  : demo ? 'В демо используйте адрес с окончанием .test.'
-                  : 'Пришлём код для входа и доступа к заказам.'}
+                  : demo ? 'В демо нужен адрес с окончанием .test.'
+                  : 'Пришлём код для входа.'}
               </p>
               {step === 'email' ? (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={event => {
