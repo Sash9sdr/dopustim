@@ -1770,19 +1770,43 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     block-size: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .gift-marquee-track, .gift-marquee-label {
+    font: italic 600 clamp(3rem, 7.6vw, 7.3rem)/1.04 var(--title);
+    letter-spacing: -.028em;
     white-space: nowrap;
   }
   .gift-marquee-track {
     display: flex;
     align-items: center;
     width: max-content;
-    font: italic 600 clamp(3rem, 7.6vw, 7.3rem)/1.04 var(--title);
-    letter-spacing: -.028em;
-    white-space: nowrap;
     transform: translate3d(var(--marquee-shift, 0px), 0, 0);
   }
-  .gift-marquee-track span { padding-inline: .27em; }
-  .gift-marquee-track span::after { content: "✦"; margin-inline-start: .95em; color: #d6a168; font-size: .56em; vertical-align: .16em; }
+  .gift-marquee-track span { padding-inline: .24em; }
+  .gift-marquee-track span::after,
+  .gift-marquee-label::before, .gift-marquee-label::after {
+    content: "";
+    display: inline-block;
+    width: .68em;
+    height: max(4px, .054em);
+    border-block: 1px solid #d6a168;
+  }
+  .gift-marquee-track span::after { margin-inline-start: .48em; vertical-align: .21em; }
+  @media (prefers-reduced-motion: reduce) {
+    /* Keep the repeat measurable when motion is toggled back on. */
+    .gift-marquee-track { visibility: hidden; }
+    .gift-marquee-label {
+      inset: 0;
+      inline-size: auto;
+      block-size: auto;
+      clip-path: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: .34em;
+      font-size: min(9.4vw, clamp(3rem, 7.6vw, 7.3rem));
+    }
+  }
   .gift-marquee-pause {
     position: absolute;
     right: clamp(12px, 3vw, 36px);
@@ -1926,11 +1950,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
   .gift-step-art--photos span {background-position:center}
   .gift-step-art--receive span {background-position:right}
-  .gift-step-art-media span::before,.gift-step-art-media span::after {
-    content:"";position:absolute;top:24%;left:-9%;width:8%;aspect-ratio:.86;background:#fbd492;
-    clip-path:polygon(50% 0,60% 38%,100% 50%,60% 62%,50% 100%,40% 62%,0 50%,40% 38%);
-  }
-  .gift-step-art-media span::after {top:72%;left:103%;width:5%}
   .home-steps em {color:var(--red);font-style:normal}
   @media (hover:hover) {
     .brand-bar a:hover,.store-legal a:hover,.read-example:hover {color:var(--red)}
@@ -2353,9 +2372,9 @@ html:has(.sample-view[open]) {overflow:hidden}
             <path opacity=".65" d="M100 260C45 301 8 353 23 389c24 56 184 17 314-58 121-69 214-167 187-202-13-18-57-17-106 0"/>
             <path opacity=".4" d="M7 381c-3 74 181 28 325-48 103-53 181-129 202-163"/>
           </g>
-          <g fill="#a82619"><path d="M56 293c2 18 4 22 17 25-13 3-15 7-17 25-2-18-4-22-17-25 13-3 15-7 17-25Z"/>
-            <path d="M491 389q2 15 13 17-11 1-13 17-2-16-13-17 11-2 13-17ZM169 35q2 12 10 14-8 1-10 14-2-13-10-14 8-2 10-14Z"/>
-            <circle r="3" cx="523" cy="128"/><circle r="3" cx="209" cy="416"/>
+          <g stroke="#93361b" stroke-width="1.5" opacity=".8">
+            <path transform="rotate(10 234 12)" d="M234 37V12h32"/>
+            <path transform="rotate(10 484 464)" d="M484 439v25h-32"/>
           </g>
         </svg>
       </div>
