@@ -30,8 +30,10 @@ python app/start-site.py --demo --port 8767 --data .local-data
 
 ```sh
 node ops/check-photo-layout.cjs
-python ops/verify-photo-layout.py .local-data/photo-layout-XXXXXX
+python ops/verify-photo-layout.py .local-data/responsive-audit/photo-layout-XXXXXX
 ```
+
+[Расширенная проверка вёрстки: большие выпуски, узкие фото и повторное открытие анимации](ops/photo-layout.md).
 
 Для первой команды нужны те же Node.js, Playwright, Chrome и Python, что и для проверки пути гостя. Вторая команда принимает каталог, напечатанный первой, и использует Python с `pdfplumber`, `pypdfium2` и Pillow. Пакеты проверки можно поставить в отдельное локальное виртуальное окружение.
 

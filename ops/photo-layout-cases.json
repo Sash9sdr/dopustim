@@ -1,0 +1,11 @@
+{
+  "standard": {
+    "portrait": [950, 1500],
+    "group": [2200, 680],
+    "panorama": [2400, 330],
+    "small": [130, 96],
+    "text": null
+  },
+  "edges": {"short": null, "long": null},
+  "stress": {"lines": null, "slim": [330, 975], "crowd": null}
+}

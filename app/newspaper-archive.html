@@ -7748,8 +7748,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .replace(/\s+/gu,' ').trim();
   }
 
-  function makePages(answers, photos, edition, pdf, horoscope) {
+  function makePages(answers, photos, edition, pdf, horoscope, compactIssue=false) {
     const {ink,accent,headlines} = edition;
+    // Keep the normal design unless the assembled issue exceeds NEWSPAPER_PAGE_LIMIT
+    // in start-site.py. Reflow once, before allocating canvases, without dropping stories.
+    function completeIssue() {
+      if (pages.length<=24) return pages;
+      if (compactIssue) throw new Error('newspaper_too_long');
+      return makePages(answers,photos,edition,pdf,horoscope,true);
+    }
     const prophet = theme===2;
     const display = prophet ? 'Prophet' : 'Gift';
     const paper = ['#fff5e4','#f6f1e4','#f6ecd7'][theme];
@@ -7830,11 +7837,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const columnWidth = (w-(columns-1)*columnGap)/columns;
       const raw = value.trim();
       const source = compact && !roster ? raw.replace(/\s*[\r\n]+\s*/gu,' ') : raw.replace(/\n{3,}/gu,'\n\n');
-      const lead = dropCap && source.match(/^([«„“‘"'—–-]*)(\p{L})([\s\S]+)$/u);
-      const initial = lead ? lead[1]+lead[2] : '';
       const initialSize = size*2.65;
+      const opening = dropCap && source.match(/^([«„“‘"'—–-]*)(\p{L})([\s\S]+)$/u);
+      // A run of quotation marks must not push the first two lines out of a narrow rail.
+      const lead = opening && measure(opening[1]+opening[2],initialSize,true)+5+size*3<=columnWidth ? opening : null;
+      const initial = lead ? lead[1]+lead[2] : '';
       const inset = initial ? measure(initial,initialSize,true)+5 : 0;
-      const leading = size*(roster?1.57:1.31);
+      const leading = size*(roster && !compactIssue?1.57:1.31);
       let rows = wrap(lead ? lead[3] : source,columnWidth,size,false,inset);
       if (roster && columns===2 && source.includes('\n')) {
         const people = source.split('\n').filter(row=>row.trim());
@@ -7979,7 +7988,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         .filter(row=>row.name && row.text) : [];
       if (!entries.length) {
         if (pages.length%2) closingPage();
-        return pages;
+        return completeIssue();
       }
       const section = 'Гороскоп';
       const heading = printText(typeof horoscope.title==='string' ? horoscope.title : '') || section;
@@ -7990,14 +7999,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const colWidth = (width-(columns-1)*gutter)/columns;
       const textInset = single?26:columns===1?52:0;
       const bodyWidth = colWidth-textInset-(single?26:columns===1?12:0);
-      const bodySize = single?16:columns===1?14:12;
-      const leading = bodySize*1.38;
+      const bodySize = single?16:columns===1?14:compactIssue?10.5:12;
+      const leading = bodySize*(compactIssue?1.3:1.38);
       const title = titlePlan(heading,width,single?38:32,19,display);
       const start = pageTop+31+title.size+(title.rows.length-1)*title.leading+30;
       const top = start+(single?41:0);
       const capacity = pageBottom-top-8;
       const plans = entries.map((entry,i)=>{
-        const person = titlePlan(entry.name,bodyWidth,single?30:columns===1?22:17,14);
+        const person = titlePlan(entry.name,bodyWidth,single?30:columns===1?22:compactIssue?14:17,14);
         const rows = wrap(entry.text,bodyWidth,bodySize);
         const bodyTop = 13+person.size+(person.rows.length-1)*person.leading+10;
         return {entry,number:String(i+1).padStart(2,'0'),person,rows,bodyTop,
@@ -8062,7 +8071,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           }
         });
       });
-      return pages;
+      return completeIssue();
     }
 
     function photoFrame(index,maxWidth,maxHeight) {
@@ -8285,7 +8294,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       framed(miniature ? -1 : image,artX,top,plate.w,plate.h,'scene');
       if (miniature) framed(image,rightRail,top,pic.w,pic.h);
       const caption = image>=0 && !miniature ? 'ФОТОГРАФИЯ ИЗ ЛИЧНОГО АРХИВА' : 'ИЛЛЮСТРАЦИЯ РЕДАКЦИИ';
-      centered(caption,artX,plate.w,top+plate.h+11,8);
+      const label = measure(caption,8,true,display)<=plate.w ? caption
+        : image>=0 && !miniature ? 'ЛИЧНЫЙ АРХИВ' : 'ИЛЛЮСТРАЦИЯ';
+      centered(label,artX,plate.w,top+plate.h+11,8);
       let bottom = top+plate.h+18;
       const rightTop = miniature ? top+pic.h+29 : top+14;
       if (miniature) text('ФОТО ГЕРОЯ',rightRail,top+pic.h+12,8,ink,true,undefined,display);
@@ -8439,7 +8450,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         }
         const height = Math.max(48,briefingsTop-top-lead.height-25);
         framed(cover,margin,top,width,height);
-        drawCopy(lead,margin,top+height+12);
+        const {last} = drawIntro(lead,margin,top+height+12,leadBottom,2);
+        if (last<lead.rows.length) introRemainder = {copy:lead,last,columns:2};
       }
 
       line(margin,briefingsTop,right,briefingsTop,ink,1.1);
@@ -8469,12 +8481,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const sidePhoto = photo>=0 && value && !landscape(photo) && value.length<=1000 && (!christmas || !narrow && !dense);
       const frame = photo>=0
         ? sidePhoto ? photoFrame(photo,(w-columnGap)*.48,christmas?250:315)
-          : photoFrame(photo,w,christmas?(featured?177:230):295)
+          : photoFrame(photo,w,compactIssue?175:christmas?(featured?177:230):295)
         : null;
       const short = !item.list && value.length<155;
       const copyWidth = sidePhoto ? w-frame.w-columnGap : short && !narrow ? w*.73 : w;
       const columns = narrow || sidePhoto || short ? 1 : !christmas && !item.summary && value.length>=620 ? 3 : 2;
-      const copySize = prophet ? (dense?10.3:11.2) : dense?(christmas?11.6:10.2):narrow?12.2:12.6;
+      const copySize = compactIssue ? 10.2 : prophet ? (dense?10.3:11.2) : dense?(christmas?11.6:10.2):narrow?12.2:12.6;
       const copy = copyPlan(value,copyWidth,columns,copySize,item.list || item.summary,dense);
       const bodyTop = 37+title.size+(title.rows.length-1)*title.leading;
       const caption = prophet && frame && !sidePhoto ? 15 : 0;
@@ -8584,13 +8596,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         const left = planArticle(item,half,-1,true);
         const rightPlan = planArticle(nextItem,half,-1,true);
         const height = Math.max(left.height,rightPlan.height);
-        if (cursor+height>pageBottom) newPage(item.label);
-        drawArticle(left,margin,cursor,half);
-        drawArticle(rightPlan,margin+half+columnGap,cursor,half);
-        line(margin+half+columnGap/2,cursor,margin+half+columnGap/2,cursor+height);
-        cursor+=height+22;
-        index++;
-        continue;
+        // A short answer can still be a poem or a list of many one-line paragraphs.
+        // Fall through to the full-width paginated path if the pair won't fit a fresh page.
+        if (height<=pageBottom-pageTop) {
+          if (cursor+height>pageBottom) newPage(item.label);
+          drawArticle(left,margin,cursor,half);
+          drawArticle(rightPlan,margin+half+columnGap,cursor,half);
+          line(margin+half+columnGap/2,cursor,margin+half+columnGap/2,cursor+height);
+          cursor+=height+22;
+          index++;
+          continue;
+        }
       }
 
       const indexOfPhoto = photoIndex(item.key);
@@ -8875,6 +8891,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
 
   const generationMessages = {
+    newspaper_too_long:'Выпуск не помещается на 24 страницы. Вернитесь к ответам и сократите самые длинные истории. Текст не обрезан.',
     login:'Сессия закончилась. Войдите снова, чтобы продолжить сборку.',
     text_offline:'Редактура доступна через сервер с настроенным Polza.ai.',
     text_input:'Проверьте заполнение и длину ответов.',
@@ -9282,7 +9299,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       canvas.height = original.naturalHeight;
       canvas.getContext('2d').drawImage(original,0,0);
       const file = new Blob([fromBase64(video.mp4)], {type:'video/mp4'});
-      Object.assign(preview,{src:canvas,livingFrame:video.frame,motionVideo:{file,grayscale:index!==0}});
+      Object.assign(preview,{src:canvas,livingFrame:video.frame,motionVideo:{file,grayscale:index===1}});
     }
     const issue = {
       previews, name:saved.title, cover,

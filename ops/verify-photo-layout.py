@@ -1,10 +1,84 @@
-"""Compare actual A4 PDFs with saved newspaper previews from check-photo-layout.cjs."""
+"""Compare saved A4 PDFs with the local demo's text-edit response and reader."""
+import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pdfplumber
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw
+
+
+def compact(value):
+    return ''.join(value.casefold().split())
+
+
+def page_body(page, label):
+    # Inspect the actual jsPDF painting order, not PDFMiner's visual row
+    # extraction (which interleaves adjacent columns). Use the baseline to
+    # exclude the running title, page number and continuation labels.
+    body = []
+    glyphs = []
+    for c in page.chars:
+        y = round(page.height - c['matrix'][5], 2)
+        if y >= 780:
+            assert abs(y - 805) < .1, (label, 'text in footer', c['text'], y)
+        elif y > 54:
+            body.append((y, c['text']))
+        if not c['text'].strip():
+            continue
+        # Restrict to the inner ink area; font ascender/descender boxes
+        # intersect even for properly separated lines and drop capitals.
+        inset = .12 * c['width']
+        glyphs.append((c['x0'] + inset, c['x1'] - inset, y - .65*c['size'], y, c['text']))
+    text = ''.join(v for _, v in body)
+    if compact(text).startswith('продолжение/'):
+        text = ''.join(v for y, v in body if y != body[0][0])
+    assert compact(text) or any(im['top'] > 54 for im in page.images), (label, 'empty body')
+
+    active = []
+    rules = [l for l in page.lines if l['width'] < .05 and l['height'] > 12]
+    for glyph in sorted(glyphs):
+        x0, x1, top, y, char = glyph
+        active = [g for g in active if g[1] > x0+.25]
+        for g in active:
+            assert min(y, g[3])-max(top, g[2]) < .5, (label, 'overlapping letters', g, glyph)
+        active.append(glyph)
+        for im in page.images:
+            assert not (im['x0']+1 < (x0+x1)/2 < im['x1']-1 and
+                        im['top']+1 < (top+y)/2 < im['bottom']-1), (label, 'text over image', char, x0, y)
+        for rule in rules:
+            assert not (x0 < rule['x0'] < x1 and rule['top'] < (top+y)/2 < rule['bottom']), (
+                label, 'text crosses divider', char, x0, y)
+    return compact(text)
+
+
+def verify_content(manifest, bodies, stem):
+    # A readingText string alone does not prove that the visible final line
+    # was printed. Require full post-edit text independently in both channels.
+    reader = [compact(v) for v in manifest['reader']]
+    assert len(reader) == len(bodies) and all(reader), (stem, 'reader/PDF page mismatch')
+    answers = manifest['answers']
+    expected = Counter(compact(value) for value in answers.values() if value)
+    for channel, pages in [('PDF', bodies), ('reader', reader)]:
+        text = ''.join(pages)
+        for field in ('name', 'occasion'):
+            assert compact(answers[field]) in pages[0], (stem, channel, 'missing cover field', field)
+        for value, n in expected.items():
+            if text.count(value) < n:
+                fields = [key for key, v in answers.items() if v and compact(v) == value]
+                raise AssertionError((stem, channel, 'missing or truncated answer', fields, value[-36:]))
+        forecast = manifest['horoscope']
+        assert compact(forecast['title']) in pages[-1], (stem, channel, 'missing final horoscope')
+        # Name and forecast must appear on the same page in roster order.
+        start = text.index(compact(forecast['title']))
+        for entry in forecast['entries']:
+            name, prediction = compact(entry['name']), compact(entry['text'])
+            pos = text.find(name, start)
+            end = text.find(prediction, pos) if pos >= 0 else -1
+            assert end >= 0 and any(name in p and prediction in p for p in pages), (
+                stem, channel, 'missing or split forecast', entry['name'])
+            start = end + len(prediction)
 
 
 def rgb(value, grayscale):
@@ -63,42 +137,54 @@ def contact_sheet(folder, stem, pages):
 
 
 def check(folder):
-    sizes = dict(portrait=(950,1500), group=(2200,680), panorama=(2400,330), small=(130,96), text=None)
-    themes = [arg for arg in sys.argv[2:] if arg!='edges'] or ['christmas','soviet-new-year','hogwarts']
-    if 'edges' in sys.argv[2:]:
-        sizes = dict(short=None,long=None)
+    suites = json.loads(Path(__file__).with_name('photo-layout-cases.json').read_text(encoding='utf-8'))
+    all_sizes = {k: v for cases in suites.values() for k, v in cases.items()}
+    slugs = ['christmas', 'soviet-new-year', 'hogwarts']
+    args = [v for v in sys.argv[2:] if v not in ('--legacy', 'all')]
+    themes = [v if v in slugs else slugs[int(v)] for v in args if v in slugs or v in ('0','1','2')] or slugs
+    filters = [v for v in args if v not in slugs and v not in ('0','1','2')]
+    if len(filters) > 1:
+        raise ValueError('Select one suite (standard/edges/stress/full) or comma-separated cases')
+    suite = filters[0] if filters else 'standard'
+    sizes = all_sizes if suite == 'full' else suites.get(suite)
+    if sizes is None:
+        sizes = {k: all_sizes[k] for k in suite.split(',')}
     expect_story = {'portrait','panorama','long'}
     for theme in themes:
-        sheet = Image.new('RGB',(5*210,2*320),'white')
+        sheet = Image.new('RGB',(len(sizes)*210,2*320),'white')
         labels = ImageDraw.Draw(sheet)
-        story_sheet = Image.new('RGB',(4*300,450),'white')
+        stories = [case for case in sizes if case in expect_story]
+        story_sheet = Image.new('RGB',(max(1,len(stories))*600,450),'white')
         story_labels = ImageDraw.Draw(story_sheet)
         for col,(case,size) in enumerate(sizes.items()):
             stem = theme+'-'+case
             path = folder/(stem+'.pdf')
             with pdfplumber.open(path) as doc, pdfium.PdfDocument(path) as raster:
+                assert 2 <= len(doc.pages) <= 24 and not len(doc.pages)%2, (stem, 'page count', len(doc.pages))
+                assert len(doc.pages) == len(raster) == len(list(folder.glob(stem+'-[0-9]*.jpg'))), (stem, 'page mismatch')
+                bodies = []
                 cover_count = story_count = 0
                 pages = []
-                continued = False
                 for idx,page in enumerate(doc.pages):
                     assert abs(page.width-595.28)<.1 and abs(page.height-841.89)<.1
                     for obj in page.chars+page.images:
-                        assert obj['x0']>=-.1 and obj['x1']<=page.width+.1 and obj['top']>=-.1 and obj['bottom']<=page.height+.1,(stem,idx,obj)
+                        assert obj['x0']>=-.1 and obj['x1']<=page.width+.1 and obj['top']>=-.1 and obj['bottom']<=page.height+.1,(stem,idx+1,'outside A4',obj['x0'],obj['top'])
+                    bodies.append(page_body(page, (stem, idx+1)))
                     preview = Image.open(folder/(stem+'-'+str(idx+1)+'.jpg')).convert('RGB')
                     printed = raster[idx].render(scale=1.6).to_pil().convert('RGB')
-                    pages.append((printed.copy(),preview.copy()))
-                    if idx == len(doc.pages)-1:
-                        closing = verify_closing(page,stem)
-                        if stem=='hogwarts-panorama':
-                            assert closing and len(doc.pages)==4 and 'рассказываем истории.' in ' '.join(page.extract_text().split()), stem
-                    continued |= 'ПРОДОЛЖЕНИЕ' in page.extract_text()
+                    for image in (preview,printed):
+                        assert abs(image.width/image.height-page.width/page.height)<.002, (stem,idx+1,'page proportion')
+                        inner = image.crop((0,int(.08*image.height),image.width,int(.91*image.height)))
+                        assert inner.convert('L').getextrema()[0] < 130, (stem,idx+1,'blank raster')
+                    if verify_closing(page,stem):
+                        assert idx < len(doc.pages)-1, (stem,'closing after horoscope')
                     if idx == 0:
                         if theme=='hogwarts':
                             headlines = page.extract_text()
                             assert 'ЕЖЕДНЕВНЫЙ ПРОРОК' in headlines and 'ГЛАВНАЯ ГАЗЕТА ВОЛШЕБНОГО МИРА' in headlines, stem
                             assert any(char['fontname'].endswith('Prophet') for char in page.chars), stem
                         if case in ('short','long'):
-                            assert 'рождественская-соколова-воронцова' in page.extract_text().lower(),stem
+                            assert 'рождественская-соколова-воронцова' in bodies[0],stem
                         if size:
                             cover_count += verify_photo(page,preview,printed,size,False,theme=='soviet-new-year')
                         for row,image in enumerate((printed,preview)):
@@ -114,20 +200,30 @@ def check(folder):
                             for offset,image in enumerate((printed,preview)):
                                 image = image.copy()
                                 image.thumbnail((294,420))
-                                cell = (0 if case=='portrait' else 2) + offset
+                                cell = 2*stories.index(case) + offset
                                 story_sheet.paste(image,(cell*300,20))
                                 story_labels.text((cell*300+2,3),case+(' PDF',' preview')[offset],fill='black')
                         story_count += count
+                    for image in (printed,preview):
+                        image.thumbnail((342,485))
+                    pages.append((printed,preview))
                 assert cover_count==int(size is not None) and story_count==int(case in expect_story),stem
-                if theme!='christmas' and case in ('short','small','text'):
-                    assert len(doc.pages)==2, stem
+                assert any('наближайшиеполгода' in text for text in bodies), (stem,'missing horoscope')
                 if case=='long':
-                    assert continued and len(doc.pages)>=4, stem
+                    assert len(doc.pages)>=4, stem
+                if '--legacy' not in sys.argv[2:]:
+                    verify_content(json.loads(path.with_suffix('.json').read_text(encoding='utf-8')), bodies, stem)
                 contact_sheet(folder,stem,pages)
+                print(stem, len(doc.pages), 'pages OK', flush=True)
         sheet.save(folder/(theme+'-comparison.jpg'),quality=92)
-        story_sheet.save(folder/(theme+'-stories.jpg'),quality=92)
+        if stories:
+            story_sheet.save(folder/(theme+'-stories.jpg'),quality=92)
         print(theme,'verified',flush=True)
 
 
 if __name__ == '__main__':
+    if not __debug__:
+        raise RuntimeError('Run without -O: verification needs assertions')
+    if '--legacy' in sys.argv[2:]:
+        print('Legacy mode: answer and horoscope completeness NOT checked.', flush=True)
     check(Path(sys.argv[1]))
