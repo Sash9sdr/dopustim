@@ -8728,7 +8728,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       painter.fillStyle = '#fff';
       painter.fillRect(0,0,tile.width,tile.height);
       painter.imageSmoothingQuality = 'high';
-      if (theme===1) painter.filter = 'grayscale(1)';
       painter.drawImage(bitmap,source.x,source.y,source.w,source.h,0,0,tile.width,tile.height);
       const {x,y,w,h} = bounds;
       context.drawImage(tile,x,y,w,h);
@@ -8812,7 +8811,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             const bottom = Math.floor((fitted.y+fitted.h)*previewScale);
             if (right>left && bottom>top) {
               livingFrame = {x:left,y:top,w:right-left,h:bottom-top};
-              motionVideo = {file,grayscale:theme===1};
+              motionVideo = {file,grayscale:false};
             }
           }
         } else if (type==='mast') {
@@ -9309,7 +9308,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       canvas.height = original.naturalHeight;
       canvas.getContext('2d').drawImage(original,0,0);
       const file = new Blob([fromBase64(video.mp4)], {type:'video/mp4'});
-      Object.assign(preview,{src:canvas,livingFrame:video.frame,motionVideo:{file,grayscale:index===1}});
+      Object.assign(preview,{src:canvas,livingFrame:video.frame,motionVideo:{file,grayscale:false}});
     }
     const issue = {
       previews, name:saved.title, cover,

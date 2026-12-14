@@ -58,7 +58,7 @@ async function scenario(browser, origin) {
       await page.locator('#gift-close').click();
       await page.locator('#gift-workspace').waitFor({state:'hidden'});
     }
-    assert.deepEqual(results, {christmas:false,'soviet-new-year':true,hogwarts:false},
+    assert.deepEqual(results, {christmas:false,'soviet-new-year':false,hogwarts:false},
       'Saved video must use the same color mode as the PDF and freshly generated reader');
   } finally { await ctx.close(); }
 }

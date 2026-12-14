@@ -81,26 +81,18 @@ def verify_content(manifest, bodies, stem):
             start = end + len(prediction)
 
 
-def rgb(value, grayscale):
-    if not grayscale:
-        return value
-    y = round(sum(c * w for c, w in zip(value, (.2126, .7152, .0722))))
-    return (y, y, y)
-
-
 def sample(image, page, mark, u, v):
     x = (mark['x0'] + u * mark['width']) / page.width
     y = (mark['top'] + v * mark['height']) / page.height
     return image.getpixel((int(x * image.width), int(y * image.height)))
 
 
-def verify_photo(page, preview, printed, dimensions, story, grayscale):
+def verify_photo(page, preview, printed, dimensions, story):
     ratio = dimensions[0] / dimensions[1]
     matches = [m for m in page.images if abs(m['width']/m['height']/ratio - 1) < .005]
     for m in matches:
         colors = [(0,255,0),(255,136,0)] if story else [(255,0,255),(0,255,255)]
-        for pos, target in zip((.055,.945),colors):
-            expected = rgb(target,grayscale)
+        for pos, expected in zip((.055,.945),colors):
             for image in (preview,printed):
                 actual = sample(image,page,m,pos,pos)
                 assert max(abs(a-b) for a,b in zip(expected,actual)) < 34, (dimensions,pos,expected,actual)
@@ -186,14 +178,14 @@ def check(folder):
                         if case in ('short','long'):
                             assert 'рождественская-соколова-воронцова' in bodies[0],stem
                         if size:
-                            cover_count += verify_photo(page,preview,printed,size,False,theme=='soviet-new-year')
+                            cover_count += verify_photo(page,preview,printed,size,False)
                         for row,image in enumerate((printed,preview)):
                             image = image.copy()
                             image.thumbnail((206,290))
                             sheet.paste(image,(col*210,row*320+20))
                             labels.text((col*210+2,row*320+3),case+(' PDF',' preview')[row],fill='black')
                     elif case in expect_story:
-                        count = verify_photo(page,preview,printed,(1700,440),True,theme=='soviet-new-year')
+                        count = verify_photo(page,preview,printed,(1700,440),True)
                         if count:
                             assert 'истори' in page.extract_text().lower()
                         if count:
