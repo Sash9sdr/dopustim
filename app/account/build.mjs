@@ -36,7 +36,7 @@ try {
     '<!-- customer-account-body -->',
     '<div id="customer-account-root" data-logo="ACCOUNT_LOGO" data-scene="data:image/webp;base64,' + scene +
       '" data-candle="data:image/webp;base64,' + candle + '"></div>',
-    '<noscript><p>Для входа в личный кабинет включите JavaScript. <a href="/">Все подарки</a></p></noscript>',
+    '<noscript><p>Для входа в личный кабинет включите JavaScript. <a href="/#gifts">Все подарки</a></p></noscript>',
     '<script>' + script.trim() + '</script>',
     '</template>',
   ].join('\n');

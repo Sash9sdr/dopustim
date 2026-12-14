@@ -101,8 +101,11 @@ def serve(data):
                 return edit_answers(provider, body, reserve=reserve, demo=True)
 
             app["Handler"].dispatch.__globals__["edit_answers"] = local_edit
-            # Test the production mail path. Only the text service uses its existing offline mode.
-            with app["SiteServer"](0, data, "http://localhost", False) as site:
+            # Test production MIME and TLS with synthetic orders and the local SMTP sink.
+            class LocalSMTPFixture(app["SiteServer"]):
+                synthetic_checkout = True
+
+            with LocalSMTPFixture(0, data, "http://localhost", False) as site:
                 site.host_header = f"localhost:{site.server_port}"
                 site.origin = f"http://{site.host_header}"
                 site.admin_keys.origin = site.origin

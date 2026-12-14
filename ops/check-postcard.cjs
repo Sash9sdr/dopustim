@@ -48,7 +48,7 @@ async function home(page, width) {
   }).map(a=>a.pathname));
   assert.deepEqual(collisions,[],'Text collides with product art');
   const boxes = [];
-  for (const href of ['/newspaper#archive','/books','/postcard']) {
+  for (const href of ['/newspaper','/books','/postcard']) {
     const a=dir.locator('a[href="'+href+'"]');
     assert.equal(await a.count(),1,href);
     const box=await a.boundingBox();
@@ -59,12 +59,15 @@ async function home(page, width) {
     const a=boxes[i],b=boxes[j];
     assert.ok(Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)<2 || Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)<2,'Overlapping catalogue cards');
   }
-  assert.ok(width < 1100 || Math.max(...boxes.map(b=>b.y))-Math.min(...boxes.map(b=>b.y))<4,'3 aligned desktop columns');
+  if (width >= 1100) {
+    assert.ok(Math.abs(boxes[0].y - boxes[1].y) < 4, 'Two aligned desktop products');
+    assert.ok(boxes[2].y >= Math.max(...boxes.slice(0,2).map(b=>b.y+b.height)), 'Demo postcard below the products');
+  }
   await overflow(page,'catalog '+width);
   const menu=page.locator('header summary');
   await menu.click();
   const nav=page.locator('header nav');
-  for(const path of ['/#gifts','/newspaper#archive','/books','/postcard','/account']) {
+  for(const path of ['/#gifts','/newspaper','/books','/postcard','/account']) {
     assert(await nav.locator('a[href="'+path+'"]').isVisible(),'Menu item: '+path);
   }
   await menu.click();

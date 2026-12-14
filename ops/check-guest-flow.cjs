@@ -24,13 +24,15 @@ async function requestMail(page, data, email) {
 async function openQuestionnaire(page, origin, book) {
   await page.goto(origin);
   await page.locator('.home-action').first().click();
-  await page.locator(book ? 'a[href="/books"]:visible' : 'a.gift-option[href="/newspaper#archive"]:visible').last().click();
+  await page.locator(book ? 'a[href="/books"]:visible' : 'a.gift-option[href="/newspaper"]:visible').last().click();
   if (book) {
     await page.locator('[data-key="chamber-of-secrets"]').click();
     await page.locator('#shelf-plot').waitFor();
     assert.equal(await page.locator('#account-dialog').isVisible(),false);
   }
   else {
+    await page.waitForURL(origin + '/newspaper');
+    assert.equal(await page.evaluate(() => scrollY), 0, 'Open the newspaper intro before the style picker');
     await page.locator('#archive').evaluate(archive => archive.scrollIntoView({behavior:'instant'}));
     await page.locator('[data-catalog-index="2"]').click();
     await page.locator('.catalog-read').click();
@@ -88,6 +90,12 @@ async function scenario(browser, origin, data, book) {
     await page.locator('#'+product+'-form').waitFor();
     assert.equal(await page.locator('#account-dialog').isVisible(),false);
     await fillQuestionnaire(page, book);
+    const reviewTerms = review.locator('.checkout-note');
+    const copy = await reviewTerms.innerText();
+    assert.match(copy.replace(/\s/g,''),book ? /5780₽/ : /1290₽/);
+    assert.ok(copy.includes('dopustim.ustory@gmail.com') && copy.includes('оплату не принимаем'));
+    for (const path of ['/oferta','/oferta#refunds','/privacy','/consent'])
+      assert.equal(await reviewTerms.locator('a[href="'+path+'"]').count(),1);
     if (book) {
       const answers = await page.locator('#book-review-answers').innerText();
       await context.clearCookies();
@@ -119,12 +127,14 @@ async function scenario(browser, origin, data, book) {
     }
     await page.waitForURL(url => url.searchParams.has('order'), {timeout:90000});
     const order = new URL(page.url()).searchParams.get('order');
+    await page.locator(book ? '#book-saved-title' : '#gift-result-title').waitFor();
+    assert.match(await page.locator(book ? '#book-saved-hint' : '#gift-text-edit-note').innerText(),/Заказ не оформлен/);
     await page.reload();
     const result = page.locator(book ? '#book-saved-title' : '#gift-result-title');
     await result.waitFor();
     if (book) {
       assert.equal(await page.locator('#book-customer-pdf').isVisible(),false);
-      assert.match(await page.locator('#book-order-status').innerText(),/Новый/);
+      assert.match(await page.locator('#book-order-status').innerText(),/Тестовая анкета/);
     } else {
       const pdf = await page.locator('#gift-download').evaluate(async a => (await (await fetch(a.href)).blob()).slice(0,5).text());
       assert.equal(pdf,'%PDF-');
@@ -172,7 +182,8 @@ async function withDemo(run, {adminEmail = '', newspaperProviderFixture = false}
   let browser;
   try {
     const origin = String(await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('Demo failed to start')})])).trim();
-    browser = await chromium.launch({channel:'chrome'});
+    browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+      ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE} : {channel:'chrome'});
     await run(browser,origin,data);
   } finally {
     await browser?.close();
