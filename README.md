@@ -82,14 +82,9 @@ sudoedit /etc/dopustim/app.env
 
 Заполните SMTP-учётные данные и новый серверный ключ Polza.ai прямо в `/etc/dopustim/app.env`. При обновлении кода сохраняйте этот файл и `/var/lib/dopustim`.
 
-## Закрытый доступ и HTTPS
-
-Создайте отдельного пользователя для тестового входа через Nginx. Команда с `-c` используется только при первом создании файла. При добавлении следующего пользователя опустите `-c`.
+## HTTPS
 
 ```sh
-sudo htpasswd -c /etc/nginx/dopustim.htpasswd reviewer
-sudo chown root:www-data /etc/nginx/dopustim.htpasswd
-sudo chmod 0640 /etc/nginx/dopustim.htpasswd
 sudo install -m 0644 nginx-http.conf /etc/nginx/conf.d/dopustim.conf
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot certonly --webroot -w /var/www/dopustim-acme -d preview.example.com
@@ -102,16 +97,25 @@ sudo systemctl restart dopustim.service
 
 Для автоматической подхватки продлённого сертификата установите deploy hook Certbot с командой `systemctl reload nginx`. Проверьте `sudo certbot renew --dry-run`.
 
-## Проверка перед выдачей доступа
+Пароль на входе в витрину можно включить на время закрытой проверки. Создайте отдельную запись командой `sudo htpasswd -c /etc/nginx/dopustim.htpasswd reviewer` при первом создании файла. Для следующих пользователей опускайте `-c`. Назначьте владельца `root:www-data` и права `0640`. Добавьте в HTTPS-блок Nginx две директивы:
+
+```nginx
+auth_basic "Dopustim private preview";
+auth_basic_user_file /etc/nginx/dopustim.htpasswd;
+```
+
+После правок выполните `sudo nginx -t && sudo systemctl reload nginx`. Для открытия витрины уберите обе директивы и снова проверьте и перечитайте конфигурацию.
+
+## Проверка после публикации
 
 ```sh
 sudo systemctl status dopustim.service
 curl --fail -H 'Host: preview.example.com' http://127.0.0.1:8765/api/session
 curl -s -o /dev/null -w '%{http_code}\n' https://preview.example.com/
-curl --fail -u reviewer https://preview.example.com/api/session
+curl --fail https://preview.example.com/api/session
 ```
 
-Вторая команда должна вернуть ответ с `demo: false`. Третья должна вернуть `401` без учётных данных. После входа откройте каталог и проверьте код входа по почте, одну тестовую сборку, скачивание PDF и сохранение выпуска в кабинете. Логи приложения доступны через `sudo journalctl -u dopustim.service`.
+Вторая команда должна вернуть ответ с `demo: false`. Открытая витрина возвращает `200` без пароля Nginx. В закрытом режиме ожидайте `401` и добавьте `-u reviewer` к последней команде. Доступ к заказам требует входа в аккаунт по коду из письма. Логи приложения доступны через `sudo journalctl -u dopustim.service`.
 
 На аккаунт можно сохранить до 50 заказов, включая книги и газеты, с общим лимитом 512 МиБ для выпусков и исходных вложений. Для клиентских загрузок сервер оставляет запас свободного места для базы и её журнала.
 
