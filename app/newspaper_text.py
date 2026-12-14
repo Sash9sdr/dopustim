@@ -475,8 +475,7 @@ def _horoscope(theme, people, provider=None, *, newspaper=None, reserve=None, de
     return result
 
 
-def edit_answers(provider, body, *, reserve, demo=False, reserve_horoscope=None):
-    deadline = time.monotonic() + TEXT_PIPELINE_BUDGET
+def _edition_input(body):
     edition = body.get("edition", "christmas")
     if not isinstance(edition, str) or edition not in EDITORIAL_VOICES:
         raise TextEditError(400,"text_input")
@@ -487,9 +486,21 @@ def edit_answers(provider, body, *, reserve, demo=False, reserve_horoscope=None)
         limits = {key:LIMITS[key] for key in EDITABLE}
         context = {key:answers[key] for key in ("name","sender")}
         instructions = ""
+    return edition, answers, limits, context, instructions
+
+
+def local_edition(body, *, demo=False):
+    """Preserve the author's words. Build the optional column from local templates only."""
+    edition, answers, *_ = _edition_input(body)
+    return {"answers": answers, "unchanged": [], "demo": demo, "local": True,
+            "horoscope": _horoscope(edition, horoscope_participants(body, answers))}
+
+
+def edit_answers(provider, body, *, reserve, demo=False, reserve_horoscope=None):
     if demo:
-        return {"answers": answers, "unchanged": [], "demo": True,
-                "horoscope":_horoscope(edition, horoscope_participants(body, answers))}
+        return local_edition(body, demo=True)
+    deadline = time.monotonic() + TEXT_PIPELINE_BUDGET
+    edition, answers, limits, context, instructions = _edition_input(body)
     if provider is None:
         raise TextEditError(503,"text_offline")
 

@@ -374,11 +374,14 @@ def check_release():
                 assert 'data-scene="data:image/' in page
                 assert 'account-shell' in page and 'id="private-admin-template"' not in page
                 assert '"/privacy"' in page
+                assert "fonts.googleapis.com" not in page and "fonts.gstatic.com" not in page
+                security = response.headers["Content-Security-Policy"]
+                assert "connect-src 'self'" in security and "font-src 'self' data:" in security
             legal = {
                 "/oferta": ("Публичная оферта", "пяти календарных дней"),
                 "/privacy": ("Политика обработки персональных данных", "Polza.ai"),
                 "/consent": ("Согласия на обработку данных", "Использование изображения"),
-                "/contacts": ("Реквизиты и контакты", "mailto:dopustim.ustory@gmail.com"),
+                "/contacts": ("Реквизиты и контакты", "mailto:noreply@dopustim-story.ru"),
             }
             for path, (title, content) in legal.items():
                 with urlopen(origin + path, timeout=5) as response:
@@ -387,6 +390,12 @@ def check_release():
                     assert "default-src 'none'" in response.headers["Content-Security-Policy"]
                     assert f"<h1>{title}</h1>" in page and content.lower() in page.lower()
                     assert f'href="{path}" aria-current="page"' in page
+                    assert 'mailto:noreply@dopustim-story.ru' in page and 'gmail.com' not in page.lower()
+                    if path == "/contacts":
+                        assert 'id="post"' in page and "10:00 до 19:00" in page and "МСК+2" in page
+                    if path == "/oferta":
+                        for term in ("24 часов", "365 дней", "Один раунд", "7 календарных дней", "/contacts#post"):
+                            assert term in page, term
                     assert "<script" not in page and "<form" not in page and "{{" not in page
             for path in ("/newspaper", "/newspaper-archive.html"):
                 with urlopen(origin + path, timeout=5) as response:
