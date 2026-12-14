@@ -37,6 +37,13 @@ def check():
             server.host_header = "127.0.0.1:" + str(server.server_port)
             server.origin = origin = "http://" + server.host_header
             assert not server.synthetic_checkout and server.polza is None and server.videos.provider is None
+            # A local edition requires neither a Polza key nor an outbound request.
+            sample = dict(name="Иван", occasion="Праздник", traits="Мастер на все руки",
+                          memory="Собрали вместе велосипед.", wish="Удачи!", sender="Аня")
+            for edition in ("christmas", "soviet-new-year", "hogwarts"):
+                local = server.prepare_edition({"edition": edition, "answers": sample})
+                assert local["local"] and not local["demo"] and local["answers"] == sample
+                assert local["horoscope"]["entries"]
             client = build_opener(HTTPCookieProcessor(CookieJar()))
             visitor = build_opener()
             known, unknown = "reader@example.test", "nobody@example.test"

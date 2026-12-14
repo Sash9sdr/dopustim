@@ -53,6 +53,10 @@ def main():
     class FixtureServer(app["SiteServer"]):
         synthetic_checkout = True  # Offline fixture only, no production override.
 
+        def prepare_edition(self, body):
+            # Exercise the provider adapter exclusively within this offline fixture.
+            return nt.edit_answers(SyntheticProvider(), body, reserve=lambda: None)
+
         def send_login(self, address, code, link):
             assert address.endswith("@example.test")
             self.inbox.mkdir(exist_ok=True)
@@ -70,7 +74,6 @@ def main():
     with FixtureServer(0, data, "http://127.0.0.1", False) as server:
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.host_header = f"127.0.0.1:{server.server_port}"
-        server.polza = SyntheticProvider()
         print(server.origin, flush=True)
         server.serve_forever()
 

@@ -35,7 +35,7 @@ import wave
 from zoneinfo import ZoneInfo
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, VideoError, VideoQueue
-from newspaper_text import TextEditError, edit_answers
+from newspaper_text import TextEditError, local_edition
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
@@ -576,6 +576,10 @@ class SiteServer(ThreadingHTTPServer):
         # This is not a switch for accepting production orders.
         return self.demo
 
+    def prepare_edition(self, body):
+        # The production path never accepts a provider, even if an old key exists.
+        return local_edition(body, demo=self.demo)
+
     def server_close(self):
         super().server_close()
         self.login_workers.shutdown(wait=True)
@@ -681,6 +685,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        if kind.startswith("text/html") and not any(k.lower() == "content-security-policy" for k, _ in headers):
+            # Keep order content, assets and network calls on the site's own origin.
+            # The newspaper uses local blobs for PDF rendering and image previews.
+            self.send_header("Content-Security-Policy", (
+                "default-src 'self'; connect-src 'self' blob: data:; "
+                "font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                "media-src 'self' blob: data:; worker-src 'self' blob:; "
+                "frame-src 'self' blob:; object-src 'none'; base-uri 'self'; "
+                "frame-ancestors 'none'; form-action 'self'"
+            ))
         if self.server.secure:
             self.send_header("Strict-Transport-Security", "max-age=31536000")
         if cookie:
@@ -1432,10 +1447,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise RequestError(403, "intake_closed")
         if method == "POST" and path == "/api/text-edit":
-            account = self.require_customer()
-            self.send_json(edit_answers(self.server.polza, self.body(128 * 1024),
-                                        reserve=lambda: self.reserve_ai_request(account), demo=self.server.demo,
-                                        reserve_horoscope=lambda: self.reserve_ai_request(account, optional=True)))
+            self.require_customer()
+            self.send_json(self.server.prepare_edition(self.body(128 * 1024)))
             return
         if method == "POST" and path == "/api/voice/transcribe":
             self.transcribe_answer(self.require_customer())
