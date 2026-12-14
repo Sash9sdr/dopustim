@@ -357,7 +357,7 @@ def check_release():
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
-                                 '<a class="gift-option" href="/newspaper#archive"', '<a class="gift-option" href="/books"')
+                                 '<a class="gift-option" href="/newspaper"', '<a class="gift-option" href="/books"')
                 section_order = [page.index(marker) for marker in home_sections]
                 assert section_order == sorted(section_order)
                 assert 'href="/account"' in page

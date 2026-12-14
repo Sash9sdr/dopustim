@@ -24,13 +24,15 @@ async function requestMail(page, data, email) {
 async function openQuestionnaire(page, origin, book) {
   await page.goto(origin);
   await page.locator('.home-action').first().click();
-  await page.locator(book ? 'a[href="/books"]:visible' : 'a.gift-option[href="/newspaper#archive"]:visible').last().click();
+  await page.locator(book ? 'a[href="/books"]:visible' : 'a.gift-option[href="/newspaper"]:visible').last().click();
   if (book) {
     await page.locator('[data-key="chamber-of-secrets"]').click();
     await page.locator('#shelf-plot').waitFor();
     assert.equal(await page.locator('#account-dialog').isVisible(),false);
   }
   else {
+    await page.waitForURL(origin + '/newspaper');
+    assert.equal(await page.evaluate(() => scrollY), 0, 'Open the newspaper intro before the style picker');
     await page.locator('#archive').evaluate(archive => archive.scrollIntoView({behavior:'instant'}));
     await page.locator('[data-catalog-index="2"]').click();
     await page.locator('.catalog-read').click();
