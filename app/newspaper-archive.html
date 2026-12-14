@@ -2891,11 +2891,15 @@ html:has(.sample-view[open]) {overflow:hidden}
   .shelf-back:hover { text-decoration: underline; text-underline-offset: .27em; }
   .shelf-links { display: flex; align-items: center; gap: clamp(8px, 2vw, 24px); }
   .shelf-links a { display: inline-flex; align-items: center; min-height: 44px; }
-  @media (max-width: 360px) { .shelf-links a { font-size: .78rem; } }
+  @media (max-width: 360px) {
+    .shelf-header > a img { width: 29vw; }
+    .shelf-links a { font-size: .78rem; }
+    .shelf-header .shelf-links[data-shelf-navigation] .shelf-back { padding-inline: 5px; }
+  }
   main {
     display: flex; flex-direction: column;
     min-height: calc(100dvh - var(--header-h));
-    padding: clamp(12px, 3svh, 33px) 0 clamp(28px, 6svh, 67px);
+    padding: clamp(8px, 1.25svh, 24px) 0 clamp(28px, 6svh, 67px);
     text-align: center;
   }
   h1, h2, p { margin: 0; }
@@ -2996,7 +3000,7 @@ html:has(.sample-view[open]) {overflow:hidden}
   .selection {
     position: relative;
     display: grid; grid-template-columns: 48px minmax(0,1fr) 48px;
-    align-items: start; gap: clamp(7px, 2vw, 30px);
+    align-items: start; gap: clamp(8px, 1.25svh, 14px) clamp(7px, 2vw, 30px);
     width: min(665px, calc(100% - 2 * clamp(13px, 4vw, 68px)));
     margin: 0 auto clamp(22px, 4svh, 43px);
   }
@@ -3019,7 +3023,7 @@ html:has(.sample-view[open]) {overflow:hidden}
   }
   .selection-row {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-    gap: 6px 15px; min-height: 44px; margin-top: 8px;
+    grid-column: 1 / -1; gap: 6px 15px; min-height: 44px;
   }
   .shelf-price {
     color: #ffe6b8; font: 700 clamp(1.5rem, 2.2vw, 2rem)/1 var(--sans);
@@ -3109,7 +3113,6 @@ html:has(.sample-view[open]) {overflow:hidden}
     .selection h2 { font-size: clamp(1.55rem, 6.8vw, 2.45rem); min-height: 2.06em; align-content: center; }
     .step-arrow { width: 44px; height: 44px; margin-top: 2px; }
     .book-action { min-height: 46px; padding-inline: 14px; }
-    .selection-row { margin-top: 6px; }
   }
   @media (max-height: 680px) {
     :root { --header-h: 50px; --book-h: clamp(118px, min(45svh, 63vw), 305px); }
@@ -3175,14 +3178,13 @@ html:has(.sample-view[open]) {overflow:hidden}
 .shelf-intro { display:grid; justify-items:center; gap:clamp(7px,1vw,12px); }
 .shelf-intro .shelf-kicker { color:#ffe1a6; font-size:clamp(.8rem,1.15vw,.95rem); font-weight:650; letter-spacing:.04em; }
 .shelf-intro h1 { max-inline-size:26ch; color:#fff0d3; font:650 clamp(1.45rem,3.8vw,2.7rem)/1.12 var(--sans); letter-spacing:-.03em; text-wrap:balance; }
-.shelf-intro .shelf-intro-copy { max-inline-size:56ch; color:#f8e6d0; font-size:clamp(.94rem,1.4vw,1.08rem); line-height:1.5; text-wrap:balance; }
+.shelf-intro .shelf-intro-copy { max-inline-size:62ch; color:#f8e6d0; font-size:clamp(.94rem,1.4vw,1.08rem); line-height:1.5; text-wrap:balance; }
 .shelf-offer { margin-inline:auto; padding:clamp(.8rem,1.6vw,1.2rem) clamp(.85rem,2.4vw,1.6rem); }
 .shelf-offer .shelf-plot { margin:0 auto .65rem; max-inline-size:40ch; font:400 clamp(1.05rem,1.5vw,1.24rem)/1.32 var(--serif); text-wrap:balance; }
 .shelf-imprint { margin:0; padding-block:.55rem; border-block:1px solid #e7bb804a; display:grid; gap:.3rem; text-align:start; line-height:1.42; font-size:clamp(.875rem,1.2vw,.95rem); }
 .shelf-imprint div { display:grid; grid-template-columns:max(5.2ch,17%) minmax(0,1fr); gap:.5rem; }
 .shelf-imprint dt { color:#e7c599; }
 .shelf-imprint dd { margin:0; color:var(--ink); text-wrap:pretty; }
-.shelf-offer .selection-row { margin-block-start:.7rem; }
 @media(max-height:500px){ .shelf-intro { gap:5px; } .shelf-intro h1 {font-size:clamp(1.1rem,3.6vw,1.4rem);} .shelf-intro .shelf-intro-copy{font-size:.875rem;} }
 @media(max-height:300px){ .shelf-intro h1 { position:static; width:auto; height:auto; overflow:visible; clip-path:none; } }
 
@@ -3233,7 +3235,7 @@ html:has(.sample-view[open]) {overflow:hidden}
 <header class="shelf-header wrap">
   <a href="/" aria-label="Допустим, — главная"><img src="/assets/storefront/be92902f1b1ee6ec67072531466a287d8a1fd88b053ad2db0af9b723ab872765.webp" alt="" width="400" height="82"></a>
   <nav class="shelf-links" data-shelf-navigation aria-label="Навигация">
-    <a class="shelf-back" href="/">Все подарки</a>
+    <a class="shelf-back" href="/#gifts">Все подарки</a>
     <a class="shelf-back" href="/account">Мои заказы</a>
   </nav>
 </header>
@@ -3241,7 +3243,7 @@ html:has(.sample-view[open]) {overflow:hidden}
   <header class="shelf-intro wrap" aria-labelledby="book-shelf-title">
     <p class="shelf-kicker">Для поклонников Гарри Поттера</p>
     <h1 id="book-shelf-title">Ваш герой в Хогвартсе</h1>
-    <p class="shelf-intro-copy">Выберите том для себя или в подарок. По вашим ответам мы с нуля напишем книгу: ваш герой встретит Гарри и его друзей и своими решениями изменит знакомую историю.</p>
+    <p class="shelf-intro-copy">Напишем книгу с нуля по вашим ответам. В ней ваш близкий встретит Гарри и изменит ход знакомой истории.</p>
   </header>
   <section class="shelf" id="book-shelf" aria-label="Книжная полка">
     <div class="spines">
@@ -3309,17 +3311,17 @@ html:has(.sample-view[open]) {overflow:hidden}
       <h2 id="selected-title">Философский камень</h2>
     </div>
     <button type="button" class="step-arrow" id="next-volume" aria-label="Следующая книга" hidden>›</button>
+    <div class="selection-row">
+      <span class="shelf-price" id="shelf-price"><!-- book-price --></span>
+      <a class="book-action liquid-cta" data-glass-host id="open-questionnaire" href="/book?volume=philosophers-stone" aria-describedby="shelf-price shelf-includes">Начать анкету <span aria-hidden="true">→</span></a>
+    </div>
     <div class="shelf-offer">
       <p id="shelf-plot" class="shelf-plot" aria-live="polite">Всё начинается с письма из Хогвартса. А кто первым догадается, что спрятано в школе?</p>
       <dl id="shelf-includes" class="shelf-imprint">
-        <div><dt>Объём</dt><dd>Около 250–300 страниц</dd></div>
+        <div><dt>Объём</dt><dd>250–300 страниц</dd></div>
         <div><dt>Формат</dt><dd>PDF для печати и подарочная ссылка с анимацией</dd></div>
         <div><dt>Срок</dt><dd>До 5 календарных дней после оплаты и получения материалов</dd></div>
       </dl>
-      <div class="selection-row">
-        <span class="shelf-price" id="shelf-price"><!-- book-price --></span>
-        <a class="book-action liquid-cta" data-glass-host id="open-questionnaire" href="/book?volume=philosophers-stone" aria-describedby="shelf-price shelf-includes">Начать анкету <span aria-hidden="true">→</span></a>
-      </div>
     </div>
   </div>
   <nav class="volumes-nav wrap" id="volume-markers" aria-label="Выбрать том" hidden>
@@ -3335,7 +3337,7 @@ html:has(.sample-view[open]) {overflow:hidden}
   <details class="shelf-example wrap" id="fragment">
     <summary>Прочитать разворот</summary>
     <!-- sample-spread -->
-    <p>Это лишь пример. В вашей книге будут другие герои и события.</p>
+    <p>В вашей книге будут другие герои и события.</p>
   </details>
   <p class="screen-reader-only" id="volume-announcement" role="status"></p>
 </main>
@@ -4716,8 +4718,10 @@ a { text-decoration:none }
   background-image:var(--prop-sheet);background-repeat:no-repeat;
 }
 .catalog-prop.is-near { width:min(var(--w),340px);filter:blur(8px) drop-shadow(0 17px 20px #09060572) }
-.catalog-panel:is([data-visible="true"],[data-slide-out]) .catalog-art {
-  animation:catalog-bob var(--tempo) ease-in-out var(--delay) infinite alternate;
+@media (prefers-reduced-motion:no-preference) {
+  .catalog-panel:is([data-visible="true"],[data-slide-out]) .catalog-art {
+    animation:catalog-bob var(--tempo) ease-in-out var(--delay) infinite alternate;
+  }
 }
 #storefront[inert] .catalog-art,
 #archive[data-offscreen] .catalog-art,
@@ -5495,12 +5499,12 @@ html[data-book-route] #storefront {display:none}
       <span class="landing-hero-line landing-hero-ending">для близких.</span>
     </h1>
     <p class="landing-tagline">Персональная газета <strong class="landing-emphasis">всего за 7 минут</strong></p>
-    <p class="landing-instructions">На первой полосе будет ваш близкий. А внутри соберём фотографии и&nbsp;истории о&nbsp;нём.</p>
+    <p class="landing-instructions">Из ваших историй и&nbsp;фотографий соберём газету в&nbsp;PDF. Её можно сразу распечатать.</p>
     <div class="landing-edition-links">
     <a class="landing-hero-cta liquid-cta" data-glass-host href="#archive">Выбрать стиль газеты
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15m-5-5 5 5 5-5"/></svg>
     </a>
-    <a class="landing-hero-cta" href="/">Все подарки</a>
+    <a class="landing-hero-cta" href="/#gifts">Все подарки</a>
     </div>
   </div>
   <div class="landing-papers">
@@ -5514,7 +5518,7 @@ html[data-book-route] #storefront {display:none}
 <section id="archive" aria-label="Каталог подарочных газет" tabindex="-1" data-offscreen>
   <div id="catalog-stage" class="catalog-stage"></div>
   <header class="catalog-header">
-    <a class="wordmark" href="/" aria-label="Допустим, — все подарки"></a>
+    <a class="wordmark" href="/" aria-label="Допустим, — на главную"></a>
     <div class="catalog-guide">
       <div class="catalog-guide-heading">
         <h2 id="catalog-prompt">Выберите стиль газеты</h2>
