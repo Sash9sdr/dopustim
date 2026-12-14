@@ -21,7 +21,12 @@ const testFolder=path.join('.local-data','responsive-audit','publication-dec14',
   assert.equal((await session.json()).demo,true);
   await fs.mkdir(testFolder,{recursive:true});
   const browser=await chromium.launch({channel:'chrome'});
-  const results=[], errors=[], issues=[];
+  const prior = process.argv[4] === '--resume'
+    ? JSON.parse(await fs.readFile(path.join(testFolder,'result.json'),'utf8'))
+    : {results:[],errors:[],issues:[]};
+  const {results,errors,issues}=prior;
+  assert.equal(errors.length + issues.length,0,'Resolve previous problems before resuming.');
+  const completed = new Set(Object.keys(targets).filter(key=>results.filter(row=>row.key===key).length===widths.length));
   try {
     const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce',
       locale:'ru-RU',serviceWorkers:'block', deviceScaleFactor:1});
@@ -31,7 +36,9 @@ const testFolder=path.join('.local-data','responsive-audit','publication-dec14',
     let current='';
     page.on('pageerror',err=>errors.push({at:current,message:String(err)}));
     for (const [key,route] of Object.entries(targets)) {
+      if (completed.has(key)) continue;
       current=key;
+      for (let i=results.length-1;i>=0;i--) if(results[i].key===key) results.splice(i,1);
       await page.goto(new URL(route,origin).href,{waitUntil:'domcontentloaded'});
       await page.locator('h1:visible').first().waitFor();
       await page.evaluate(()=>document.fonts.ready);
