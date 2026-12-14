@@ -1,6 +1,5 @@
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { mountHomeMotion } from './home-motion';
 import { GlassButton } from './vendor/liquid-glass/glass-button';
 import {
   GlassDropdownMenu,
@@ -24,7 +23,7 @@ const groups = '.reading-controls, .gift-page-nav';
 const tabs = '.catalog-tabs, .volumes-nav';
 const routeItems = [
   ['Все подарки', '/#gifts'],
-  ['Персональная газета', '/newspaper'],
+  ['Персональная газета', '/newspaper#archive'],
   ['Книга на заказ', '/books'],
   ...(document.querySelector('meta[name="postcard-demo"][content="enabled"]')
     ? [['Виртуальная открытка', '/postcard']] : []),
@@ -112,7 +111,6 @@ function HeaderMenu({ solid }: { solid: boolean }) {
 }
 
 function mountStorefrontGlass() {
-  mountHomeMotion();
   const solid = matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)');
   const root = createRoot(document.createElement('div'));
   const tabGroups = [...document.querySelectorAll<HTMLElement>(tabs)].map(upgradeTabs);

@@ -33,5 +33,19 @@ const generated = [
   '<!-- storefront-glass-bundle:end -->',
 ].join('\n');
 
-const next = source.replace(slot, () => generated);
+const motion = await build({
+  entryPoints: [fileURLToPath(new URL('./home-motion.ts', import.meta.url))],
+  bundle: true, minify: true, format: 'iife', target: ['es2022', 'safari16'], write: false,
+});
+const motionJs = motion.outputFiles[0].text.replace(/\r\n/g, '\n');
+const motionName = createHash('sha256').update(motionJs).digest('hex') + '.js';
+writeFileSync(new URL(motionName, assetDir), motionJs);
+const motionSlot = /<!-- home-motion-bundle:start -->[\s\S]*?<!-- home-motion-bundle:end -->/;
+if (!motionSlot.test(source)) throw new Error('Missing home motion slot');
+const motionTag = [
+  '<!-- home-motion-bundle:start -->',
+  '<script defer src="/assets/storefront/' + motionName + '"></script>',
+  '<!-- home-motion-bundle:end -->',
+].join('\n');
+const next = source.replace(slot, () => generated).replace(motionSlot, () => motionTag);
 if (next !== source) writeFileSync(html, next);

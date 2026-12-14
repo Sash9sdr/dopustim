@@ -48,7 +48,7 @@ async function home(page, width) {
   }).map(a=>a.pathname));
   assert.deepEqual(collisions,[],'Text collides with product art');
   const boxes = [];
-  for (const href of ['/newspaper','/books','/postcard']) {
+  for (const href of ['/newspaper#archive','/books','/postcard']) {
     const a=dir.locator('a[href="'+href+'"]');
     assert.equal(await a.count(),1,href);
     const box=await a.boundingBox();
@@ -64,7 +64,7 @@ async function home(page, width) {
   const menu=page.locator('header summary');
   await menu.click();
   const nav=page.locator('header nav');
-  for(const path of ['/#gifts','/newspaper','/books','/postcard','/account']) {
+  for(const path of ['/#gifts','/newspaper#archive','/books','/postcard','/account']) {
     assert(await nav.locator('a[href="'+path+'"]').isVisible(),'Menu item: '+path);
   }
   await menu.click();
