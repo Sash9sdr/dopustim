@@ -215,7 +215,7 @@ export default function App() {
             <div className="orders-empty">
               <BookOpen size={29} aria-hidden />
               <h2>Заказов пока нет</h2>
-              <p>Здесь будут ваши книги и сохранённые газеты.</p>
+              <p>Здесь хранятся книги и сохранённые газеты.</p>
               <a className="account-primary" href="/#gifts">Выбрать подарок <ArrowRight size={17} aria-hidden /></a>
             </div>
           )}
@@ -243,9 +243,9 @@ export default function App() {
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
-                  : codeStep ? <>Отправили код на <strong>{email}</strong>.</>
-                  : demo ? 'В демо нужен адрес с окончанием .test.'
-                  : 'Пришлём код для входа.'}
+                  : codeStep ? <>Если почта зарегистрирована, код придёт на <strong>{email}</strong>.</>
+                  : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
+                  : 'Вход для прежних клиентов. Новые заказы пока не принимаем.'}
               </p>
               {step === 'email' ? (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={event => {

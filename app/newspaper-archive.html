@@ -1008,7 +1008,7 @@ Error generating stack: `+o.message+`
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
- */var D=me(bu(),1);function YT(){let e=ug(),[t,a]=(0,ce.useState)(""),[o,l]=(0,ce.useState)(null),[n,r]=(0,ce.useState)(!1),[u,i]=(0,ce.useState)(fg?"link":"email"),[s,f]=(0,ce.useState)(fg),[c,d]=(0,ce.useState)(""),[m,g]=(0,ce.useState)(""),[L,S]=(0,ce.useState)(!0),[h,p]=(0,ce.useState)(""),[x,y]=(0,ce.useState)(""),[I,R]=(0,ce.useState)(null),[C,v]=(0,ce.useState)(""),[V,E]=(0,ce.useState)(0),[ee,K]=(0,ce.useState)(0),[ae,_e]=(0,ce.useState)(0),xt=(0,ce.useRef)(null),Lt=(0,ce.useRef)(null),rt=(0,ce.useRef)(!0),j=u==="link",Z=u==="code",b=Math.max(0,Math.ceil((ee-ae)/1e3));(0,ce.useEffect)(()=>{let O=!0,U=!!fg;function G(){let k=ZT();k&&(U=!0,f(k),l(null),p(""),y(""),i("link"))}return window.addEventListener("hashchange",G),vr("/session").then(k=>{O&&(r(k.demo),U||l(k.email))}).catch(()=>{O&&p("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0432\u0445\u043E\u0434. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0432\u043E\u0439\u0442\u0438 \u043F\u043E \u043F\u043E\u0447\u0442\u0435.")}).finally(()=>{O&&S(!1)}),()=>{O=!1,window.removeEventListener("hashchange",G)}},[]),(0,ce.useEffect)(()=>{L||o||u==="email"&&rt.current||(u==="code"||u==="email")&&xt.current?.focus()},[L,o,u]),(0,ce.useEffect)(()=>{o&&!rt.current&&Lt.current?.focus()},[o]),(0,ce.useEffect)(()=>{if(!ee)return;let O=window.setInterval(()=>{let U=Date.now();_e(U),U>=ee&&window.clearInterval(O)},500);return()=>window.clearInterval(O)},[ee]),(0,ce.useEffect)(()=>{if(!o)return;let O=!0,U=new AbortController;return R(null),v(""),Promise.all([vr("/book-briefs",void 0,U.signal),vr("/orders",void 0,U.signal)]).then(([G,k])=>{if(!O)return;let Q=[...G.briefs.map(J=>({id:J.id,title:J.hero,kind:"book",created:J.created,status:DE[J.status]??"\u041D\u043E\u0432\u044B\u0439",href:"/book?"+new URLSearchParams({volume:J.volume,order:J.id})})),...k.orders.map(J=>({id:J.id,title:J.title,kind:"paper",created:J.created,status:"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E",href:"/newspaper?"+new URLSearchParams({order:J.id})+"#archive"}))];R(Q.sort((J,he)=>he.created-J.created))}).catch(G=>{O&&(G.message==="login"?(l(null),i("email"),p(KT.login)):v("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u043A\u0430\u0437\u044B."))}),()=>{O=!1,U.abort()}},[o,V]);async function A(O=!1){if(!(L||O&&b>0)){S(!0),p(""),y("");try{let U=t.trim().toLowerCase(),G=await vr("/login/request",{email:U,returnTo:"account"}),k=Date.now();a(U),d(G.challenge),g(""),_e(k),K(k+3e4),O&&y("\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u043B\u0438 \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u0434."),rt.current=!1,i("code")}catch(U){p(dg(U))}finally{S(!1)}}}async function w(O){if(O.preventDefault(),!L){S(!0),p(""),y("");try{let U=j?s:{challenge:c,code:m};if(!U)throw new Error("proof");let G=await vr("/login/verify",U);rt.current=!1,l(G.email),a(""),M()}catch(U){p(dg(U))}finally{S(!1)}}}function M(){p(""),y(""),g(""),d(""),f(null),K(0),i("email")}async function P(){if(!L){S(!0),p("");try{await vr("/logout",{}),l(null),R(null),M()}catch(O){p(dg(O))}finally{S(!1)}}}return o?(0,D.jsxs)("main",{className:"dashboard min-h-screen",children:[(0,D.jsxs)("header",{className:"dashboard-bar",children:[(0,D.jsx)(GT,{}),(0,D.jsxs)("nav",{"aria-label":"\u041B\u0438\u0447\u043D\u044B\u0439 \u043A\u0430\u0431\u0438\u043D\u0435\u0442",className:"flex flex-wrap items-center gap-x-5 gap-y-1",children:[(0,D.jsx)("a",{className:"quiet-link account-all-gifts",href:"/#gifts",children:"\u0412\u0441\u0435 \u043F\u043E\u0434\u0430\u0440\u043A\u0438"}),(0,D.jsxs)("button",{className:"quiet-link inline-flex items-center gap-2",type:"button",disabled:L,onClick:P,children:[(0,D.jsx)(Ai,{size:16,"aria-hidden":!0})," \u0412\u044B\u0439\u0442\u0438"]})]})]}),(0,D.jsxs)(ig.div,{className:"dashboard-body",initial:e?!1:{opacity:0},animate:{opacity:1},children:[(0,D.jsx)("h1",{ref:Lt,tabIndex:-1,className:"account-heading",children:"\u041C\u043E\u0438 \u0437\u0430\u043A\u0430\u0437\u044B"}),(0,D.jsx)("p",{className:"account-email",children:o}),h&&(0,D.jsx)("p",{role:"alert",className:"account-error",children:h}),(0,D.jsx)("section",{"aria-label":"\u0421\u043F\u0438\u0441\u043E\u043A \u0437\u0430\u043A\u0430\u0437\u043E\u0432","aria-busy":!I&&!C,children:C?(0,D.jsxs)("div",{className:"orders-empty",children:[(0,D.jsx)("p",{role:"alert",children:C}),(0,D.jsx)("button",{className:"account-primary",type:"button",onClick:()=>E(O=>O+1),children:"\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C"})]}):I?I.length?(0,D.jsx)("ul",{className:"orders-list",role:"list",children:I.map(O=>(0,D.jsx)(OE,{order:O},O.kind+O.id))}):(0,D.jsxs)("div",{className:"orders-empty",children:[(0,D.jsx)(Cr,{size:29,"aria-hidden":!0}),(0,D.jsx)("h2",{children:"\u0417\u0430\u043A\u0430\u0437\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442"}),(0,D.jsx)("p",{children:"\u0417\u0434\u0435\u0441\u044C \u0431\u0443\u0434\u0443\u0442 \u0432\u0430\u0448\u0438 \u043A\u043D\u0438\u0433\u0438 \u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0433\u0430\u0437\u0435\u0442\u044B."}),(0,D.jsxs)("a",{className:"account-primary",href:"/#gifts",children:["\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u043F\u043E\u0434\u0430\u0440\u043E\u043A ",(0,D.jsx)(Jo,{size:17,"aria-hidden":!0})]})]}):(0,D.jsx)("p",{className:"orders-empty",role:"status",children:"\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u043C \u0437\u0430\u043A\u0430\u0437\u044B\u2026"})})]})]}):(0,D.jsxs)("main",{className:"account-shell",children:[(0,D.jsx)(BE,{}),(0,D.jsxs)("div",{className:"account-card",children:[(0,D.jsxs)("section",{className:"account-panel",children:[(0,D.jsxs)("header",{className:"account-bar",children:[(0,D.jsx)(GT,{}),(0,D.jsxs)("a",{href:"/#gifts",className:"quiet-link account-all-gifts",children:[(0,D.jsx)(Ti,{size:16,"aria-hidden":!0}),(0,D.jsx)("span",{children:"\u0412\u0441\u0435 \u043F\u043E\u0434\u0430\u0440\u043A\u0438"})]})]}),(0,D.jsx)("div",{className:"form-wrap",children:(0,D.jsxs)(ig.div,{className:"w-full max-w-md",initial:e?!1:{opacity:0},animate:{opacity:1},transition:{duration:.8,ease:"easeOut"},children:[(0,D.jsx)("h1",{className:"account-heading",children:j?"\u0412\u0445\u043E\u0434 \u043F\u043E \u043F\u0438\u0441\u044C\u043C\u0443":Z?"\u041A\u043E\u0434 \u0438\u0437 \u043F\u0438\u0441\u044C\u043C\u0430":"\u041B\u0438\u0447\u043D\u044B\u0439 \u043A\u0430\u0431\u0438\u043D\u0435\u0442"}),(0,D.jsx)("p",{className:"form-intro",id:"account-intro",children:j?"\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u0432\u0445\u043E\u0434, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0441\u0432\u043E\u0438 \u0437\u0430\u043A\u0430\u0437\u044B.":Z?(0,D.jsxs)(D.Fragment,{children:["\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u043B\u0438 \u043A\u043E\u0434 \u043D\u0430 ",(0,D.jsx)("strong",{children:t}),"."]}):n?"\u0412 \u0434\u0435\u043C\u043E \u043D\u0443\u0436\u0435\u043D \u0430\u0434\u0440\u0435\u0441 \u0441 \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u0435\u043C .test.":"\u041F\u0440\u0438\u0448\u043B\u0451\u043C \u043A\u043E\u0434 \u0434\u043B\u044F \u0432\u0445\u043E\u0434\u0430."}),u==="email"?(0,D.jsxs)("form",{className:"account-form","aria-describedby":"account-intro",onSubmit:O=>{O.preventDefault(),A()},children:[(0,D.jsx)(XT,{label:"\u042D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u043D\u0430\u044F \u043F\u043E\u0447\u0442\u0430",placeholder:n?"reader@example.test":"name@example.ru",type:"email",id:"customer-email",name:"email",autoComplete:"email",inputMode:"email",required:!0,maxLength:254,value:t,onChange:O=>a(O.target.value),disabled:L,inputRef:xt}),h&&(0,D.jsx)("p",{role:"alert",className:"account-error",children:h}),(0,D.jsxs)("button",{className:"account-primary",type:"submit",disabled:L,children:[L?"\u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435\u2026":"\u041F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043A\u043E\u0434"," ",(0,D.jsx)(Jo,{size:18,"aria-hidden":!0})]}),(0,D.jsx)("a",{className:"quiet-link w-fit",href:"/privacy",target:"_blank",rel:"noopener",children:"\u041E\u0431\u0440\u0430\u0431\u043E\u0442\u043A\u0430 \u043F\u0435\u0440\u0441\u043E\u043D\u0430\u043B\u044C\u043D\u044B\u0445 \u0434\u0430\u043D\u043D\u044B\u0445"})]}):(0,D.jsxs)("form",{className:"account-form","aria-describedby":"account-intro",onSubmit:w,children:[Z&&(0,D.jsx)(XT,{label:"\u0412\u043E\u0441\u044C\u043C\u0438\u0437\u043D\u0430\u0447\u043D\u044B\u0439 \u043A\u043E\u0434",placeholder:"00000000",type:"text",id:"customer-code",name:"code",autoComplete:"one-time-code",inputMode:"numeric",required:!0,pattern:"[0-9]{8}",maxLength:8,className:"tracking-[.22em] tabular-nums",value:m,inputRef:xt,disabled:L,onChange:O=>g(O.target.value.replace(/\D/g,"").slice(0,8))}),h&&(0,D.jsx)("p",{role:"alert",className:"account-error",children:h}),x&&(0,D.jsx)("p",{role:"status",className:"form-hint",children:x}),(0,D.jsxs)("button",{className:"account-primary",type:"submit",disabled:L||Z&&m.length!==8,children:[L?"\u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435\u2026":"\u0412\u043E\u0439\u0442\u0438"," ",(0,D.jsx)(Jo,{size:18,"aria-hidden":!0})]}),(0,D.jsxs)("div",{className:"form-tools",children:[(0,D.jsx)("button",{className:"quiet-link",type:"button",onClick:M,disabled:L,children:j?"\u0412\u043E\u0439\u0442\u0438 \u043F\u043E \u043A\u043E\u0434\u0443":"\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0447\u0442\u0443"}),Z&&(0,D.jsx)("button",{className:"quiet-link",type:"button",onClick:()=>{A(!0)},disabled:L||b>0,children:b?`\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0447\u0435\u0440\u0435\u0437 ${b} \u0441`:"\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u043A\u043E\u0434 \u0435\u0449\u0451 \u0440\u0430\u0437"})]}),Z&&n&&(0,D.jsxs)("a",{className:"quiet-link w-fit",href:"/demo-mail",target:"_blank",rel:"noreferrer",children:[(0,D.jsx)(bi,{size:16,"aria-hidden":!0})," \u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0442\u0435\u0441\u0442\u043E\u0432\u0443\u044E \u043F\u043E\u0447\u0442\u0443"]})]})]})})]}),(0,D.jsx)("div",{className:"account-view","aria-hidden":"true"})]})]})}var Ir=document.getElementById("customer-account-root"),HT=Ir.dataset.logo,FT=Ir.dataset.scene;FT&&Ir.style.setProperty("--account-scene",`url("${FT}")`);var _T=Ir.dataset.candle;_T&&Ir.style.setProperty("--account-candle",`url("${_T}")`);var fg=ZT(),DE={new:"\u041D\u043E\u0432\u044B\u0439",in_progress:"\u0412 \u0440\u0430\u0431\u043E\u0442\u0435",ready:"\u0413\u043E\u0442\u043E\u0432",sent:"\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D"},wE=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",year:"numeric"}),KT={email:"\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u043D\u043E\u0439 \u043F\u043E\u0447\u0442\u044B.",demo_email:"\u0414\u043B\u044F \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0433\u043E \u0432\u0445\u043E\u0434\u0430 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0441 \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u0435\u043C .test.",proof:"\u041A\u043E\u0434 \u0438\u043B\u0438 \u0441\u0441\u044B\u043B\u043A\u0430 \u043D\u0435 \u043F\u043E\u0434\u043E\u0448\u043B\u0438. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0438\u0441\u044C\u043C\u043E \u0438\u043B\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u0434.",rate:"\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u043D\u0435\u043C\u043D\u043E\u0433\u043E \u043F\u043E\u0437\u0436\u0435.",mail:"\u041F\u0438\u0441\u044C\u043C\u043E \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430 \u0447\u0443\u0442\u044C \u043F\u043E\u0437\u0436\u0435.",login:"\u0421\u0435\u0441\u0441\u0438\u044F \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u043B\u0430\u0441\u044C. \u0412\u043E\u0439\u0434\u0438\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."};function ZT(){let e=/^#\/login\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{43})$/.exec(location.hash);return e?(history.replaceState(null,"",location.pathname+location.search),{challenge:e[1],link:e[2]}):null}async function vr(e,t,a){let o=await fetch("/api"+e,{credentials:"same-origin",cache:"no-store",signal:a,...t===void 0?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(t)}}),l=await o.json();if(!o.ok)throw new Error(l.error);return l}function dg(e){return e instanceof Error&&KT[e.message]||"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437."}function GT(){return(0,D.jsx)("a",{className:"account-logo",href:"/","aria-label":"\u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C, \u2014 \u0433\u043B\u0430\u0432\u043D\u0430\u044F",children:HT?(0,D.jsx)("img",{src:HT,alt:"",width:400,height:82}):"\u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C,"})}var EE=[[7.7,2.1,4.6],[9.2,12.3,6.9],[10.5,32.3,3.9],[18.8,20.2,2.9],[25.7,21.8,4],[32.5,4.7,3.6],[37,15.5,4.5],[39.8,9.8,4.3],[62,8.7,3.3],[67.8,9.8,3.7],[74,19.1,3.8],[79.5,15.8,5.4],[85.4,33.2,3.9],[89.8,23.5,6.1],[96.9,2.4,6.7]],RE=[[14.1,10.5,43,8,-2.1],[22.4,40,29,10.3,-7.1],[56.1,10.5,32,8.8,-5],[70.5,5.8,23,9.2,-3.1],[86.4,12,42,8.5,-3.7],[90.4,48.5,35,10,-4.8]];function BE(){let[e,t]=(0,ce.useState)(!1),a=(0,ce.useRef)(null);(0,ce.useEffect)(()=>{let l=()=>a.current?.toggleAttribute("data-hidden",document.hidden);return l(),document.addEventListener("visibilitychange",l),()=>document.removeEventListener("visibilitychange",l)},[]);let o=e?"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u044E \u0441\u0432\u0435\u0447\u0435\u0439":"\u041F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u044E \u0441\u0432\u0435\u0447\u0435\u0439";return(0,D.jsxs)(D.Fragment,{children:[(0,D.jsx)("div",{className:"account-backdrop","aria-hidden":"true",ref:a,"data-paused":e||void 0,children:(0,D.jsxs)("div",{className:"candle-plane",children:[EE.map(([l,n,r],u)=>(0,D.jsx)("span",{className:"candle-glow",style:{"--x":`${l}%`,"--y":`${n}%`,"--glow":`${r}%`,"--duration":`${2.2+u%5*.43}s`,"--phase":`-${u*.63}s`}},l)),RE.map(([l,n,r,u,i])=>(0,D.jsx)("span",{className:"candle-drifter",style:{"--x":`${l}%`,"--y":`${n}%`,"--size":`${r}px`,"--duration":`${u}s`,"--phase":`${i}s`}},l))]})}),(0,D.jsx)("button",{className:"candle-toggle",type:"button","aria-label":o,title:o,onClick:()=>t(l=>!l),children:e?(0,D.jsx)(wi,{size:16,"aria-hidden":!0}):(0,D.jsx)(Di,{size:16,"aria-hidden":!0})})]})}function OE({order:e}){let t=e.kind==="book"?Cr:Mi;return(0,D.jsx)("li",{children:(0,D.jsxs)("a",{className:"order-row",href:e.href,children:[(0,D.jsx)("span",{className:"order-icon",children:(0,D.jsx)(t,{size:22,"aria-hidden":!0})}),(0,D.jsxs)("span",{className:"min-w-0",children:[(0,D.jsx)("strong",{className:"order-title",children:e.title}),(0,D.jsxs)("small",{className:"order-date",children:[e.kind==="book"?"\u041A\u043D\u0438\u0433\u0430":"\u0413\u0430\u0437\u0435\u0442\u0430"," \xB7 ",wE.format(e.created*1e3)]})]}),(0,D.jsx)("span",{className:"order-status",children:e.status}),(0,D.jsx)(Jo,{className:"order-arrow",size:18,"aria-hidden":!0})]})})}function XT({label:e,inputRef:t,className:a,...o}){return(0,D.jsxs)("div",{className:"input-group",children:[(0,D.jsx)("label",{className:"text-sm font-medium",htmlFor:o.id,children:e}),(0,D.jsx)("input",{className:`account-input ${a??""}`,ref:t,...o})]})}(0,jT.createRoot)(Ir).render((0,D.jsx)(YT,{}));})();</script>
+ */var D=me(bu(),1);function YT(){let e=ug(),[t,a]=(0,ce.useState)(""),[o,l]=(0,ce.useState)(null),[n,r]=(0,ce.useState)(!1),[u,i]=(0,ce.useState)(fg?"link":"email"),[s,f]=(0,ce.useState)(fg),[c,d]=(0,ce.useState)(""),[m,g]=(0,ce.useState)(""),[L,S]=(0,ce.useState)(!0),[h,p]=(0,ce.useState)(""),[x,y]=(0,ce.useState)(""),[I,R]=(0,ce.useState)(null),[C,v]=(0,ce.useState)(""),[V,E]=(0,ce.useState)(0),[ee,K]=(0,ce.useState)(0),[ae,_e]=(0,ce.useState)(0),xt=(0,ce.useRef)(null),Lt=(0,ce.useRef)(null),rt=(0,ce.useRef)(!0),j=u==="link",Z=u==="code",b=Math.max(0,Math.ceil((ee-ae)/1e3));(0,ce.useEffect)(()=>{let O=!0,U=!!fg;function G(){let k=ZT();k&&(U=!0,f(k),l(null),p(""),y(""),i("link"))}return window.addEventListener("hashchange",G),vr("/session").then(k=>{O&&(r(k.demo),U||l(k.email))}).catch(()=>{O&&p("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0432\u0445\u043E\u0434. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0432\u043E\u0439\u0442\u0438 \u043F\u043E \u043F\u043E\u0447\u0442\u0435.")}).finally(()=>{O&&S(!1)}),()=>{O=!1,window.removeEventListener("hashchange",G)}},[]),(0,ce.useEffect)(()=>{L||o||u==="email"&&rt.current||(u==="code"||u==="email")&&xt.current?.focus()},[L,o,u]),(0,ce.useEffect)(()=>{o&&!rt.current&&Lt.current?.focus()},[o]),(0,ce.useEffect)(()=>{if(!ee)return;let O=window.setInterval(()=>{let U=Date.now();_e(U),U>=ee&&window.clearInterval(O)},500);return()=>window.clearInterval(O)},[ee]),(0,ce.useEffect)(()=>{if(!o)return;let O=!0,U=new AbortController;return R(null),v(""),Promise.all([vr("/book-briefs",void 0,U.signal),vr("/orders",void 0,U.signal)]).then(([G,k])=>{if(!O)return;let Q=[...G.briefs.map(J=>({id:J.id,title:J.hero,kind:"book",created:J.created,status:DE[J.status]??"\u041D\u043E\u0432\u044B\u0439",href:"/book?"+new URLSearchParams({volume:J.volume,order:J.id})})),...k.orders.map(J=>({id:J.id,title:J.title,kind:"paper",created:J.created,status:"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E",href:"/newspaper?"+new URLSearchParams({order:J.id})+"#archive"}))];R(Q.sort((J,he)=>he.created-J.created))}).catch(G=>{O&&(G.message==="login"?(l(null),i("email"),p(KT.login)):v("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0437\u0430\u043A\u0430\u0437\u044B."))}),()=>{O=!1,U.abort()}},[o,V]);async function A(O=!1){if(!(L||O&&b>0)){S(!0),p(""),y("");try{let U=t.trim().toLowerCase(),G=await vr("/login/request",{email:U,returnTo:"account"}),k=Date.now();a(U),d(G.challenge),g(""),_e(k),K(k+3e4),O&&y("\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u043B\u0438 \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u0434."),rt.current=!1,i("code")}catch(U){p(dg(U))}finally{S(!1)}}}async function w(O){if(O.preventDefault(),!L){S(!0),p(""),y("");try{let U=j?s:{challenge:c,code:m};if(!U)throw new Error("proof");let G=await vr("/login/verify",U);rt.current=!1,l(G.email),a(""),M()}catch(U){p(dg(U))}finally{S(!1)}}}function M(){p(""),y(""),g(""),d(""),f(null),K(0),i("email")}async function P(){if(!L){S(!0),p("");try{await vr("/logout",{}),l(null),R(null),M()}catch(O){p(dg(O))}finally{S(!1)}}}return o?(0,D.jsxs)("main",{className:"dashboard min-h-screen",children:[(0,D.jsxs)("header",{className:"dashboard-bar",children:[(0,D.jsx)(GT,{}),(0,D.jsxs)("nav",{"aria-label":"\u041B\u0438\u0447\u043D\u044B\u0439 \u043A\u0430\u0431\u0438\u043D\u0435\u0442",className:"flex flex-wrap items-center gap-x-5 gap-y-1",children:[(0,D.jsx)("a",{className:"quiet-link account-all-gifts",href:"/#gifts",children:"\u0412\u0441\u0435 \u043F\u043E\u0434\u0430\u0440\u043A\u0438"}),(0,D.jsxs)("button",{className:"quiet-link inline-flex items-center gap-2",type:"button",disabled:L,onClick:P,children:[(0,D.jsx)(Ai,{size:16,"aria-hidden":!0})," \u0412\u044B\u0439\u0442\u0438"]})]})]}),(0,D.jsxs)(ig.div,{className:"dashboard-body",initial:e?!1:{opacity:0},animate:{opacity:1},children:[(0,D.jsx)("h1",{ref:Lt,tabIndex:-1,className:"account-heading",children:"\u041C\u043E\u0438 \u0437\u0430\u043A\u0430\u0437\u044B"}),(0,D.jsx)("p",{className:"account-email",children:o}),h&&(0,D.jsx)("p",{role:"alert",className:"account-error",children:h}),(0,D.jsx)("section",{"aria-label":"\u0421\u043F\u0438\u0441\u043E\u043A \u0437\u0430\u043A\u0430\u0437\u043E\u0432","aria-busy":!I&&!C,children:C?(0,D.jsxs)("div",{className:"orders-empty",children:[(0,D.jsx)("p",{role:"alert",children:C}),(0,D.jsx)("button",{className:"account-primary",type:"button",onClick:()=>E(O=>O+1),children:"\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C"})]}):I?I.length?(0,D.jsx)("ul",{className:"orders-list",role:"list",children:I.map(O=>(0,D.jsx)(OE,{order:O},O.kind+O.id))}):(0,D.jsxs)("div",{className:"orders-empty",children:[(0,D.jsx)(Cr,{size:29,"aria-hidden":!0}),(0,D.jsx)("h2",{children:"\u0417\u0430\u043A\u0430\u0437\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442"}),(0,D.jsx)("p",{children:"\u0417\u0434\u0435\u0441\u044C \u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F \u043A\u043D\u0438\u0433\u0438 \u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0433\u0430\u0437\u0435\u0442\u044B."}),(0,D.jsxs)("a",{className:"account-primary",href:"/#gifts",children:["\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u043F\u043E\u0434\u0430\u0440\u043E\u043A ",(0,D.jsx)(Jo,{size:17,"aria-hidden":!0})]})]}):(0,D.jsx)("p",{className:"orders-empty",role:"status",children:"\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u043C \u0437\u0430\u043A\u0430\u0437\u044B\u2026"})})]})]}):(0,D.jsxs)("main",{className:"account-shell",children:[(0,D.jsx)(BE,{}),(0,D.jsxs)("div",{className:"account-card",children:[(0,D.jsxs)("section",{className:"account-panel",children:[(0,D.jsxs)("header",{className:"account-bar",children:[(0,D.jsx)(GT,{}),(0,D.jsxs)("a",{href:"/#gifts",className:"quiet-link account-all-gifts",children:[(0,D.jsx)(Ti,{size:16,"aria-hidden":!0}),(0,D.jsx)("span",{children:"\u0412\u0441\u0435 \u043F\u043E\u0434\u0430\u0440\u043A\u0438"})]})]}),(0,D.jsx)("div",{className:"form-wrap",children:(0,D.jsxs)(ig.div,{className:"w-full max-w-md",initial:e?!1:{opacity:0},animate:{opacity:1},transition:{duration:.8,ease:"easeOut"},children:[(0,D.jsx)("h1",{className:"account-heading",children:j?"\u0412\u0445\u043E\u0434 \u043F\u043E \u043F\u0438\u0441\u044C\u043C\u0443":Z?"\u041A\u043E\u0434 \u0438\u0437 \u043F\u0438\u0441\u044C\u043C\u0430":"\u041B\u0438\u0447\u043D\u044B\u0439 \u043A\u0430\u0431\u0438\u043D\u0435\u0442"}),(0,D.jsx)("p",{className:"form-intro",id:"account-intro",children:j?"\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u0432\u0445\u043E\u0434, \u0447\u0442\u043E\u0431\u044B \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0441\u0432\u043E\u0438 \u0437\u0430\u043A\u0430\u0437\u044B.":Z?(0,D.jsxs)(D.Fragment,{children:["\u0415\u0441\u043B\u0438 \u043F\u043E\u0447\u0442\u0430 \u0437\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u0430, \u043A\u043E\u0434 \u043F\u0440\u0438\u0434\u0451\u0442 \u043D\u0430 ",(0,D.jsx)("strong",{children:t}),"."]}):n?"\u0414\u0435\u043C\u043E \u0431\u0435\u0437 \u043E\u043F\u043B\u0430\u0442\u044B. \u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0441 \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u0435\u043C .test.":"\u0412\u0445\u043E\u0434 \u0434\u043B\u044F \u043F\u0440\u0435\u0436\u043D\u0438\u0445 \u043A\u043B\u0438\u0435\u043D\u0442\u043E\u0432. \u041D\u043E\u0432\u044B\u0435 \u0437\u0430\u043A\u0430\u0437\u044B \u043F\u043E\u043A\u0430 \u043D\u0435 \u043F\u0440\u0438\u043D\u0438\u043C\u0430\u0435\u043C."}),u==="email"?(0,D.jsxs)("form",{className:"account-form","aria-describedby":"account-intro",onSubmit:O=>{O.preventDefault(),A()},children:[(0,D.jsx)(XT,{label:"\u042D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u043D\u0430\u044F \u043F\u043E\u0447\u0442\u0430",placeholder:n?"reader@example.test":"name@example.ru",type:"email",id:"customer-email",name:"email",autoComplete:"email",inputMode:"email",required:!0,maxLength:254,value:t,onChange:O=>a(O.target.value),disabled:L,inputRef:xt}),h&&(0,D.jsx)("p",{role:"alert",className:"account-error",children:h}),(0,D.jsxs)("button",{className:"account-primary",type:"submit",disabled:L,children:[L?"\u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435\u2026":"\u041F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043A\u043E\u0434"," ",(0,D.jsx)(Jo,{size:18,"aria-hidden":!0})]}),(0,D.jsx)("a",{className:"quiet-link w-fit",href:"/privacy",target:"_blank",rel:"noopener",children:"\u041E\u0431\u0440\u0430\u0431\u043E\u0442\u043A\u0430 \u043F\u0435\u0440\u0441\u043E\u043D\u0430\u043B\u044C\u043D\u044B\u0445 \u0434\u0430\u043D\u043D\u044B\u0445"})]}):(0,D.jsxs)("form",{className:"account-form","aria-describedby":"account-intro",onSubmit:w,children:[Z&&(0,D.jsx)(XT,{label:"\u0412\u043E\u0441\u044C\u043C\u0438\u0437\u043D\u0430\u0447\u043D\u044B\u0439 \u043A\u043E\u0434",placeholder:"00000000",type:"text",id:"customer-code",name:"code",autoComplete:"one-time-code",inputMode:"numeric",required:!0,pattern:"[0-9]{8}",maxLength:8,className:"tracking-[.22em] tabular-nums",value:m,inputRef:xt,disabled:L,onChange:O=>g(O.target.value.replace(/\D/g,"").slice(0,8))}),h&&(0,D.jsx)("p",{role:"alert",className:"account-error",children:h}),x&&(0,D.jsx)("p",{role:"status",className:"form-hint",children:x}),(0,D.jsxs)("button",{className:"account-primary",type:"submit",disabled:L||Z&&m.length!==8,children:[L?"\u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435\u2026":"\u0412\u043E\u0439\u0442\u0438"," ",(0,D.jsx)(Jo,{size:18,"aria-hidden":!0})]}),(0,D.jsxs)("div",{className:"form-tools",children:[(0,D.jsx)("button",{className:"quiet-link",type:"button",onClick:M,disabled:L,children:j?"\u0412\u043E\u0439\u0442\u0438 \u043F\u043E \u043A\u043E\u0434\u0443":"\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0447\u0442\u0443"}),Z&&(0,D.jsx)("button",{className:"quiet-link",type:"button",onClick:()=>{A(!0)},disabled:L||b>0,children:b?`\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C \u0447\u0435\u0440\u0435\u0437 ${b} \u0441`:"\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u043A\u043E\u0434 \u0435\u0449\u0451 \u0440\u0430\u0437"})]}),Z&&n&&(0,D.jsxs)("a",{className:"quiet-link w-fit",href:"/demo-mail",target:"_blank",rel:"noreferrer",children:[(0,D.jsx)(bi,{size:16,"aria-hidden":!0})," \u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0442\u0435\u0441\u0442\u043E\u0432\u0443\u044E \u043F\u043E\u0447\u0442\u0443"]})]})]})})]}),(0,D.jsx)("div",{className:"account-view","aria-hidden":"true"})]})]})}var Ir=document.getElementById("customer-account-root"),HT=Ir.dataset.logo,FT=Ir.dataset.scene;FT&&Ir.style.setProperty("--account-scene",`url("${FT}")`);var _T=Ir.dataset.candle;_T&&Ir.style.setProperty("--account-candle",`url("${_T}")`);var fg=ZT(),DE={new:"\u041D\u043E\u0432\u044B\u0439",in_progress:"\u0412 \u0440\u0430\u0431\u043E\u0442\u0435",ready:"\u0413\u043E\u0442\u043E\u0432",sent:"\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D"},wE=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",year:"numeric"}),KT={email:"\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u043D\u043E\u0439 \u043F\u043E\u0447\u0442\u044B.",demo_email:"\u0414\u043B\u044F \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0433\u043E \u0432\u0445\u043E\u0434\u0430 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0441 \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u0435\u043C .test.",proof:"\u041A\u043E\u0434 \u0438\u043B\u0438 \u0441\u0441\u044B\u043B\u043A\u0430 \u043D\u0435 \u043F\u043E\u0434\u043E\u0448\u043B\u0438. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0438\u0441\u044C\u043C\u043E \u0438\u043B\u0438 \u0437\u0430\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u0434.",rate:"\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u043D\u0435\u043C\u043D\u043E\u0433\u043E \u043F\u043E\u0437\u0436\u0435.",mail:"\u041F\u0438\u0441\u044C\u043C\u043E \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430 \u0447\u0443\u0442\u044C \u043F\u043E\u0437\u0436\u0435.",login:"\u0421\u0435\u0441\u0441\u0438\u044F \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u043B\u0430\u0441\u044C. \u0412\u043E\u0439\u0434\u0438\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."};function ZT(){let e=/^#\/login\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{43})$/.exec(location.hash);return e?(history.replaceState(null,"",location.pathname+location.search),{challenge:e[1],link:e[2]}):null}async function vr(e,t,a){let o=await fetch("/api"+e,{credentials:"same-origin",cache:"no-store",signal:a,...t===void 0?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(t)}}),l=await o.json();if(!o.ok)throw new Error(l.error);return l}function dg(e){return e instanceof Error&&KT[e.message]||"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437."}function GT(){return(0,D.jsx)("a",{className:"account-logo",href:"/","aria-label":"\u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C, \u2014 \u0433\u043B\u0430\u0432\u043D\u0430\u044F",children:HT?(0,D.jsx)("img",{src:HT,alt:"",width:400,height:82}):"\u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C,"})}var EE=[[7.7,2.1,4.6],[9.2,12.3,6.9],[10.5,32.3,3.9],[18.8,20.2,2.9],[25.7,21.8,4],[32.5,4.7,3.6],[37,15.5,4.5],[39.8,9.8,4.3],[62,8.7,3.3],[67.8,9.8,3.7],[74,19.1,3.8],[79.5,15.8,5.4],[85.4,33.2,3.9],[89.8,23.5,6.1],[96.9,2.4,6.7]],RE=[[14.1,10.5,43,8,-2.1],[22.4,40,29,10.3,-7.1],[56.1,10.5,32,8.8,-5],[70.5,5.8,23,9.2,-3.1],[86.4,12,42,8.5,-3.7],[90.4,48.5,35,10,-4.8]];function BE(){let[e,t]=(0,ce.useState)(!1),a=(0,ce.useRef)(null);(0,ce.useEffect)(()=>{let l=()=>a.current?.toggleAttribute("data-hidden",document.hidden);return l(),document.addEventListener("visibilitychange",l),()=>document.removeEventListener("visibilitychange",l)},[]);let o=e?"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u044E \u0441\u0432\u0435\u0447\u0435\u0439":"\u041F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u044E \u0441\u0432\u0435\u0447\u0435\u0439";return(0,D.jsxs)(D.Fragment,{children:[(0,D.jsx)("div",{className:"account-backdrop","aria-hidden":"true",ref:a,"data-paused":e||void 0,children:(0,D.jsxs)("div",{className:"candle-plane",children:[EE.map(([l,n,r],u)=>(0,D.jsx)("span",{className:"candle-glow",style:{"--x":`${l}%`,"--y":`${n}%`,"--glow":`${r}%`,"--duration":`${2.2+u%5*.43}s`,"--phase":`-${u*.63}s`}},l)),RE.map(([l,n,r,u,i])=>(0,D.jsx)("span",{className:"candle-drifter",style:{"--x":`${l}%`,"--y":`${n}%`,"--size":`${r}px`,"--duration":`${u}s`,"--phase":`${i}s`}},l))]})}),(0,D.jsx)("button",{className:"candle-toggle",type:"button","aria-label":o,title:o,onClick:()=>t(l=>!l),children:e?(0,D.jsx)(wi,{size:16,"aria-hidden":!0}):(0,D.jsx)(Di,{size:16,"aria-hidden":!0})})]})}function OE({order:e}){let t=e.kind==="book"?Cr:Mi;return(0,D.jsx)("li",{children:(0,D.jsxs)("a",{className:"order-row",href:e.href,children:[(0,D.jsx)("span",{className:"order-icon",children:(0,D.jsx)(t,{size:22,"aria-hidden":!0})}),(0,D.jsxs)("span",{className:"min-w-0",children:[(0,D.jsx)("strong",{className:"order-title",children:e.title}),(0,D.jsxs)("small",{className:"order-date",children:[e.kind==="book"?"\u041A\u043D\u0438\u0433\u0430":"\u0413\u0430\u0437\u0435\u0442\u0430"," \xB7 ",wE.format(e.created*1e3)]})]}),(0,D.jsx)("span",{className:"order-status",children:e.status}),(0,D.jsx)(Jo,{className:"order-arrow",size:18,"aria-hidden":!0})]})})}function XT({label:e,inputRef:t,className:a,...o}){return(0,D.jsxs)("div",{className:"input-group",children:[(0,D.jsx)("label",{className:"text-sm font-medium",htmlFor:o.id,children:e}),(0,D.jsx)("input",{className:`account-input ${a??""}`,ref:t,...o})]})}(0,jT.createRoot)(Ir).render((0,D.jsx)(YT,{}));})();</script>
 </template>
 <template id="legal-layout">
 <meta charset="utf-8">
@@ -5125,6 +5125,17 @@ a { text-decoration:none }
 .gift-review-photo figcaption {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;font-size:12px}
 .gift-photo-print-note {width:100%;color:#813a25;font-size:12px;line-height:1.38}
 #gift-build {margin-left:auto}
+.checkout-note {font-size:15px;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+.checkout-note p {margin:0 0 10px}
+.checkout-note a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+.checkout-note a:hover {color:var(--cobalt)}
+.checkout-note .checkout-links {display:flex;flex-wrap:wrap;gap:4px 16px}
+.checkout-links a {display:inline-flex;align-items:center;min-height:44px}
+.checkout-notice {display:block;font:500 14px/1.45 var(--sans);color:var(--cobalt);margin:0 0 14px}
+#account-dialog .book-order-price {border-color:#bba98f;color:inherit}
+#account-dialog .checkout-note {margin:8px 0}
+#account-dialog .checkout-note strong {overflow-wrap:normal}
+#account-dialog .checkout-note .book-order-price {flex-wrap:wrap}
 .gift-result {
   display:grid;grid-template-columns:minmax(155px,.74fr) minmax(0,1.32fr);gap:clamp(24px,6vw,88px);
   padding:clamp(28px,5svh,60px) var(--gutter) max(32px,var(--safe-bottom));align-items:center;max-width:1150px;margin:auto;
@@ -5519,7 +5530,7 @@ html[data-book-route] #storefront {display:none}
       <span class="landing-hero-line">идеальный подарок</span>
       <span class="landing-hero-line landing-hero-ending">для близких.</span>
     </h1>
-    <p class="landing-tagline">Персональная газета <strong class="landing-emphasis">всего за 7 минут</strong></p>
+    <p class="landing-tagline">Персональная газета <strong class="landing-emphasis">примерно за 7 минут</strong></p>
     <p class="landing-instructions">Из ваших историй и&nbsp;фотографий соберём газету в&nbsp;PDF. Её можно сразу распечатать.</p>
     <div class="landing-edition-links">
     <a class="landing-hero-cta liquid-cta" data-glass-host href="#archive">Выбрать стиль газеты
@@ -5620,6 +5631,7 @@ html[data-book-route] #storefront {display:none}
         <div class="gift-question" id="gift-question">
           <h1 id="gift-heading" tabindex="-1" aria-describedby="gift-step"></h1>
           <p class="gift-hint" id="gift-hint"></p>
+          <p class="checkout-notice"><b>Демо.</b> Только вымышленные истории и имена. Не добавляйте фото реальных людей, контакты и документы.</p>
           <div class="gift-field" id="gift-field"></div>
           <p class="gift-error" id="gift-error" aria-live="polite"></p>
         </div>
@@ -5637,21 +5649,33 @@ html[data-book-route] #storefront {display:none}
     <section class="gift-review" id="gift-review" aria-labelledby="gift-review-title" hidden>
       <h1 id="gift-review-title" tabindex="-1">Проверьте выпуск</h1>
       <p class="gift-hint" id="gift-review-draft-note" role="status" hidden></p>
-      <p class="gift-hint" id="gift-edit-mode">Polza.ai отредактирует тексты выпуска и сохранит цитаты дословно.</p>
+      <p class="gift-hint" id="gift-edit-mode">Демовыпуск без внешней обработки. Оплаты и заказа не будет.</p>
       <div id="gift-review-materials">
         <dl class="gift-review-answers" id="gift-review-answers"></dl>
         <div class="gift-review-photo-heading">
           <h2>Фотографии</h2>
           <button class="gift-link" id="gift-review-edit-cover" type="button">Фото обложки</button>
         </div>
-        <p class="gift-hint" id="gift-review-photo-note" hidden>Polza.ai оживит фото для онлайн-версии. В PDF останутся снимки.</p>
+        <p class="gift-hint" id="gift-review-photo-note" hidden>В демоверсии фотографии останутся неподвижными.</p>
         <div class="gift-photos gift-review-photos" id="gift-review-photos"></div>
       </div>
+      <div class="checkout-note">
+        <p class="book-order-price" id="gift-order-price"><span>Персональная газета</span> <strong><!-- newspaper-price --></strong></p>
+        <p>PDF для печати и онлайн-версия в личном кабинете. Печать и доставка не входят.</p>
+        <p>Ориентир для сборки после анкеты: около 7 минут. Предельный срок пока не установлен.</p>
+        <p><b>Предпросмотр.</b> Заказы и оплату не принимаем. Срок доступа и условия правок уточним до начала продаж.</p>
+        <div class="checkout-links">
+          <a href="/oferta" target="_blank" rel="noopener">Оферта</a>
+          <a href="/oferta#refunds" target="_blank" rel="noopener">Отказ и возврат</a>
+          <a href="/privacy" target="_blank" rel="noopener">Данные</a>
+          <a href="/consent" target="_blank" rel="noopener">Согласия</a>
+        </div>
+        <p>Вопросы и претензии: <a href="mailto:dopustim.ustory@gmail.com">dopustim.ustory@gmail.com</a></p>
+      </div>
       <p class="gift-error" id="gift-review-error" aria-live="polite"></p>
-      <a class="gift-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
       <div class="gift-actions">
         <button class="gift-link" type="button" data-reset-gift-draft hidden>Начать заново</button>
-        <button class="gift-primary" id="gift-build" type="button">Собрать и сохранить газету <span aria-hidden="true">→</span></button>
+        <button class="gift-primary" id="gift-build" type="button" aria-describedby="gift-order-price">Собрать демовыпуск <span aria-hidden="true">→</span></button>
       </div>
     </section>
   </div>
@@ -5755,6 +5779,7 @@ html[data-book-route] #storefront {display:none}
         <div class="gift-question" id="book-question">
           <h1 id="book-heading" tabindex="-1" aria-describedby="book-step">Для кого эта книга?</h1>
           <p class="gift-hint" id="book-hint">Дальше нужны только имя героя и пара слов о нём.</p>
+          <p class="checkout-notice"><b>Демо.</b> Только вымышленные истории и имена. Не добавляйте фото реальных людей, контакты и документы.</p>
           <div class="gift-field" id="book-field"></div>
           <p class="gift-error" id="book-error" role="alert"></p>
         </div>
@@ -5767,23 +5792,34 @@ html[data-book-route] #storefront {display:none}
     </form>
     <section class="gift-review book-review" id="book-review" aria-labelledby="book-review-title" hidden>
       <h1 id="book-review-title" tabindex="-1">Проверьте анкету</h1>
-      <p class="gift-hint">Анкета сохранится в личном кабинете. При отправке ничего не списывается.</p>
+      <p class="gift-hint">Демо. Анкета сохранится для проверки, но не попадёт в работу.</p>
       <dl class="gift-review-answers" id="book-review-answers"></dl>
       <div class="book-source-control">
         <label for="book-source-files">Фото и материалы для книги</label>
         <input id="book-source-files" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="book-source-help">
-        <p id="book-source-help" class="gift-hint">Необязательно. До 5 файлов JPG, PNG, WebP или PDF, по 5 МБ каждый.</p>
+        <p id="book-source-help" class="gift-hint">Только тестовые файлы, без фотографий людей, документов и личных данных. До 5 файлов JPG, PNG, WebP или PDF, по 5 МБ каждый. Можно пропустить.</p>
       </div>
-      <p class="book-order-price" id="book-order-price"><span>Стоимость книги</span> <strong><!-- book-price --></strong></p>
+      <div class="checkout-note">
+        <p class="book-order-price" id="book-order-price"><span>Книга на заказ</span> <strong><!-- book-price --></strong></p>
+        <p>PDF для печати и подарочная ссылка с анимацией в личном кабинете. Печать и доставка не входят.</p>
+        <p>По проекту оферты: до 5 календарных дней после оплаты и получения полной анкеты и материалов.</p>
+        <p><b>Предпросмотр.</b> Заказы и оплату не принимаем. Срок доступа и условия правок уточним до начала продаж.</p>
+        <div class="checkout-links">
+          <a href="/oferta" target="_blank" rel="noopener">Оферта</a>
+          <a href="/oferta#refunds" target="_blank" rel="noopener">Отказ и возврат</a>
+          <a href="/privacy" target="_blank" rel="noopener">Данные</a>
+          <a href="/consent" target="_blank" rel="noopener">Согласия</a>
+        </div>
+        <p>Вопросы и претензии: <a href="mailto:dopustim.ustory@gmail.com">dopustim.ustory@gmail.com</a></p>
+      </div>
       <p class="gift-error" id="book-save-error" role="alert"></p>
-      <a class="gift-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
       <div class="gift-actions">
         <button class="gift-link book-back" id="book-review-back" type="button">← К вопросам</button>
-        <button class="gift-primary book-next" id="book-save" type="button" aria-describedby="book-order-price">Отправить анкету</button>
+        <button class="gift-primary book-next" id="book-save" type="button" aria-describedby="book-order-price">Сохранить демо</button>
       </div>
     </section>
     <section class="gift-review book-review" id="book-saved" aria-labelledby="book-saved-title" hidden>
-      <h1 id="book-saved-title" tabindex="-1">Заказ принят</h1>
+      <h1 id="book-saved-title" tabindex="-1">Анкета</h1>
       <p class="gift-hint" id="book-saved-hint"></p>
       <p class="gift-hint" id="book-order-status" role="status"></p>
       <div id="book-delivery" hidden><div class="gift-actions">
@@ -5815,6 +5851,11 @@ html[data-book-route] #storefront {display:none}
   </header>
   <div class="account-body">
     <h1 id="account-title" tabindex="-1"></h1>
+    <div data-account-panel="closed" hidden>
+      <div id="account-conditions"></div>
+      <p>Не отправляйте реальные данные и фотографии. Ранее сохранённые заказы доступны после входа.</p>
+      <a class="gift-link" href="/account">Личный кабинет →</a>
+    </div>
     <form class="account-form" id="account-email-form" data-account-panel="email" hidden>
       <p id="account-email-hint"></p>
       <label for="account-email">Электронная почта</label>
@@ -5823,7 +5864,7 @@ html[data-book-route] #storefront {display:none}
       <a class="gift-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
     </form>
     <form class="account-form" id="account-code-form" data-account-panel="code" hidden>
-      <p id="account-code-hint">Письмо отправили на <strong id="account-address"></strong>. Введите 8 цифр или откройте ссылку из письма.</p>
+      <p id="account-code-hint">Если <strong id="account-address"></strong> есть в системе, на эту почту придёт письмо. Введите код из 8 цифр или войдите по ссылке.</p>
       <label for="account-code">Код из письма</label>
       <input id="account-code" aria-describedby="account-code-hint" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
       <button class="gift-primary" type="submit">Войти <span aria-hidden="true">→</span></button>
@@ -7383,7 +7424,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   };
 
   function addVoiceControl(input,parent,person='') {
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.OfflineAudioContext) return;
+    if (window.giftAccount?.demo || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.OfflineAudioContext) return;
     const container = document.createElement('div');
     container.className = 'gift-voice';
     const button = document.createElement('button');
@@ -9249,7 +9290,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       byId('generation-retry').hidden = reason.message==='receipt_unknown';
       byId('generation-title').focus();
     } finally {
-      build.textContent = 'Собрать и сохранить газету';
+      build.textContent = 'Собрать демовыпуск';
       setBusy(false);
     }
   }
@@ -9269,7 +9310,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function showIssue(issue) {
     stopQuestionTransition();
     setView('ready');
-    byId('result-title').textContent = draft.saved || issue.savedFor ? 'Газета готова' : 'Предпросмотр выпуска';
+    byId('result-title').textContent = window.giftAccount?.demo ? 'Демовыпуск'
+      : draft.saved || issue.savedFor ? 'Газета готова' : 'Предпросмотр выпуска';
     byId('issue-name').textContent = issue.name;
     const editNote = byId('text-edit-note');
     editNote.hidden = !issue.staticFallback && !issue.demo && !issue.unchangedAnswers?.length;
@@ -9510,13 +9552,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     challenge = null;
     node('email').placeholder = session.demo ? 'reader@example.test' : 'name@example.ru';
     node('email-hint').textContent = session.demo
-      ? 'В демо нужен адрес с окончанием .test.'
-      : pendingAccountAction
-        ? (bookRoute ? 'Пришлём код и ссылку для входа. Черновик хранится в этом браузере.'
-          : 'Пришлём код и ссылку для входа в анкету газеты.')
-      : pendingSave
-        ? 'Войдите, чтобы сохранить выпуск в личном кабинете.'
-        : 'Пришлём код и ссылку для входа.';
+      ? 'Демо без оплаты. Используйте вымышленный адрес с окончанием .test и только тестовые материалы.'
+      : 'Введите почту, с которой вы уже оформляли заказ. Новые анкеты пока не принимаем.';
     showPanel('email','Войти по почте','email');
   }
 
@@ -9552,7 +9589,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     node('demo-mail').hidden = !session.demo;
     codeInput.value = '';
     showPanel('code','Проверьте почту','code');
-    if (resend) node('status').textContent = 'Новое письмо отправлено.';
+    if (resend) node('status').textContent = 'Проверьте почту через минуту.';
   }
 
   const dateFormat = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'});
@@ -9605,7 +9642,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function showSavedStatus(issue) {
     saveButton.disabled = saving;
     saveStatus.textContent = issue.savedFor && issue.savedFor===session?.email
-      ? 'Выпуск сохранён в личном кабинете.' : '';
+      ? (session.demo ? 'Это демоверсия. Заказ не оформлен, оплаты нет.' : 'Выпуск сохранён в личном кабинете.') : '';
     saveButton.hidden = Boolean(issue.savedFor && issue.savedFor===session?.email);
   }
 
@@ -9626,9 +9663,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         location.assign('/newspaper?order='+encodeURIComponent(existing.id)+'#archive');
         return;
       }
-      history.replaceState(null,'','/newspaper?order='+encodeURIComponent(payload.id)+'#archive');
+      // Keep the results screen open when setBusy(false) synchronises the route.
+      history.replaceState(null,'','/newspaper?order='+encodeURIComponent(payload.id)+issuePath(issueSlugs.indexOf(payload.theme),true));
       job.issue.savedFor = owner;
-      document.getElementById('gift-result-title').textContent = 'Газета готова';
+      document.getElementById('gift-result-title').textContent = session?.demo ? 'Демовыпуск сохранён' : 'Газета готова';
       showSavedStatus(job.issue);
     } catch (reason) {
       saveStatus.textContent = 'Сохранение не подтверждено. ' + message(reason);
@@ -9638,7 +9676,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }
   }
 
+  const existingBook = bookRoute && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedOrder || '');
+
+  function intakeClosed() {
+    if (existingBook || session?.demo === true) return false;
+    pendingAccountAction = null;
+    const review = document.getElementById(bookRoute ? 'book-review' : 'gift-review');
+    const terms = review.querySelector('.checkout-note').cloneNode(true);
+    terms.querySelector('.book-order-price').removeAttribute('id');
+    node('conditions').replaceChildren(terms);
+    showPanel('closed','Приём анкет закрыт');
+    return true;
+  }
+
   async function afterLogin() {
+    if (pendingAccountAction && intakeClosed()) return;
     cancelEntry = null;
     if (pendingAccountAction) {
       const action = pendingAccountAction;
@@ -9665,21 +9717,23 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   window.giftAccount = {
     get available(){return available;},
     get signedIn(){return Boolean(session?.email);},
+    get demo(){return session?.demo === true;},
     async enterForm(open, cancel) {
       cancelEntry = cancel;
       pendingAccountAction = open;
       if (linkProof) return;
       try {
         session = await api('/session');
-        if (pendingAccountAction !== open) return;
+        if (pendingAccountAction !== open || intakeClosed()) return;
         if (!session.email) return emailForm();
         pendingAccountAction = null;
         cancelEntry = null;
         await open();
       } catch {
-        session ||= {};
-        emailForm();
-        node('status').textContent = 'Не удалось открыть анкету. Проверьте соединение и войдите по почте.';
+        if (pendingAccountAction !== open) return;
+        session = {};
+        if (!intakeClosed()) emailForm();
+        node('status').textContent = 'Не удалось проверить доступ. Обновите страницу.';
       }
     },
     async withCustomerAccount(action) {
@@ -9757,6 +9811,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     });
   });
 
+  // The saved issue, not a local questionnaire, must win on reload.
+  if (directIssue && location.hash.startsWith('#/issue/')) {
+    history.replaceState(null,'',location.pathname+location.search+'#archive');
+  }
   function acceptLink(previousHash='') {
     const incoming = /^#\/login\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{43})$/.exec(location.hash);
     if (!incoming) return;
@@ -9773,10 +9831,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   api('/session').then(result=>{
     session = result;
     available = true;
-    if (result.demo) {
-      document.getElementById('gift-edit-mode').textContent = 'Деморежим: газета соберётся из ваших ответов и фотографий без внешней обработки.';
-      document.getElementById('gift-review-photo-note').textContent = 'В демоверсии фотографии останутся неподвижными.';
-    }
     if (linkProof) showPanel('link','Вход по письму');
     else if (directIssue) inDialog(()=>session.email ? openDirectOrder() : emailForm());
   }).catch(()=>{});
@@ -9989,14 +10043,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       {value:'self', label:'Для себя'},
       {value:'gift', label:'В подарок'},
     ]},
-    {key:'hero', label:'Имя героя', title:'Как зовут героя?', hint:'Можно взять прозвище или придумать имя.', limit:90, short:true},
+    {key:'hero', label:'Имя героя', title:'Как зовут героя?', hint:'Придумайте имя для героя этой истории.', limit:90, short:true},
     {key:'occasion', label:'Повод', title:'К какому случаю готовим книгу?', hint:'Например, к дню рождения, выпускному или просто так.', limit:180, short:true, giftOnly:true},
     {key:'character', label:'Характер', title:'Какой ваш герой?', hint:'По какой привычке близкие сразу его узнают?', limit:1800},
     {key:'house', label:'Факультет', title:'Какой факультет ему ближе?', hint:'Если выбор ещё не сделан, оставьте его автору.', choices:
       ['Гриффиндор','Когтевран','Пуффендуй','Слизерин','Пусть выберет автор'].map(label => ({value:label,label})), optional:true},
     {key:'magic', label:'Магический дар', title:'Какой дар подошёл бы герою?', hint:'Например, понимать сов, находить потерянное или видеть вещие сны.', limit:1800, optional:true},
     {key:'people', label:'Близкие', title:'Кого возьмём в приключение?', hint:'Назовите близких героя. Можно взять и питомца.', limit:1800, optional:true},
-    {key:'memories', label:'Воспоминания', title:'Что хочется перенести в книгу?', hint:'Подойдёт реальный случай, семейная шутка, любимая фраза или знакомое место.', limit:1800, optional:true},
+    {key:'memories', label:'Воспоминания', title:'Что хочется перенести в книгу?', hint:'Придумайте забавный случай или любимую фразу героя.', limit:1800, optional:true},
     {key:'adventure', label:'Приключение', title:'Какой будет эта история?', hint:shelf.volumes[currentVolume][1], limit:1800, optional:true},
     {key:'boundaries', label:'Границы', title:'Каких тем лучше избегать?', hint:'Например, попросите обойтись без страшных сцен.', limit:1800, optional:true},
     {key:'dedication', label:'Посвящение', title:'Что написать в посвящении?', hint:'Можно добавить подпись.', limit:1800, optional:true},
@@ -10290,7 +10344,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
 
   function renderDelivery(data) {
-    node('order-status').textContent = 'Статус заказа — ' + (orderStages[data.status] || orderStages.new);
+    node('order-status').textContent = window.giftAccount.demo && data.status === 'new'
+      ? 'Тестовая анкета' : 'Статус заказа — ' + (orderStages[data.status] || orderStages.new);
     const pdf = node('customer-pdf');
     const gift = node('customer-gift');
     pdf.hidden = !data.has_pdf;
@@ -10321,8 +10376,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
   function saved(data, createdNow) {
     visibleOrder = data.id;
-    node('saved-title').textContent = createdNow ? 'Заявка на книгу принята' : data.answers.hero;
-    node('saved-hint').textContent = 'Заказ от ' + dateFormat.format(new Date(data.created * 1000)) + '.';
+    node('saved-title').textContent = createdNow ? 'Демоанкета сохранена' : data.answers.hero;
+    node('saved-hint').textContent = window.giftAccount.demo
+      ? 'Это тестовая запись. Заказ не оформлен, оплаты нет.'
+      : 'Заказ от ' + dateFormat.format(new Date(data.created * 1000)) + '.';
     renderDelivery(data);
     renderAnswers(node('saved-answers'),data.answers);
     caption(data.answers.hero, data.answers.volume || shelf.default);
@@ -10345,7 +10402,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     busy = true;
     const actions = [...node('review').querySelectorAll('button,input'),node('library')];
     for (const action of actions) action.disabled = true;
-    save.textContent = 'Отправляем…';
+    save.textContent = 'Сохраняем…';
     try {
       id ||= crypto.randomUUID();
       saveDraft();
@@ -10365,13 +10422,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       node('save-error').textContent = status(reason);
     } finally {
       for (const action of actions) action.disabled = false;
-      save.textContent = 'Отправить заказ';
+      save.textContent = 'Сохранить демо';
       busy = false;
     }
   }
 
   async function showHistory() {
     if (busy) return;
+    node('history-back').textContent = window.giftAccount.demo ? 'К анкете' : 'К книгам';
     node('history-hint').textContent = 'Загружаем заказы…';
     node('history-error').textContent = '';
     node('history-list').replaceChildren();
@@ -10467,6 +10525,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   document.addEventListener('visibilitychange',refreshVisibleOrder);
   setInterval(refreshVisibleOrder,15000);
   node('history-back').addEventListener('click',() => {
+    if (!window.giftAccount.demo) return location.assign(node('back-to-shelf').href);
     if (answers.recipient && !activeSteps().some(item => problem(item)) && step === activeSteps().length - 1) review();
     else renderStep();
   });
