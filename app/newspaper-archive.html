@@ -2055,8 +2055,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   z-index:-2;
 }
 .showpiece .gift-art::after {
-  content:"";position:absolute;inset:0 -4%;z-index:-1;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 235' fill='none'%3E%3Cg stroke='%23b86036' stroke-width='.9'%3E%3Cpath d='M102 95C-99 240 484 138 469 54C465 32 383 39 333 53'/%3E%3Cpath d='M35 177C111 235 472 107 479 65' opacity='.45'/%3E%3C/g%3E%3Cpath d='M56 77q2 15 13 17-11 2-13 17-2-15-13-17 11-2 13-17ZM445 123q2 12 11 14-9 2-11 14-2-12-11-14 9-2 11-14Z' fill='%23ac321e'/%3E%3C/svg%3E") center/contain no-repeat;
+  content:"";position:absolute;z-index:-1;
+  width:min(96%,calc(var(--stage)*1.78));
+  height:clamp(4px,.5vw,7px);
+  color:#9e4a29ad;
+  border-top:1px solid;
+  background:linear-gradient(currentColor,currentColor) center bottom / 93% 1px no-repeat;
 }
 :is(.paper-showcase,.book-showcase) {
   --fan-push:68%;--angle:11deg;
@@ -2206,7 +2210,11 @@ html:has(.sample-view[open]) {overflow:hidden}
 #sample-book .example-spread>div:last-child::before {content:"";position:absolute;right:11%;top:0;width:23px;height:47px;background:#9c1c21;clip-path:polygon(0 0,100% 0,100% 100%,50% 77%,0 100%)}
 #sample-book .example-spread>div::after {content:"1";position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#8c5836;font:italic 1rem var(--serif)}
 #sample-book .example-spread>div:last-child::after {content:"2"}
-#sample-book .example-spread>div:last-child p::after {content:"✦";display:block;text-align:center;color:#9e4a29;margin-top:24px}
+#sample-book .example-spread>div:last-child p:last-child::after {
+  content:"";display:block;width:3em;height:5px;margin:1.55em auto .55em;
+  color:#9e4a29;border-top:1px solid;
+  background:linear-gradient(currentColor,currentColor) center bottom / 55% 1px no-repeat;
+}
 @media (max-width:759px) {
   .sample-view {width:100%;height:100dvh;border:0;border-radius:0}
   .sample-head,.sample-foot {gap:6px;padding:10px var(--edge)}
@@ -2536,7 +2544,7 @@ html:has(.sample-view[open]) {overflow:hidden}
                 <path d="M112 61c4 1 4 3 8 5s5 5 4 9 2 6-1 9-6 2-9 5-6 2-10 0-7 0-10-4-1-6-3-10 0-8 3-10 5-1 8-3 6-2 10-1Z" fill="#884232" opacity=".36" transform="translate(1 2)"/>
                 <path d="M112 60c4 1 4 3 8 5s5 5 4 9 2 6-1 9-6 2-9 5-6 2-10 0-7 0-10-4-1-6-3-10 0-8 3-10 5-1 8-3 6-2 10-1Z" fill="url(#catalog-wax)" stroke="#652432"/>
                 <circle cx="108" cy="74.5" r="10.5" stroke="#dc8780" opacity=".72"/>
-                <path d="M108 66q1 7 6.5 8.5Q109 76 108 83q-1-7-6.5-8.5Q107 73 108 66Z" fill="#efb598"/>
+                <path fill="#efb598" fill-rule="evenodd" d="M104 68h9v1h-1v9h1.7v3h-1.4l-.5-1.7h-7.9l-.6 1.7H102v-3h1c1.7-2.2 2-5.3 2-9h-1Zm2.5 1.3c0 3.2-.3 6.5-1.8 8.7h5.3v-8.7Z"/>
                 <path d="M13 101v5h10m175-5v5h-10" stroke="#c6955e"/>
               </g>
             </svg>
