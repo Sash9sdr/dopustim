@@ -53,9 +53,9 @@ def main():
     class FixtureServer(app["SiteServer"]):
         synthetic_checkout = True  # Offline fixture only, no production override.
 
-        def prepare_edition(self, body):
+        def prepare_edition(self, body, *, reserve, reserve_horoscope):
             # Exercise the provider adapter exclusively within this offline fixture.
-            return nt.edit_answers(SyntheticProvider(), body, reserve=lambda: None)
+            return nt.edit_answers(SyntheticProvider(), body, reserve=reserve, reserve_horoscope=reserve_horoscope)
 
         def send_login(self, address, code, link):
             assert address.endswith("@example.test")

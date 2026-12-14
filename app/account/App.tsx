@@ -243,9 +243,9 @@ export default function App() {
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
-                  : codeStep ? <>Если почта зарегистрирована, код придёт на <strong>{email}</strong>.</>
+                  : codeStep ? <>Код для входа придёт на <strong>{email}</strong>.</>
                   : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
-                  : 'Вход для прежних клиентов. Новые заказы пока не принимаем.'}
+                  : 'Пришлём код для входа и доступа к заказам.'}
               </p>
               {step === 'email' ? (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={event => {
