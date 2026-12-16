@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS customers (email TEXT PRIMARY KEY, created INTEGER NO
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES customers(email), expires INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
 CREATE TABLE IF NOT EXISTS challenges (
     id TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, link TEXT NOT NULL,
     expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
@@ -155,6 +156,11 @@ CREATE TABLE IF NOT EXISTS product_requests (
     PRIMARY KEY (email, product)
 );
 CREATE INDEX IF NOT EXISTS product_requests_created ON product_requests(created,email,product);
+CREATE TABLE IF NOT EXISTS request_removals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL, removed INTEGER NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ('cancelled', 'expired'))
+);
+CREATE INDEX IF NOT EXISTS request_removals_date ON request_removals(removed);
 CREATE TABLE IF NOT EXISTS voice_usage (
     day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
 );
@@ -644,6 +650,21 @@ class SiteServer(ThreadingHTTPServer):
         self.cleanup_at = 0
         self.service_actions()
 
+    def remove_requests(self, db, now, *, email=None, product=None, cancel=False):
+        # Caller holds the write lock. Roll back deletion if the journal cannot be written.
+        if not db.in_transaction or (email is None and (cancel or product is not None)):
+            raise ValueError("Invalid request cleanup scope")
+        where, values = "created<=?", [now - REQUEST_LIFETIME]
+        if email is not None:
+            where, values = "email=? AND product=?", [email, product]
+            if not cancel:
+                where += " AND created<=?"
+                values.append(now - REQUEST_LIFETIME)
+        rows = db.execute("DELETE FROM product_requests WHERE " + where + " RETURNING email", values)
+        reason = "cancelled" if cancel else "expired"
+        db.executemany("INSERT INTO request_removals(subject,removed,reason) VALUES (?,?,?)",
+                       ((self.proof("request-removal", row["email"]), now, reason) for row in rows))
+
     def service_actions(self):
         if not self.public_site or time.monotonic() < self.cleanup_at:
             return
@@ -651,8 +672,13 @@ class SiteServer(ThreadingHTTPServer):
         now = int(time.time())
         try:
             with closing(self.connect()) as db, db:
-                # Expire the request even when its owner never returns to the site.
-                for table, field, limit in (("product_requests", "created", REQUEST_LIFETIME),
+                # Age out stale sessions even if nobody signs in. Keep deletion
+                # evidence for three calendar years, independently of the account.
+                db.execute("BEGIN IMMEDIATE")
+                self.remove_requests(db, now)
+                db.execute("""DELETE FROM request_removals
+                              WHERE removed <= CAST(strftime('%s', ?, 'unixepoch', '-3 years') AS INTEGER)""", (now,))
+                for table, field, limit in (("sessions", "expires", 0),
                                             ("public_signup_sends", "sent", LOGIN_RATE_WINDOW),
                                             ("sends", "sent", LOGIN_RATE_WINDOW),
                                             ("challenges", "expires", 0)):
@@ -1044,10 +1070,12 @@ class Handler(BaseHTTPRequestHandler):
             rate_id = self.server.proof("rate", address)
             times = db.execute("SELECT MAX(sent),COUNT(*) FROM sends WHERE email IN (?,?)",
                                (rate_id, address)).fetchone()
-            ip_count = db.execute("SELECT COUNT(*) FROM sends WHERE ip=?", (ip,)).fetchone()[0]
+            # Bridge old rows for the rest of the one-hour window.
+            ip_key = self.server.proof("login-ip", ip)
+            ip_count = db.execute("SELECT COUNT(*) FROM sends WHERE ip IN (?,?)", (ip_key, ip)).fetchone()[0]
             if (times[0] and now-times[0]<30) or times[1]>=5 or ip_count>=100:
                 raise RequestError(429, "rate")
-            db.execute("INSERT INTO sends VALUES (?,?,?)", (rate_id, ip, now))
+            db.execute("INSERT INTO sends VALUES (?,?,?)", (rate_id, ip_key, now))
             eligible = self.can_sign_in(db, address) and self.reserve_signup_mail(db, address, ip, now)
             if eligible:
                 db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
@@ -1151,13 +1179,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(400, "request_product")
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                if cancel:
-                    db.execute("DELETE FROM product_requests WHERE email=? AND product=?", (owner, product))
-                else:
-                    if not self.legal_state(db, owner)["accepted"]:
-                        raise RequestError(403, "terms_required")
-                    db.execute("DELETE FROM product_requests WHERE email=? AND product=? AND created<=?",
-                               (owner, product, now - REQUEST_LIFETIME))
+                if not cancel and not self.legal_state(db, owner)["accepted"]:
+                    raise RequestError(403, "terms_required")
+                self.server.remove_requests(db, now, email=owner, product=product, cancel=cancel)
+                if not cancel:
                     db.execute("INSERT INTO product_requests VALUES (?,?,?) ON CONFLICT(email,product) DO NOTHING",
                                (owner, product, now))
         rows = db.execute(

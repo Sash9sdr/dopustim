@@ -5,6 +5,9 @@ from email import policy
 from email.parser import BytesParser
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
+import csv
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import json
 import os
 from pathlib import Path
@@ -245,6 +248,10 @@ def check_public_requests(data, smtp):
         # Periodic cleanup removes expired rows even without another customer request.
         with closing(site.connect()) as db, db:
             rate_cutoff = now - app["LOGIN_RATE_WINDOW"]
+            assert not db.execute("SELECT 1 FROM sends WHERE ip IN ('127.0.0.1','192.0.2.3')").fetchone()
+            db.execute("INSERT INTO sessions VALUES ('expired-session',?,?)", (READER, now))
+            db.execute("INSERT INTO request_removals(subject,removed,reason) VALUES ('old',?,'expired')",
+                       (now - 4 * 366 * 86400,))
             db.execute("INSERT INTO sends VALUES ('old-attempt','192.0.2.1',?)", (rate_cutoff,))
             db.execute("INSERT INTO public_signup_sends VALUES ('old-signup',?)", (rate_cutoff,))
             db.execute("INSERT INTO challenges(id,email,code,link,expires) VALUES (?,?,?,?,?)",
@@ -260,9 +267,32 @@ def check_public_requests(data, smtp):
             assert db.execute("SELECT COUNT(*) FROM sends WHERE sent<=?", (rate_cutoff,)).fetchone()[0] == 0
             assert db.execute("SELECT COUNT(*) FROM public_signup_sends WHERE sent<=?", (rate_cutoff,)).fetchone()[0] == 0
             assert not db.execute("SELECT 1 FROM challenges WHERE id='expired'").fetchone()
+            assert not db.execute("SELECT 1 FROM sessions WHERE token='expired-session'").fetchone()
+            evidence = site.proof("request-removal", READER)
+            assert [tuple(row) for row in db.execute("SELECT subject,reason FROM request_removals")] == [
+                (evidence, "expired")]
             assert db.execute("SELECT COUNT(*) FROM public_signup_sends").fetchone()[0] >= app["SIGNUP_TOTAL"]
         assert len(first.api(requests, book)["requests"]) == 2
         assert first.api(requests + "/cancel", book) == saved
+        assert first.api(requests + "/cancel", book) == saved
+        with closing(site.connect()) as db:
+            assert [tuple(row) for row in db.execute("SELECT subject,reason FROM request_removals ORDER BY id")] == [
+                (evidence, "expired"), (evidence, "cancelled")]
+        export = run_path(str(ROOT / "ops" / "export-request-removals.py"))["export"]
+        output = data / "removed.csv"
+        day = datetime.fromtimestamp(now, ZoneInfo("Asia/Yekaterinburg")).date()
+        assert export(site.database, day, output) == 2
+        assert output.stat().st_mode & 0o077 == 0
+        with output.open(encoding="utf-8-sig") as stream:
+            rows = list(csv.reader(stream, delimiter=";"))
+        assert [row[1] for row in rows[1:]] == [evidence, evidence]
+        assert READER not in output.read_text(encoding="utf-8")
+        try:
+            export(site.database, day, output)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("Overwrote previous evidence")
         closed(first)
         assert first.api("/api/payment", {}, 404) == {"error": "missing"}
         assert mailbox(smtp) == before

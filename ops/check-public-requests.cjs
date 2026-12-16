@@ -40,6 +40,12 @@ async function session(page, email) {
   } else assert.deepEqual(cookies, []);
 }
 
+async function legalLinks(page) {
+  for (const path of ['/privacy', '/cookies', '/terms']) {
+    await expect(page.locator('.account-legal a[href="' + path + '"]')).toBeVisible();
+  }
+}
+
 async function signIn(page, data, email, product) {
   const hint = product ? '/account?request=' + product : '/account';
   if (product) {
@@ -52,9 +58,12 @@ async function signIn(page, data, email, product) {
   await session(page, null);
   assert.equal((await api(page, list)).status, 401);
   assert.equal((await api(page, list, {product:'newspaper'})).status, 401);
+  await legalLinks(page);
+  await expect(page.locator('#account-intro')).toContainText('бесплатный кабинет');
   await page.locator('#customer-email').fill(email);
   await page.getByRole('button', {name:'Получить код', exact:true}).click();
   await page.locator('#customer-code').waitFor();
+  await legalLinks(page);
   const letter = await received(data, email, loginSubject);
   assert.ok(Number.isFinite(Date.parse(letter.date)));
   assert.match(letter.id, /^<[^<>]+@dopustim-story\.ru>$/);
@@ -62,6 +71,7 @@ async function signIn(page, data, email, product) {
   assert.ok(link, 'Sign-in email retains the canonical origin and chosen gift');
   if (product === 'book') {
     await page.goto(link);
+    await legalLinks(page);
     await page.getByRole('button', {name:'Подтвердить вход', exact:true}).click();
   } else {
     const code = /Код для входа: ([0-9]{8})/.exec(letter.text);
@@ -71,6 +81,7 @@ async function signIn(page, data, email, product) {
   }
   await page.getByRole('heading', {name:'Мои заказы', exact:true}).waitFor();
   await session(page, email);
+  await expect(page.locator('a[href="/privacy#account-close"]')).toBeVisible();
   if (product) await expect(page.locator('#request-product')).toHaveValue(product);
 }
 
