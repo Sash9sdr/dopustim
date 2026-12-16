@@ -2,6 +2,7 @@
 // HOROSCOPE_PROVIDER_FIXTURE=1 uses the real non-demo HTTP route with a local synthetic provider;
 // it fails if the application silently substitutes fallback copy. No /api/text-edit interception.
 'use strict';
+const {acceptTermsIfNeeded} = require('./legal-test-helper.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -65,7 +66,7 @@ async function scenario(browser,origin,data,theme) {
     const mail=await requestMail(p,data,email);
     await p.goto(mail.link);
     await p.locator('#account-confirm-link').click();
-    await p.locator('#gift-form').waitFor();
+    await acceptTermsIfNeeded(p, '#gift-form');
     await stepThrough(p);
     const edited=p.waitForResponse(r=>r.url()===origin+'/api/text-edit' && r.request().method()==='POST');
     await p.locator('#gift-build').click();

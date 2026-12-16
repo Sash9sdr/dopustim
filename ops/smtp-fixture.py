@@ -92,7 +92,7 @@ def serve(data):
                               NEWSPAPER_SMTP_PORT=str(receiver.server_address[1]), NEWSPAPER_SMTP_MODE="ssl",
                               NEWSPAPER_SMTP_FROM="orders@example.test", NEWSPAPER_SMTP_USER="",
                               NEWSPAPER_CLAMD_SOCKET="", NEWSPAPER_ADMIN_EMAIL="owner@example.test",
-                              POLZA_API_KEY="")
+                              POLZA_API_KEY="", DOPUSTIM_CREATIVE_PREVIEW="0", DOPUSTIM_PREVIEW_EMAILS="")
             sys.path.insert(0, str(ROOT / "app"))
             app = runpy.run_path(str(ROOT / "app" / "start-site.py"))
             edit_answers = app["edit_answers"]

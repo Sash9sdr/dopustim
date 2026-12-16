@@ -1,3 +1,4 @@
+const {acceptTermsIfNeeded} = require('./legal-test-helper.cjs');
 const assert = require('node:assert/strict');
 const { mkdir, writeFile, mkdtemp } = require('node:fs/promises');
 const { join } = require('node:path');
@@ -59,6 +60,7 @@ async function issue(browser,origin,data,output,theme,kind,dimensions) {
     const mail = await requestMail(page,data,kind+theme+'@example.test');
     await page.locator('#account-code').fill(mail.code);
     await page.locator('#account-code-form button[type=submit]').click();
+    await acceptTermsIfNeeded(page, '#gift-form');
     const review = page.locator('#gift-review');
     const field = page.locator('#gift-field');
     for (let step=0;step<25 && !await review.isVisible();step++) {

@@ -1,4 +1,5 @@
 // Check the two storefront paths with real MIME messages captured by local TLS SMTP.
+const {acceptTermsIfNeeded} = require('./legal-test-helper.cjs');
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
@@ -60,7 +61,7 @@ async function customerOrder(page, origin, data, email, book) {
   await page.locator('#account-code').waitFor();
   await page.locator('#account-code').fill(await mailCode(data, email));
   await page.locator('#account-code-form button[type=submit]').click();
-  await page.locator(book ? '#book-form' : '#gift-form').waitFor();
+  await acceptTermsIfNeeded(page, book ? '#book-form' : '#gift-form');
   await fillQuestionnaire(page, book);
   const route = book ? '/api/book-briefs' : '/api/orders';
   const saved = page.waitForResponse(response =>

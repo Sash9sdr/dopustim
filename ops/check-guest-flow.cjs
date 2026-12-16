@@ -84,6 +84,12 @@ async function scenario(browser, origin, data, book) {
       await page.goto(message.link);
       await page.locator('#account-confirm-link').click();
     }
+    const choice = page.locator('#account-autosave');
+    await choice.waitFor();
+    assert.equal(await choice.isChecked(),false);
+    await choice.check();
+    await page.waitForFunction(()=>window.giftDrafts.enabled());
+    await page.locator('#account-accept-terms').click();
     await page.locator('#'+product+'-form').waitFor();
     assert.ok(page.url().includes(book ? 'chamber-of-secrets' : '/hogwarts/create'));
     await page.goto(entry);

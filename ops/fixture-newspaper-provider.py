@@ -46,6 +46,7 @@ class SyntheticProvider:
 def main():
     data = Path(sys.argv[1])
     os.environ.pop("POLZA_API_KEY", None)
+    os.environ.update(DOPUSTIM_CREATIVE_PREVIEW="0", DOPUSTIM_PREVIEW_EMAILS="")
     os.environ.update(NEWSPAPER_ADMIN_EMAIL="", NEWSPAPER_CLAMD_SOCKET="",
                       NEWSPAPER_SMTP_HOST="localhost.invalid", NEWSPAPER_SMTP_FROM="qa@example.test")
     app = runpy.run_path(str(ROOT / "app" / "start-site.py"))

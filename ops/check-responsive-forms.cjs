@@ -1,6 +1,7 @@
 // Real customer flows in an isolated demo with a disposable .test inbox. Never targets a public site.
 'use strict';
 const fs=require('node:fs/promises'), path=require('node:path');
+const {acceptTermsIfNeeded} = require('./legal-test-helper.cjs');
 const assert=require('node:assert/strict');
 const {withDemo,requestMail,openQuestionnaire}=require('./check-guest-flow.cjs');
 const phase=process.argv[2]||'audit';
@@ -85,7 +86,7 @@ async function run(browser,origin,data){
  const mail=await requestMail(p,data,fixtures.email);
  await inspect(p,'auth-code','#account-dialog',true);
  await p.locator('#account-code').fill(mail.code);await p.locator('#account-code-form button[type=submit]').click();
- await p.locator('#book-form').waitFor();
+ await acceptTermsIfNeeded(p, '#book-form', async button => { await inspect(p,'auth-terms','#account-dialog',true); });
  const account=await ctx.newPage();await account.goto(origin+'/account',{waitUntil:'domcontentloaded',timeout:120000});await account.getByRole('heading',{name:'Мои заказы',exact:true}).waitFor();await inspect(account,'account-empty','#customer-account-root',true);
  const variants=await ctx.newPage();
  for (const key of ['philosophers-stone','prisoner-of-azkaban','goblet-of-fire','order-of-the-phoenix','half-blood-prince','deathly-hallows']){
@@ -138,7 +139,7 @@ async function targeted(browser,origin,data){
  const raw=await lintState(p);const relevant=raw.filter(x=>x.rule===rule&&(x.selector===target||x.selector.includes(target.replace(/^#/,''))));const rect=await p.locator(target).evaluate(e=>{const r=e.getBoundingClientRect(),par=e.parentElement.getBoundingClientRect(),next=e.nextElementSibling?.getBoundingClientRect();return {width:r.width,parentWidth:par.width,pastParent:r.right-par.right,nextLeft:next?.left};});
  await p.screenshot({path:path.join(OUT,id+'-'+w+'.png'),animations:'disabled'});rows.push({id,w,target,rule,relevant,rect});};
  try{await p.goto(origin+'/book?volume=chamber-of-secrets',{waitUntil:'domcontentloaded'});await p.locator('#account-email').waitFor();
- const mail=await requestMail(p,data,fixtures.email);await check('buttons',320,'#account-change','cramped-control');await p.locator('#account-code').fill(mail.code);await p.locator('#account-code-form button[type=submit]').click();await p.locator('#book-form').waitFor();
+ const mail=await requestMail(p,data,fixtures.email);await check('buttons',320,'#account-change','cramped-control');await p.locator('#account-code').fill(mail.code);await p.locator('#account-code-form button[type=submit]').click();await acceptTermsIfNeeded(p, '#book-form');
  await (require('./check-guest-flow.cjs').fillQuestionnaire)(p,true);
  await check('attachment',320,'#book-source-files','content-overflow');await check('answer-label',768,'#book-review-answers > div:nth-of-type(8) > dt','text-overlap');
  await fs.writeFile(path.join(OUT,'focused.json'),JSON.stringify(rows,null,2));console.log('FOCUSED',JSON.stringify(rows.map(r=>({id:r.id,flags:r.relevant.length,rect:r.rect}))));
