@@ -51,6 +51,11 @@ STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT
 PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
 PRIVATE_PREVIEW_ORIGIN = "https://preview.dopustim-story.ru"
 DRAFT_LIFETIME = 30 * 24 * 60 * 60
+REQUEST_LIFETIME = 30 * 24 * 60 * 60
+REQUEST_PRODUCTS = {"newspaper", "book"}
+LOGIN_RATE_WINDOW = 3600
+SIGNUP_PER_IP = 4
+SIGNUP_TOTAL = 40
 NEWSPAPER_PRICE_RUB = 1290
 BOOK_PRICE_RUB = 5780
 LEGAL_TITLES = {
@@ -138,7 +143,18 @@ CREATE TABLE IF NOT EXISTS challenges (
     id TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL, link TEXT NOT NULL,
     expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS challenges_expiry ON challenges(expires);
 CREATE TABLE IF NOT EXISTS sends (email TEXT NOT NULL, ip TEXT NOT NULL, sent INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sends_expiry ON sends(sent);
+CREATE TABLE IF NOT EXISTS public_signup_sends (client TEXT NOT NULL, sent INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS public_signup_sends_expiry ON public_signup_sends(sent);
+CREATE TABLE IF NOT EXISTS product_requests (
+    email TEXT NOT NULL REFERENCES customers(email) ON DELETE CASCADE,
+    product TEXT NOT NULL CHECK (product IN ('newspaper', 'book')),
+    created INTEGER NOT NULL,
+    PRIMARY KEY (email, product)
+);
+CREATE INDEX IF NOT EXISTS product_requests_created ON product_requests(created,email,product);
 CREATE TABLE IF NOT EXISTS voice_usage (
     day INTEGER NOT NULL, client TEXT NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(day, client)
 );
@@ -471,6 +487,21 @@ def email_address(value):
     return value
 
 
+def allowed_emails(variable):
+    """Return exact mailboxes only. A single invalid entry closes the whole list."""
+    try:
+        accounts = {email_address(item) for item in os.environ.get(variable, "").split(",")}
+    except RequestError:
+        return set()
+    for address in accounts:
+        local, domain = address.split("@")
+        if ("*" in address or ".." in local or local.startswith(".") or local.endswith(".")
+                or any(len(label) > 63 or label.startswith("-") or label.endswith("-")
+                       for label in domain.split("."))):
+            return set()
+    return accounts
+
+
 def image_or_pdf(value, signature, limit):
     if not isinstance(value, str) or len(value) > limit:
         raise RequestError(400, "order")
@@ -558,16 +589,39 @@ class SiteServer(ThreadingHTTPServer):
             self.postcards = postcard_demo.DemoPostcards()
         admin = os.environ.get("NEWSPAPER_ADMIN_EMAIL", "").strip()
         self.admin_email = email_address(admin) if admin else None
-        self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
-        # Do not let preview sessions, queued AI jobs or customers cross into the public database.
+        # Only the configured origin is authoritative; never use Host or a request flag.
+        # An incomplete client setup must NOT fall back to the creative preview, even
+        # if its old key, queued jobs and allowlist are present in the environment.
         self.preview_host = not demo and origin == PRIVATE_PREVIEW_ORIGIN
-        self.database = data / ("demo.sqlite3" if demo else "preview.sqlite3" if self.preview_host else "site.sqlite3")
+        client_settings = "DOPUSTIM_CLIENT_ACCESS" in os.environ or "DOPUSTIM_CLIENT_EMAILS" in os.environ
+        client_site = self.preview_host and client_settings
+        self.preview_accounts = allowed_emails("DOPUSTIM_CLIENT_EMAILS" if client_site else "DOPUSTIM_PREVIEW_EMAILS")
+        self.client_access = (client_site and os.environ.get("DOPUSTIM_CLIENT_ACCESS") == "1"
+                              and bool(self.preview_accounts))
+        self.public_site = not demo and origin == PUBLIC_STOREFRONT_ORIGIN
+        public_open = self.public_site and not client_settings
+        # Public requests are not the gift questionnaire, payment or creative modes.
+        self.public_registration = public_open and os.environ.get("DOPUSTIM_PUBLIC_REGISTRATION", "1") == "1"
+        self.public_requests = public_open and os.environ.get("DOPUSTIM_PUBLIC_REQUESTS", "1") == "1"
+        self.creative_preview = (
+            self.preview_host and not client_site and bool(self.preview_accounts) and
+            os.environ.get("DOPUSTIM_CREATIVE_PREVIEW") == "1" and
+            bool(os.environ.get("POLZA_API_KEY", "").strip())
+        )
+        self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
+        # Keep customer records, passkeys, login challenges and queued AI jobs isolated.
+        self.database = data / ("demo.sqlite3" if demo else "client.sqlite3" if client_site else
+                                "preview.sqlite3" if self.preview_host else "site.sqlite3")
         self.inbox = data / "demo-mail"
         if demo:
             self.inbox.mkdir(parents=True, exist_ok=True)
         else:
             self.smtp_host = os.environ["NEWSPAPER_SMTP_HOST"]
             self.sender = email_address(os.environ["NEWSPAPER_SMTP_FROM"])
+            self.smtp_user = os.environ.get("NEWSPAPER_SMTP_USER", "")
+            self.smtp_password = os.environ.get("NEWSPAPER_SMTP_PASSWORD", "")
+            if bool(self.smtp_user) != bool(self.smtp_password):
+                raise ValueError("Configure both SMTP credentials or neither")
             self.smtp_tls = os.environ.get("NEWSPAPER_SMTP_MODE", "ssl")
             if self.smtp_tls not in ("ssl", "starttls"):
                 raise ValueError("NEWSPAPER_SMTP_MODE must be ssl or starttls")
@@ -578,17 +632,6 @@ class SiteServer(ThreadingHTTPServer):
             db.executescript(ADMIN_SCHEMA)
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
-        # Verified test accounts only. No request header or public-site setting enables preview.
-        self.preview_accounts = {value.strip().lower() for value in
-                                 os.environ.get("DOPUSTIM_PREVIEW_EMAILS", "").split(",")}
-        if not all(EMAIL.fullmatch(address) and len(address) <= 254 and "*" not in address
-                   for address in self.preview_accounts):
-            self.preview_accounts.clear()
-        self.creative_preview = (
-            self.preview_host and bool(self.preview_accounts) and
-            os.environ.get("DOPUSTIM_CREATIVE_PREVIEW") == "1" and
-            bool(os.environ.get("POLZA_API_KEY", "").strip())
-        )
         self.polza = Polza(os.environ["POLZA_API_KEY"].strip()) if self.creative_preview else None
         self.login_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="login")
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
@@ -598,6 +641,26 @@ class SiteServer(ThreadingHTTPServer):
         self.videos = VideoQueue(self.connect, self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
+        self.cleanup_at = 0
+        self.service_actions()
+
+    def service_actions(self):
+        if not self.public_site or time.monotonic() < self.cleanup_at:
+            return
+        self.cleanup_at = time.monotonic() + 60
+        now = int(time.time())
+        try:
+            with closing(self.connect()) as db, db:
+                # Expire the request even when its owner never returns to the site.
+                for table, field, limit in (("product_requests", "created", REQUEST_LIFETIME),
+                                            ("public_signup_sends", "sent", LOGIN_RATE_WINDOW),
+                                            ("sends", "sent", LOGIN_RATE_WINDOW),
+                                            ("challenges", "expires", 0)):
+                    if db.execute(f"SELECT 1 FROM {table} WHERE {field}<=? LIMIT 1", (now - limit,)).fetchone():
+                        db.execute(f"DELETE FROM {table} WHERE {field}<=?", (now - limit,))
+        except sqlite3.Error:
+            # Read endpoints still filter by expiry. Retry physical deletion next minute.
+            print("Public data expiry unavailable", file=sys.stderr, flush=True)
 
     @property
     def synthetic_checkout(self):
@@ -607,7 +670,10 @@ class SiteServer(ThreadingHTTPServer):
 
     @property
     def intake_enabled(self):
-        return self.synthetic_checkout or self.creative_preview
+        return self.synthetic_checkout or self.creative_preview or self.client_access
+
+    def private_access(self, address):
+        return (self.creative_preview or self.client_access) and address in self.preview_accounts
 
     def prepare_edition(self, body, *, reserve=None, reserve_horoscope=None):
         if self.creative_preview:
@@ -639,6 +705,8 @@ class SiteServer(ThreadingHTTPServer):
         message["From"] = formataddr(("Допустим,", self.sender))
         message["To"] = address
         message["Subject"] = "Вход в «Допустим,»"
+        message["Date"] = formatdate(localtime=True)
+        message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
         message.set_content(
             f"Код для входа: {code}\n\nИли откройте одноразовую ссылку:\n{link}\n\n"
             "Код и ссылка действуют 15 минут. Если вы не запрашивали вход, письмо можно проигнорировать."
@@ -646,6 +714,8 @@ class SiteServer(ThreadingHTTPServer):
         self.send_mail(message)
 
     def send_mail(self, message):
+        if self.preview_host and not self.private_access(str(message["To"])):
+            raise OSError("Private recipient unavailable")
         context = ssl.create_default_context()
         smtp_class = smtplib.SMTP_SSL if self.smtp_tls == "ssl" else smtplib.SMTP
         options = {"context": context} if self.smtp_tls == "ssl" else {}
@@ -653,8 +723,8 @@ class SiteServer(ThreadingHTTPServer):
         try:
             if self.smtp_tls == "starttls":
                 smtp.starttls(context=context)
-            if os.environ.get("NEWSPAPER_SMTP_USER"):
-                smtp.login(os.environ["NEWSPAPER_SMTP_USER"], os.environ["NEWSPAPER_SMTP_PASSWORD"])
+            if self.smtp_user:
+                smtp.login(self.smtp_user, self.smtp_password)
             try:
                 smtp.send_message(message)
             except (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException):
@@ -834,7 +904,7 @@ class Handler(BaseHTTPRequestHandler):
     def account(self, db, required=False):
         row = db.execute("SELECT email FROM sessions WHERE token=? AND expires>?",
                          (self.session_token(), int(time.time()))).fetchone()
-        if row and self.server.preview_host and row["email"] not in self.server.preview_accounts:
+        if row and self.server.preview_host and not self.server.private_access(row["email"]):
             row = None  # An already authenticated tester may have since been removed.
         if required and not row:
             raise RequestError(401, "login")
@@ -877,7 +947,8 @@ class Handler(BaseHTTPRequestHandler):
             path = "/terms" if action == "terms" else "/account-consent"
             version = state["terms" if action == "terms" else "drafts"]
             if action != "withdraw":
-                if not state["intake"]:
+                if not state["intake"] and not (action == "terms"
+                                                and (self.server.public_registration or self.server.public_requests)):
                     raise RequestError(403, "intake_closed")
                 if request["version"] != version:
                     raise RequestError(409, "legal_version")
@@ -910,10 +981,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def can_sign_in(self, db, address):
         if self.server.preview_host:
-            return self.server.creative_preview and address in self.server.preview_accounts
+            return self.server.private_access(address)
         # Preserve current customers and initial setup for the designated administrator.
-        return (self.server.intake_enabled or address == self.server.admin_email or
+        return (self.server.public_registration or self.server.synthetic_checkout or address == self.server.admin_email or
                 db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone() is not None)
+
+    def reserve_signup_mail(self, db, address, ip, now):
+        # Apply the tighter quota only to unverified addresses on public signup.
+        # Do not let a burst to new addresses deny service to current customers.
+        if (not self.server.public_registration or address == self.server.admin_email
+                or db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone()):
+            return True
+        client = self.server.proof("public-signup-ip", ip)
+        total, own = db.execute(
+            """SELECT COUNT(*),COUNT(CASE WHEN client=? THEN 1 END)
+               FROM public_signup_sends WHERE sent>?""", (client, now - LOGIN_RATE_WINDOW),
+        ).fetchone()
+        if total >= SIGNUP_TOTAL or own >= SIGNUP_PER_IP:
+            return False
+        db.execute("INSERT INTO public_signup_sends VALUES (?,?)", (client, now))
+        return True
 
     def request_login(self, db):
         request = self.body()
@@ -922,6 +1009,9 @@ class Handler(BaseHTTPRequestHandler):
         destination = request.get("returnTo")
         if destination == "account":
             return_path = "/account"
+            product = request.get("requestProduct")
+            if self.server.public_requests and isinstance(product, str) and product in REQUEST_PRODUCTS:
+                return_path += "?" + urlencode({"request": product})
         elif destination == "book":
             return_path = "/book"
             query = {}
@@ -947,7 +1037,7 @@ class Handler(BaseHTTPRequestHandler):
         link_token = secrets.token_urlsafe(32)
         with db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM sends WHERE sent<=?", (now - 3600,))
+            db.execute("DELETE FROM sends WHERE sent<=?", (now - LOGIN_RATE_WINDOW,))
             db.execute("DELETE FROM challenges WHERE expires<=?", (now,))
             # Equal rate limits and public response for known and unknown recipients.
             # Read legacy clear-text rate rows until their one-hour window expires.
@@ -958,7 +1048,7 @@ class Handler(BaseHTTPRequestHandler):
             if (times[0] and now-times[0]<30) or times[1]>=5 or ip_count>=100:
                 raise RequestError(429, "rate")
             db.execute("INSERT INTO sends VALUES (?,?,?)", (rate_id, ip, now))
-            eligible = self.can_sign_in(db, address)
+            eligible = self.can_sign_in(db, address) and self.reserve_signup_mail(db, address, ip, now)
             if eligible:
                 db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
                            (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
@@ -1045,6 +1135,51 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(409, "order_storage_limit")
         if shutil.disk_usage(self.server.database.parent).free < FREE_STORAGE_RESERVE + 2 * size:
             raise RequestError(503, "order_storage_full")
+
+    def product_requests(self, method, path, db):
+        cancel = path == "/api/requests/cancel"
+        if not self.server.public_site or (cancel and method != "POST"):
+            raise RequestError(404, "missing")
+        owner = self.account(db, required=True)
+        now = int(time.time())
+        if method == "POST":
+            if not cancel and not self.server.public_requests:
+                raise RequestError(403, "requests_closed")
+            body = self.body(256)
+            product = body.get("product")
+            if set(body) != {"product"} or not isinstance(product, str) or product not in REQUEST_PRODUCTS:
+                raise RequestError(400, "request_product")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if cancel:
+                    db.execute("DELETE FROM product_requests WHERE email=? AND product=?", (owner, product))
+                else:
+                    if not self.legal_state(db, owner)["accepted"]:
+                        raise RequestError(403, "terms_required")
+                    db.execute("DELETE FROM product_requests WHERE email=? AND product=? AND created<=?",
+                               (owner, product, now - REQUEST_LIFETIME))
+                    db.execute("INSERT INTO product_requests VALUES (?,?,?) ON CONFLICT(email,product) DO NOTHING",
+                               (owner, product, now))
+        rows = db.execute(
+            """SELECT product,created FROM product_requests WHERE email=? AND created>?
+               ORDER BY created DESC,product DESC""", (owner, now - REQUEST_LIFETIME),
+        )
+        self.send_json({"requests": [dict(row) for row in rows]})
+
+    def admin_product_requests(self, db):
+        if not self.server.public_site:
+            raise RequestError(404, "missing")
+        body = self.body(256)
+        page = body.get("page")
+        if set(body) != {"page"} or type(page) is not int or not 0 <= page <= 2147483647 // ADMIN_PAGE_SIZE:
+            raise RequestError(400, "admin_query")
+        rows = db.execute(
+            """SELECT email,product,created FROM product_requests WHERE created>?
+               ORDER BY created DESC,email DESC,product DESC LIMIT ? OFFSET ?""",
+            (int(time.time()) - REQUEST_LIFETIME, ADMIN_PAGE_SIZE + 1, page * ADMIN_PAGE_SIZE),
+        ).fetchall()
+        self.send_json({"requests": [dict(row) for row in rows[:ADMIN_PAGE_SIZE]],
+                        "page": page, "hasMore": len(rows) > ADMIN_PAGE_SIZE})
 
     def submit_book(self, db, owner):
         with self.upload_slot():
@@ -1293,7 +1428,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, method, path, db):
         keys = self.server.admin_keys
-        if not keys:
+        if not keys or (self.server.preview_host and not self.server.private_access(self.server.admin_email)):
             raise RequestError(404, "missing")
         secure = "; Secure" if self.server.secure else ""
         name = "__Host-dopustim_admin" if secure else "dopustim_admin"
@@ -1332,6 +1467,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
+        if (method, path) == ("POST", "/api/admin/requests"):
+            self.admin_product_requests(db)
+            return
         if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer", "/api/admin/order",
                                             "/api/admin/pdf", "/api/admin/brief", "/api/admin/books", "/api/admin/statistics",
                                             "/api/admin/book/update", "/api/admin/book/source", "/api/admin/book/pdf",
@@ -1558,6 +1696,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "missing")
             queue = self.server.videos
             if len(parts)==1 and method=="POST":
+                if queue.provider is None:
+                    raise RequestError(503, "generation_offline")
                 with self.upload_slot():
                     self.send_json(queue.start(parts[0], access, account, self.body(BATCH_LIMIT)))
             elif len(parts)==1 and method=="GET":
@@ -1578,7 +1718,15 @@ class Handler(BaseHTTPRequestHandler):
                 session = {"email": self.account(db), "demo": self.server.synthetic_checkout}
                 if self.server.creative_preview:
                     session["creativePreview"] = True
+                if self.server.client_access or self.server.public_registration:
+                    session["registration"] = True
+                if self.server.client_access:
+                    session["intake"] = True
+                if self.server.public_requests:
+                    session["requests"] = True
                 self.send_json(session)
+            elif path in ("/api/requests", "/api/requests/cancel") and method in ("GET", "POST"):
+                self.product_requests(method, path, db)
             elif (method, path) == ("POST", "/api/login/request"):
                 self.request_login(db)
             elif (method, path) == ("POST", "/api/login/verify"):

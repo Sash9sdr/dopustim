@@ -15,6 +15,56 @@ declare global {
   }
 }
 
+// v1 drafts were shared by a browser, not scoped to an account. Inspect names
+// only; never restore them or infer consent for another account.
+const oldPhotos = 'dopustim.newspaper-draft';
+function oldDraftKeys() {
+  return Object.keys(localStorage).filter(key => key.startsWith('dopustim.newspaper-draft.v1:') ||
+    key === 'dopustim.book-questionnaire.v1' || key.startsWith('dopustim.book-questionnaire.v1:'));
+}
+
+function LegacyDrafts({locked}: {locked: boolean}) {
+  const [present, setPresent] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    let current = true;
+    async function check() {
+      try {
+        if (oldDraftKeys().length || (await indexedDB.databases?.())?.some(db => db.name === oldPhotos)) {
+          if (current) setPresent(true);
+        }
+      } catch { /* Local storage may be disabled. */ }
+    }
+    void check();
+    return () => { current = false; };
+  }, []);
+  async function remove() {
+    if (pending || !window.confirm('Удалить старые черновики и их фотографии для всех пользователей этого браузера? Это действие нельзя отменить. Текущие черновики и заказы останутся.')) return;
+    setPending(true);
+    setNote('');
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(oldPhotos);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject();
+        request.onblocked = () => setNote('Закройте другие вкладки «Допустим,» для завершения удаления.');
+      });
+      for (const key of oldDraftKeys()) localStorage.removeItem(key);
+      setPresent(false);
+      setNote('Старые черновики удалены из этого браузера.');
+    } catch { setNote('Не удалось удалить все старые черновики. Проверьте настройки браузера.'); }
+    finally { setPending(false); }
+  }
+  return <>
+    {present && <div>
+      <p>В этом браузере остались черновики прежней версии. Они не привязаны к аккаунту и не используются.</p>
+      <button className="quiet-link" type="button" disabled={locked || pending} onClick={() => void remove()}>Удалить старые черновики</button>
+    </div>}
+    {note && <p role="status">{note}</p>}
+  </>;
+}
+
 function DraftSettings({locked}: {locked: boolean}) {
   const [status, setStatus] = useState<LegalStatus | null>(null);
   const [choice, setChoice] = useState<boolean | null>(null);
@@ -51,6 +101,112 @@ function DraftSettings({locked}: {locked: boolean}) {
     {status?.intake && <p>Необязательно. При выходе или отключении черновики в этом браузере удаляются. <a href="/account-consent" target="_blank" rel="noopener">Текст согласия</a></p>}
     <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
     {feedback && <p role="status">{feedback}</p>}
+    <LegacyDrafts locked={locked || pending} />
+  </section>;
+}
+
+type Product = 'book' | 'newspaper';
+type GiftRequest = {product: Product; created: number};
+type RequestsResult = {requests: GiftRequest[]};
+type RequestTerms = {scope: string; terms: string; accepted: boolean};
+const requestProducts: Record<Product, string> = {newspaper: 'Персональная газета', book: 'Книга на заказ'};
+const requestProduct = (value: string | null): Product | '' => value === 'book' || value === 'newspaper' ? value : '';
+const requestedProduct = () => requestProduct(new URLSearchParams(location.search).get('request'));
+
+function PublicRequests({enabled, lock, owner}: {enabled: boolean; lock: boolean; owner: string}) {
+  const [requests, setRequests] = useState<GiftRequest[] | null>(null);
+  const [terms, setTerms] = useState<RequestTerms | null>(null);
+  const [agree, setAgree] = useState(false);
+  const [product, setProduct] = useState<Product | ''>(requestedProduct);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const title = useRef<HTMLHeadingElement>(null);
+  const locked = lock || busy;
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    Promise.all([
+      api<RequestsResult>('/requests', undefined, signal),
+      enabled ? api<RequestTerms>('/legal', undefined, signal) : Promise.resolve(null),
+    ]).then(([data, latest]) => {
+      if (!signal.aborted) {
+        setRequests(data.requests);
+        setTerms(latest);
+      }
+    }).catch(reason => {
+      if (!signal.aborted) setError(reason.message === 'login' ? messages.login : 'Не удалось загрузить заявки. Попробуйте ещё раз.');
+    });
+    return () => controller.abort();
+  }, [enabled, refresh]);
+
+  async function change(product: Product, cancel: boolean) {
+    if (locked || (!cancel && (!enabled || !terms || !terms.accepted && !agree))) return;
+    if (cancel && !window.confirm('Отменить заявку? Её удалят из списка.')) return;
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      if (!cancel && terms && !terms.accepted) {
+        const accepted = await api<RequestTerms>('/legal', {scope: terms.scope, action: 'terms', version: terms.terms});
+        setTerms(accepted);
+        setAgree(false);
+      }
+      const result = await api<RequestsResult>(cancel ? '/requests/cancel' : '/requests', {product});
+      setRequests(result.requests);
+      setFeedback(cancel ? 'Заявка отменена.' : 'Заявка принята. Оплаты нет.');
+      title.current?.focus();
+    } catch (reason) {
+      setError(describeError(reason));
+      if (reason instanceof Error && ['legal_version', 'terms_required'].includes(reason.message)) {
+        setTerms(null);
+        setAgree(false);
+        setRefresh(count => count + 1);
+      }
+    } finally { setBusy(false); }
+  }
+
+  if (!enabled && !requests?.length && !feedback) return null;
+  const alreadyRequested = !!product && !!requests?.some(item => item.product === product);
+  return <section className="public-requests" aria-labelledby="request-title" aria-busy={locked || undefined}>
+    <h2 id="request-title" ref={title} tabIndex={-1}>Заявки на подарки</h2>
+    <p id="request-help">Заявка не обязывает покупать. Оплаты нет, заказ не оформляется. Через 30 дней заявка исчезнет из списка, если не отменить её раньше.</p>
+    {enabled && <form className="request-form" aria-describedby="request-help" onSubmit={event => {
+      event.preventDefault();
+      if (product && !alreadyRequested) void change(product, false);
+    }}>
+      <label htmlFor="request-product">Что вас интересует?</label>
+      <select id="request-product" required disabled={locked} value={product}
+        onChange={event => { setProduct(requestProduct(event.currentTarget.value)); setFeedback(''); }}>
+        <option value="">Выберите подарок</option>
+        {Object.entries(requestProducts).map(([value, name]) => <option value={value} key={value}>{name}</option>)}
+      </select>
+      <p>Для заявки используем почту вашего аккаунта: <strong>{owner}</strong>, выбранный подарок и время подачи. <a href="/privacy#gift-requests" target="_blank" rel="noopener">Как храним данные</a></p>
+      {terms && !terms.accepted && <div className="request-terms">
+        <label><input id="request-terms" type="checkbox" required disabled={locked} checked={agree} onChange={event => setAgree(event.currentTarget.checked)} />
+          Принимаю пользовательское соглашение
+        </label>
+        <a href="/terms#gift-requests" target="_blank" rel="noopener">Читать соглашение</a>
+      </div>}
+      <button className="account-primary" type="submit" id="request-submit"
+        disabled={locked || !requests || !terms || !product || alreadyRequested || !terms.accepted && !agree}>
+        Оставить заявку <ArrowRight size={17} aria-hidden />
+      </button>
+      {alreadyRequested && <p>Заявка на этот подарок уже есть в списке ниже.</p>}
+    </form>}
+    {error && <p role="alert" className="account-error">{error}</p>}
+    {error && !requests && <button className="quiet-link" disabled={locked} type="button" onClick={() => {
+      setError(''); setRefresh(count => count + 1);
+    }}>Повторить загрузку</button>}
+    {feedback && <p id="request-note" role="status">{feedback}</p>}
+    {!!requests?.length && <ul id="customer-requests-list" className="customer-requests-list" aria-label="Активные заявки">
+      {requests.map(item => <li key={item.product}>
+        <div><strong>{requestProducts[item.product]}</strong><p>Оставлена {dateFormat.format(item.created * 1000)}</p></div>
+        <button type="button" className="quiet-link" disabled={locked} aria-label={'Отменить заявку: ' + requestProducts[item.product]}
+          onClick={() => void change(item.product, true)}>Отменить заявку</button>
+      </li>)}
+    </ul>}
   </section>;
 }
 
@@ -58,7 +214,12 @@ export default function App() {
   const reduced = useReducedMotion();
   const [email, setEmail] = useState('');
   const [owner, setOwner] = useState<string | null>(null);
-  const [demo, setDemo] = useState(false);
+  const [access, setAccess] = useState<Session | null>(null);
+  const demo = access?.demo === true;
+  const registration = access?.registration === true;
+  const intake = demo || access?.intake === true || access?.creativePreview === true;
+  const requests = access?.requests === true;
+  const product = requestedProduct();
   const [step, setStep] = useState<'email' | 'code' | 'link'>(initialLink ? 'link' : 'email');
   const [link, setLink] = useState(initialLink);
   const [challenge, setChallenge] = useState('');
@@ -95,7 +256,7 @@ export default function App() {
     api<Session>('/session')
       .then(session => {
         if (!current) return;
-        setDemo(session.demo);
+        setAccess(session);
         if (!confirmingLink) setOwner(session.email);
       })
       .catch(() => {
@@ -178,14 +339,14 @@ export default function App() {
     setNote('');
     try {
       const address = email.trim().toLowerCase();
-      const result = await api<{ challenge: string }>('/login/request', { email: address, returnTo: 'account' });
+      const result = await api<{ challenge: string }>('/login/request', { email: address, returnTo: 'account', ...(requests && product ? {requestProduct: product} : {}) });
       const now = Date.now();
       setEmail(address);
       setChallenge(result.challenge);
       setCode('');
       setClock(now);
       setResendAt(now + 30_000);
-      if (resend) setNote('Отправили новый код.');
+      if (resend) setNote('Проверьте почту через минуту.');
       firstView.current = false;
       setStep('code');
     } catch (reason) {
@@ -252,6 +413,7 @@ export default function App() {
         <h1 ref={heading} tabIndex={-1} className="account-heading">Мои заказы</h1>
         <p className="account-email">{owner}</p>
         <DraftSettings locked={busy} />
+        {access && !intake && <PublicRequests key={owner} enabled={requests} lock={busy} owner={owner} />}
         {error && <p role="alert" className="account-error">{error}</p>}
         <section aria-label="Список заказов" aria-busy={!orders && !orderError}>
           {orderError ? (
@@ -269,8 +431,8 @@ export default function App() {
             <div className="orders-empty">
               <BookOpen size={29} aria-hidden />
               <h2>Заказов пока нет</h2>
-              <p>Здесь хранятся книги и сохранённые газеты.</p>
-              <a className="account-primary" href="/#gifts">Выбрать подарок <ArrowRight size={17} aria-hidden /></a>
+              <p>{intake ? 'Здесь хранятся книги и сохранённые газеты.' : requests ? 'Заявки можно оставить выше. Готовые подарки появятся в этом разделе, когда заработают заказы.' : 'Новые заказы пока не принимаем. Можно посмотреть примеры книг и газет.'}</p>
+              <a className="account-primary" href="/#gifts">{intake ? 'Выбрать подарок' : 'Смотреть примеры'} <ArrowRight size={17} aria-hidden /></a>
             </div>
           )}
         </section>
@@ -295,11 +457,16 @@ export default function App() {
               transition={{ duration: 0.8, ease: 'easeOut' }}
             >
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
+              {requests && product && <p className="account-request-purpose">Заявка: {requestProducts[product]}</p>}
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
-                  : codeStep ? <>Код для входа придёт на <strong>{email}</strong>.</>
+                  : codeStep ? <>Проверьте почту <strong>{email}</strong>. Введите код или перейдите по ссылке из письма.</>
                   : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
-                  : 'Пришлём код для входа и доступа к заказам.'}
+                  : !access ? 'Для входа нужен доступ к вашей почте.'
+                  : requests && product ? 'Подтвердите почту, чтобы оставить заявку. Оплаты нет.'
+                  : registration && !intake ? 'Вход и регистрация по почте. Подтвердите адрес кодом или ссылкой из письма.'
+                  : registration || access.creativePreview ? 'Вход по приглашению. Укажите адрес, для которого открыт доступ.'
+                  : 'Если у вас уже есть кабинет, укажите почту для входа. Регистрация пока закрыта.'}
               </p>
               {step === 'email' ? (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={event => {
@@ -328,7 +495,7 @@ export default function App() {
                   {error && <p role="alert" className="account-error">{error}</p>}
                   {note && <p role="status" className="form-hint">{note}</p>}
                   <button className="account-primary" type="submit" disabled={busy || codeStep && code.length !== 8}>
-                    {busy ? 'Подождите…' : 'Войти'} <ArrowRight size={18} aria-hidden />
+                    {busy ? 'Подождите…' : isLink && requests ? 'Подтвердить вход' : 'Войти'} <ArrowRight size={18} aria-hidden />
                   </button>
                   <div className="form-tools">
                     <button className="quiet-link" type="button" onClick={resetForm} disabled={busy}>
@@ -353,7 +520,7 @@ export default function App() {
   );
 }
 
-type Session = { email: string | null; demo: boolean };
+type Session = { email: string | null; demo: boolean; registration?: boolean; intake?: boolean; creativePreview?: boolean; requests?: boolean };
 type BookBrief = { id: string; hero: string; volume: string; created: number; status: string };
 type SavedIssue = { id: string; title: string; created: number };
 type CustomerOrder = { id: string; title: string; kind: 'book' | 'paper'; created: number; status: string; href: string };
@@ -371,6 +538,10 @@ const bookStatuses: Record<string, string> = { new: 'Новый', in_progress: '
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 const messages: Record<string, string> = {
   email: 'Проверьте адрес электронной почты.',
+  legal_version: 'Соглашение обновилось. Прочитайте новую редакцию.',
+  terms_required: 'Чтобы оставить заявку, примите действующее соглашение.',
+  requests_closed: 'Приём заявок временно недоступен. Сохранённые заявки можно отменить.',
+  request_product: 'Выберите подарок из списка.',
   demo_email: 'Для тестового входа используйте адрес с окончанием .test.',
   proof: 'Код или ссылка не подошли. Проверьте письмо или запросите новый код.',
   rate: 'Слишком много запросов. Попробуйте немного позже.',
