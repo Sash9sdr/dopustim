@@ -1,5 +1,6 @@
 // Run against the loopback storefront demo. All samples and forms are read-only here.
 'use strict';
+const {acceptTermsIfNeeded} = require('./legal-test-helper.cjs');
 const assert = require('node:assert/strict');
 const { withDemo, requestMail } = require('./check-guest-flow.cjs');
 
@@ -81,7 +82,7 @@ async function run(browser, origin, data) {
       await page.locator('#account-code').fill(letter.code);
       await page.locator('#account-code-form button[type=submit]').click();
     }
-    await page.locator('#gift-form').waitFor();
+    await acceptTermsIfNeeded(page, '#gift-form');
     assert.equal(await page.locator('#gift-workspace').getAttribute('data-theme'), String(['christmas','soviet-new-year','hogwarts'].indexOf(style)));
     console.log(style, '4 pages, arrows, zoom, selected form');
   }

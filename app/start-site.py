@@ -49,10 +49,15 @@ STOREFRONT_NAME = re.compile(r"[a-f0-9]{64}\.(" + "|".join(STOREFRONT_MIME) + ")
 STOREFRONT_PREFIX = "/assets/storefront/"
 STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT_NAME.pattern.encode() + rb")(?![A-Za-z0-9_.-])")
 PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
+PRIVATE_PREVIEW_ORIGIN = "https://preview.dopustim-story.ru"
+DRAFT_LIFETIME = 30 * 24 * 60 * 60
 NEWSPAPER_PRICE_RUB = 1290
 BOOK_PRICE_RUB = 5780
 LEGAL_TITLES = {
     "/oferta": "Публичная оферта",
+    "/terms": "Пользовательское соглашение сайта",
+    "/cookies": "Cookie и данные браузера",
+    "/account-consent": "Согласие на сохранение черновика",
     "/privacy": "Политика обработки персональных данных",
     "/consent": "Согласия на обработку данных",
     "/contacts": "Реквизиты и контакты",
@@ -116,6 +121,15 @@ SUBTITLE_CREDIT = re.compile(
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS legal_documents (
+    version TEXT PRIMARY KEY, path TEXT NOT NULL, document BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS legal_events (
+    id INTEGER PRIMARY KEY, subject TEXT NOT NULL, action TEXT NOT NULL,
+    version TEXT NOT NULL REFERENCES legal_documents(version),
+    recorded INTEGER NOT NULL, receipt TEXT
+);
+CREATE INDEX IF NOT EXISTS legal_subject ON legal_events(subject, id);
 CREATE TABLE IF NOT EXISTS customers (email TEXT PRIMARY KEY, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES customers(email), expires INTEGER NOT NULL
@@ -396,7 +410,11 @@ def site_templates():
         page = page.replace(b"<!-- " + sample + b" -->", content)
     picker, page = extract_template(page, b"gift-picker-template")
     shelf, page = extract_template(page, b"bookshelf-template")
+    draft_tools, page = extract_template(page, b"draft-tools")
+    page = page.replace(b"<!-- draft-tools -->", draft_tools)
     customer, page = extract_template(page, b"customer-account-template")
+    marker = b"<!-- customer-account-body -->"
+    customer = customer.replace(marker, marker + draft_tools)
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
@@ -541,7 +559,9 @@ class SiteServer(ThreadingHTTPServer):
         admin = os.environ.get("NEWSPAPER_ADMIN_EMAIL", "").strip()
         self.admin_email = email_address(admin) if admin else None
         self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
-        self.database = data / ("demo.sqlite3" if demo else "site.sqlite3")
+        # Do not let preview sessions, queued AI jobs or customers cross into the public database.
+        self.preview_host = not demo and origin == PRIVATE_PREVIEW_ORIGIN
+        self.database = data / ("demo.sqlite3" if demo else "preview.sqlite3" if self.preview_host else "site.sqlite3")
         self.inbox = data / "demo-mail"
         if demo:
             self.inbox.mkdir(parents=True, exist_ok=True)
@@ -558,9 +578,14 @@ class SiteServer(ThreadingHTTPServer):
             db.executescript(ADMIN_SCHEMA)
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
-        # Private, password-protected test site only. A key alone must not open intake.
+        # Verified test accounts only. No request header or public-site setting enables preview.
+        self.preview_accounts = {value.strip().lower() for value in
+                                 os.environ.get("DOPUSTIM_PREVIEW_EMAILS", "").split(",")}
+        if not all(EMAIL.fullmatch(address) and len(address) <= 254 and "*" not in address
+                   for address in self.preview_accounts):
+            self.preview_accounts.clear()
         self.creative_preview = (
-            not demo and origin == PUBLIC_STOREFRONT_ORIGIN and
+            self.preview_host and bool(self.preview_accounts) and
             os.environ.get("DOPUSTIM_CREATIVE_PREVIEW") == "1" and
             bool(os.environ.get("POLZA_API_KEY", "").strip())
         )
@@ -809,6 +834,8 @@ class Handler(BaseHTTPRequestHandler):
     def account(self, db, required=False):
         row = db.execute("SELECT email FROM sessions WHERE token=? AND expires>?",
                          (self.session_token(), int(time.time()))).fetchone()
+        if row and self.server.preview_host and row["email"] not in self.server.preview_accounts:
+            row = None  # An already authenticated tester may have since been removed.
         if required and not row:
             raise RequestError(401, "login")
         return row["email"] if row else None
@@ -816,6 +843,60 @@ class Handler(BaseHTTPRequestHandler):
     def require_customer(self):
         with closing(self.server.connect()) as db:
             return self.account(db, required=True)
+
+    def legal_state(self, db, address):
+        subject = self.server.proof("legal", address)
+        pages = site_templates()[6]
+        terms = sha256(pages["/terms"]).hexdigest()
+        drafts = sha256(pages["/account-consent"]).hexdigest()
+        accepted = db.execute(
+            "SELECT 1 FROM legal_events WHERE subject=? AND action='terms' AND version=? LIMIT 1",
+            (subject, terms)).fetchone()
+        last = db.execute(
+            "SELECT * FROM legal_events WHERE subject=? AND action IN ('allow','withdraw') ORDER BY id DESC LIMIT 1",
+            (subject,)).fetchone()
+        remaining = last["recorded"] + DRAFT_LIFETIME if last and last["action"] == "allow" else 0
+        active = last if remaining > time.time() else None
+        return {"scope": subject, "intake": self.server.intake_enabled,
+                "terms": terms, "accepted": bool(accepted), "drafts": drafts,
+                "receipt": active["receipt"] if active and active["version"] == drafts else None,
+                "expires": remaining if active else 0}
+
+    def legal_choice(self, db):
+        account = self.account(db, required=True)
+        request = self.body(1024)
+        action = request.get("action")
+        if action not in ("terms", "allow", "withdraw") or set(request) != {"action", "scope", "version"}:
+            raise RequestError(400, "legal_choice")
+        now = int(time.time())
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            state = self.legal_state(db, account)
+            if request["scope"] != state["scope"]:
+                raise RequestError(409, "account_changed")
+            path = "/terms" if action == "terms" else "/account-consent"
+            version = state["terms" if action == "terms" else "drafts"]
+            if action != "withdraw":
+                if not state["intake"]:
+                    raise RequestError(403, "intake_closed")
+                if request["version"] != version:
+                    raise RequestError(409, "legal_version")
+            # No choice stores email, IP, cookie, device fingerprint or questionnaire.
+            # Repeated clicks cannot silently extend the authorisation.
+            if ((action == "terms" and not state["accepted"]) or
+                    (action == "allow" and not state["receipt"]) or
+                    (action == "withdraw" and state["expires"])):
+                if action == "allow" and db.execute(
+                        "SELECT COUNT(*) FROM legal_events WHERE subject=? AND action='allow' AND recorded>?",
+                        (state["scope"], now - 3600)).fetchone()[0] >= 20:
+                    raise RequestError(429, "choices_rate")
+                db.execute("INSERT OR IGNORE INTO legal_documents VALUES (?,?,?)",
+                           (version, path, site_templates()[6][path]))
+                db.execute("INSERT INTO legal_events(subject,action,version,recorded,receipt) VALUES (?,?,?,?,?)",
+                           (state["scope"], action, version, now,
+                            secrets.token_urlsafe(16) if action == "allow" else state["receipt"]))
+            state = self.legal_state(db, account)
+        self.send_json(state)
 
     def client_ip(self):
         peer = ip_address(self.client_address[0])
@@ -828,6 +909,8 @@ class Handler(BaseHTTPRequestHandler):
         return str(peer)
 
     def can_sign_in(self, db, address):
+        if self.server.preview_host:
+            return self.server.creative_preview and address in self.server.preview_accounts
         # Preserve current customers and initial setup for the designated administrator.
         return (self.server.intake_enabled or address == self.server.admin_email or
                 db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone() is not None)
@@ -1448,12 +1531,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
-        if method == "POST" and not self.server.intake_enabled and (
+        if method == "POST" and (
                 path in {"/api/orders", "/api/book-briefs", "/api/text-edit", "/api/voice/transcribe"}
                 or path.startswith(("/api/book-briefs/", "/api/orders/", "/api/photo-generations/"))):
             # Reject before parsing questionnaires, files, voice or other personal material.
-            self.close_connection = True
-            raise RequestError(403, "intake_closed")
+            if not self.server.intake_enabled:
+                raise RequestError(403, "intake_closed")
+            with closing(self.server.connect()) as db:
+                if not self.legal_state(db, self.account(db, required=True))["accepted"]:
+                    raise RequestError(403, "terms_required")
         if method == "POST" and path == "/api/text-edit":
             account = self.require_customer()
             self.send_json(self.server.prepare_edition(
@@ -1484,6 +1570,10 @@ class Handler(BaseHTTPRequestHandler):
         with closing(self.server.connect()) as db:
             if path in ("/admin", "/admin/") or path.startswith("/api/admin/"):
                 self.admin(method, path, db)
+            elif (method, path) == ("GET", "/api/legal"):
+                self.send_json(self.legal_state(db, self.account(db, required=True)))
+            elif (method, path) == ("POST", "/api/legal"):
+                self.legal_choice(db)
             elif (method, path) == ("GET", "/api/session"):
                 session = {"email": self.account(db), "demo": self.server.synthetic_checkout}
                 if self.server.creative_preview:

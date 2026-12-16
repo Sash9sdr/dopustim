@@ -97,7 +97,16 @@ def check():
     with TemporaryDirectory(prefix="creative-preview-") as data, patch.dict(os.environ, DOPUSTIM_CREATIVE_PREVIEW="1"):
         # Never construct a real provider or use an external mailbox in the test.
         with patch.dict(app["SiteServer"].__init__.__globals__, Polza=lambda key: object()):
-            with IsolatedSite(0, Path(data), app["PUBLIC_STOREFRONT_ORIGIN"], False) as server:
+            for host, testers in (("PUBLIC_STOREFRONT_ORIGIN", unknown),
+                                  ("PRIVATE_PREVIEW_ORIGIN", ""),
+                                  ("PRIVATE_PREVIEW_ORIGIN", "*@example.test")):
+                with patch.dict(os.environ, DOPUSTIM_PREVIEW_EMAILS=testers), IsolatedSite(
+                        0, Path(data), app[host], False) as server:
+                    assert not server.creative_preview and not server.intake_enabled
+                    assert server.polza is None and server.videos.provider is None
+            with patch.dict(os.environ, DOPUSTIM_PREVIEW_EMAILS=unknown), IsolatedSite(
+                    0, Path(data), app["PRIVATE_PREVIEW_ORIGIN"], False) as server:
+                assert server.database.name == "preview.sqlite3"
                 assert server.creative_preview and server.intake_enabled and not server.synthetic_checkout
                 assert server.videos.provider is server.polza and server.polza is not None
                 server.host_header = "127.0.0.1:" + str(server.server_port)
@@ -111,11 +120,21 @@ def check():
                     assert state == {"email": None, "demo": False, "creativePreview": True}
                     for endpoint in ("orders", "book-briefs", "text-edit", "voice/transcribe"):
                         assert api(client, origin, "/api/" + endpoint, {}, 401) == {"error": "login"}
+                    with closing(server.connect()) as db, db:
+                        db.execute("INSERT INTO customers VALUES (?,?)", (known, now))
+                    api(client, origin, "/api/login/request", {"email": known})
+                    assert letters.empty()  # An existing record cannot bypass the allowlist.
                     ticket = api(client, origin, "/api/login/request", {"email": unknown})
                     address, code = letters.get(timeout=3)
                     assert address == unknown
                     assert api(client, origin, "/api/login/verify", {**ticket, "code": code}) == {"email": unknown}
                     assert api(client, origin, "/api/session")["email"] == unknown
+                    assert api(client, origin, "/api/text-edit", {}, 403) == {"error": "terms_required"}
+                    state = api(client, origin, "/api/legal")
+                    assert api(client, origin, "/api/legal", {"action": "terms", "version": state["terms"],
+                                                               "scope": state["scope"]})["accepted"]
+                    server.preview_accounts.clear()
+                    assert api(client, origin, "/api/text-edit", {}, 401) == {"error": "login"}
                 finally:
                     server.shutdown()
                     runner.join()

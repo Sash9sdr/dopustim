@@ -75,6 +75,42 @@ def login(client, origin, data, email, return_to=None, volume=None):
         return_path += "?volume=" + volume
     assert message["link"].startswith(origin + return_path + "#/login/")
     assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
+    state = api(client, origin, "/api/legal")
+    if not state["accepted"]:
+        assert state["receipt"] is None
+        for endpoint in ("orders", "book-briefs", "photo-generations/" + uuid4().hex,
+                         "text-edit", "voice/transcribe"):
+            assert api(client, origin, "/api/" + endpoint, {}, 403) == {"error": "terms_required"}
+        choice = {"action": "terms", "scope": state["scope"], "version": state["terms"]}
+        assert api(client, origin, "/api/legal", {**choice, "version": "old"}, 409) == {"error": "legal_version"}
+        assert api(client, origin, "/api/legal", {**choice, "scope": "wrong"}, 409) == {"error": "account_changed"}
+        assert api(client, origin, "/api/legal", choice)["accepted"]
+        assert api(client, origin, "/api/legal", choice)["receipt"] is None
+
+
+
+def check_legal_receipts(origin, data, customer):
+    state = api(customer, origin, "/api/legal")
+    assert state["accepted"] and not state["receipt"]
+    for path, key in [("/terms", "terms"), ("/account-consent", "drafts")]:
+        with urlopen(origin + path, timeout=5) as response:
+            assert sha256(response.read()).hexdigest() == state[key]
+    choice = {"scope": state["scope"], "action": "allow", "version": state["drafts"]}
+    assert api(customer, origin, "/api/legal", {**choice, "version": state["terms"]}, 409) == {"error": "legal_version"}
+    enabled = api(customer, origin, "/api/legal", choice)
+    assert enabled["receipt"] and 0 < enabled["expires"] - time.time() <= 30*24*60*60
+    assert api(customer, origin, "/api/legal", choice) == enabled
+    # The current version must not be a prerequisite to withdrawing an earlier grant.
+    withdrawn = api(customer, origin, "/api/legal", {**choice, "action": "withdraw", "version": "old"})
+    assert not withdrawn["receipt"] and withdrawn["accepted"]
+    with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db:
+        events = db.execute("SELECT action,version,receipt FROM legal_events WHERE subject=? ORDER BY id",
+                            (state["scope"],)).fetchall()
+        assert events == [("terms", state["terms"], None), ("allow", state["drafts"], enabled["receipt"]),
+                          ("withdraw", state["drafts"], enabled["receipt"])]
+        assert db.execute("SELECT COUNT(*) FROM legal_documents").fetchone()[0] == 2
+        for version, document in db.execute("SELECT version, document FROM legal_documents"):
+            assert sha256(document).hexdigest() == version
 
 
 def check_ai_access(origin, customer):
@@ -364,7 +400,7 @@ def check_release():
                 section_order = [page.index(marker) for marker in home_sections]
                 assert section_order == sorted(section_order)
                 assert 'href="/account"' in page
-                assert all(f'href="{path}"' in page for path in ("/oferta", "/privacy", "/consent", "/contacts"))
+                assert all(f'href="{path}"' in page for path in ("/oferta", "/privacy", "/consent", "/contacts", "/cookies", "/terms"))
                 assert 'id="storefront"' not in page
                 assert 'id="customer-account-template"' not in page
             with urlopen(origin + "/account", timeout=5) as response:
@@ -378,6 +414,8 @@ def check_release():
                 security = response.headers["Content-Security-Policy"]
                 assert "connect-src 'self'" in security and "font-src 'self' data:" in security
             legal = {
+                "/terms": ("Пользовательское соглашение сайта", "Вход и материалы"),
+                "/cookies": ("Cookie и данные браузера", "newspaper_session"),
                 "/oferta": ("Публичная оферта", "пяти календарных дней"),
                 "/privacy": ("Политика обработки персональных данных", "Polza.ai"),
                 "/consent": ("Согласия на обработку данных", "Использование изображения"),
@@ -390,7 +428,11 @@ def check_release():
                     assert "default-src 'none'" in response.headers["Content-Security-Policy"]
                     assert f"<h1>{title}</h1>" in page and content.lower() in page.lower()
                     assert f'href="{path}" aria-current="page"' in page
-                    assert 'mailto:noreply@dopustim-story.ru' in page and 'gmail.com' not in page.lower()
+                    assert 'gmail.com' not in page.lower()
+                    if path in ("/cookies", "/terms"):
+                        assert 'href="/contacts"' in page
+                    else:
+                        assert 'mailto:noreply@dopustim-story.ru' in page
                     if path == "/contacts":
                         assert 'id="post"' in page and "10:00 до 19:00" in page and "МСК+2" in page
                     if path == "/oferta":
@@ -430,6 +472,7 @@ def check_release():
                 pinned.execute("BEGIN")
                 pinned.execute("SELECT COUNT(*) FROM orders").fetchone()
                 book_customer, book_id = check_books(origin, data)
+                check_legal_receipts(origin, data, book_customer)
                 check_ai_access(origin, book_customer)
                 before = check_admin(origin, data, book_customer, book_id)
                 check_backup(data, book_id, book_customer, before)

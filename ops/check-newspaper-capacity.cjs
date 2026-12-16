@@ -1,6 +1,7 @@
 // Stress the actual print renderer and saved-order API without real records or AI.
 // Run from the repository root with the same dependencies as check-photo-layout.cjs.
 'use strict';
+const {acceptTermsByApi} = require('./legal-test-helper.cjs');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
@@ -72,6 +73,7 @@ withDemo(async (browser,origin,data)=>{
     const mail=join(data,'demo-mail');
     const {code}=JSON.parse(await fs.readFile(join(mail,(await fs.readdir(mail))[0]),'utf8'));
     assert.equal((await login('verify',{challenge,code})).email,owner);
+    await acceptTermsByApi(page);
     const themes=process.argv.slice(2);
     for (const theme of themes.length?themes:styles) {
       const index=styles.indexOf(theme);

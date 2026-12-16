@@ -3,6 +3,57 @@ import { createRoot } from 'react-dom/client';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ArrowRight, BookOpen, LogOut, Mail, Newspaper, Pause, Play } from 'lucide-react';
 
+type LegalStatus = {intake: boolean; expires: number};
+declare global {
+  interface Window {
+    giftDrafts: {
+      sync(): Promise<LegalStatus>;
+      enabled(): boolean;
+      logout(): void;
+      choose(action: 'allow' | 'withdraw'): Promise<LegalStatus>;
+    };
+  }
+}
+
+function DraftSettings({locked}: {locked: boolean}) {
+  const [status, setStatus] = useState<LegalStatus | null>(null);
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const pending = choice !== null;
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    let alive = true;
+    window.giftDrafts.sync().then(state => {
+      if (alive) setStatus(state);
+    }).catch(() => {
+      if (alive) setFeedback('Настройки черновиков недоступны. Обновите страницу.');
+    });
+    return () => { alive = false; };
+  }, []);
+  async function change(allow: boolean) {
+    setChoice(allow);
+    setFeedback('');
+    try {
+      setStatus(await window.giftDrafts.choose(allow ? 'allow' : 'withdraw'));
+      setFeedback(allow ? 'Автосохранение включено.' : 'Автосохранение отключено. Черновики на этом устройстве удалены.');
+    } catch {
+      setFeedback('Не удалось подтвердить выбор. Проверьте настройки браузера и обновите страницу.');
+    } finally { setChoice(null); }
+  }
+  const enabled = !!status && window.giftDrafts.enabled();
+  return <section className="draft-settings" aria-label="Черновики">
+    {status?.intake && <label>
+      <input type="checkbox" id="customer-autosave" autoComplete="off" disabled={locked || pending} checked={choice ?? enabled}
+        onChange={event => void change(event.currentTarget.checked)} />
+      Даю согласие сохранять черновики на этом устройстве до 30 дней
+    </label>}
+    {status && status.expires > 0 && !enabled && <button className="quiet-link" type="button" disabled={locked || pending}
+      onClick={() => void change(false)}>Отозвать согласие на автосохранение</button>}
+    {status?.intake && <p>Необязательно. При выходе или отключении черновики в этом браузере удаляются. <a href="/account-consent" target="_blank" rel="noopener">Текст согласия</a></p>}
+    <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
+    {feedback && <p role="status">{feedback}</p>}
+  </section>;
+}
+
 export default function App() {
   const reduced = useReducedMotion();
   const [email, setEmail] = useState('');
@@ -176,6 +227,8 @@ export default function App() {
     setBusy(true);
     setError('');
     try {
+      await window.giftDrafts.sync().catch(() => {});
+      window.giftDrafts.logout();
       await api('/logout', {});
       setOwner(null);
       setOrders(null);
@@ -198,6 +251,7 @@ export default function App() {
       <motion.div className="dashboard-body" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
         <h1 ref={heading} tabIndex={-1} className="account-heading">Мои заказы</h1>
         <p className="account-email">{owner}</p>
+        <DraftSettings locked={busy} />
         {error && <p role="alert" className="account-error">{error}</p>}
         <section aria-label="Список заказов" aria-busy={!orders && !orderError}>
           {orderError ? (
@@ -259,7 +313,11 @@ export default function App() {
                   <button className="account-primary" type="submit" disabled={busy}>
                     {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
                   </button>
-                  <a className="quiet-link w-fit" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
+                  <div className="account-legal">
+                    <a className="quiet-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
+                    <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
+                    <a className="quiet-link" href="/terms" target="_blank" rel="noopener">Соглашение</a>
+                  </div>
                 </form>
               ) : (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={verify}>
