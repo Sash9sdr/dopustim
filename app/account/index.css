@@ -319,3 +319,19 @@
 .draft-settings input { accent-color: #5b0111; width: 21px; height: 21px; flex: 0 0 21px; appearance: auto; }
 .draft-settings p { margin: 4px 0; color: var(--account-muted); }
 .draft-settings p a { text-decoration: underline; text-underline-offset: .15em; }
+
+/* A request is not a paid order. Keep the two blocks distinct on every width. */
+.account-request-purpose { color: var(--account-gold); margin-block: 8px; overflow-wrap:anywhere; }
+.public-requests { border: 1px solid #584235; border-radius: 14px; padding: clamp(12px,3vw,24px); margin-block: 16px 32px; overflow-wrap:anywhere; }
+.public-requests h2 { font: 600 1.35rem / 1.2 var(--serif,serif); color: var(--account-ink); margin-block: 0 8px; }
+.public-requests p { color: var(--account-muted); line-height: 1.45; }
+.request-form { display: grid; justify-items:start; gap: 8px; margin-block: 12px 0; }
+.request-form select { min-height:44px; font:inherit; border: 1px solid #9a7c65; border-radius:8px; color:var(--account-ink); background:#2e201b; padding-inline:10px; max-width:100%; }
+.request-form input { accent-color:var(--account-gold); inline-size:21px; block-size:21px; flex:0 0 21px; appearance:auto; }
+.request-terms label { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
+.public-requests a { text-decoration:underline; text-underline-offset:.15em; display:inline-block; padding-block:8px; }
+.public-requests .quiet-link { min-height:44px; text-align:left; }
+.public-requests :is(button,input,select,a):focus-visible { outline:2px solid var(--account-gold); outline-offset:3px; }
+.public-requests #request-note { margin-block:12px; }
+.customer-requests-list { margin-top:12px; border-top: 1px solid #584235; }
+.customer-requests-list li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom: 1px solid #584235; padding-block:8px; }
