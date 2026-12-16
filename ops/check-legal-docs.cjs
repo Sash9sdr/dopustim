@@ -46,6 +46,22 @@ const shots = '.local-data/responsive-audit/legal-dec16/' + stage;
         });
         assert.ok(d.scroll <= d.width + 1, path + ' overflow @ ' + width);
         assert.ok(d.navWidth > 0);
+        if (stage === 'after' && (path === '/oferta' || path === '/privacy')) {
+          const table = page.locator('.legal-table');
+          assert.ok(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1), path + ' table @ ' + width);
+          if (path === '/oferta') {
+            const prices = table.locator('tbody td:nth-child(2)');
+            assert.equal(await prices.count(), 2);
+            const singleLine = await prices.evaluateAll(cells => cells.every(cell => {
+              // The mobile column label may occupy its own line above the amount.
+              const amount = document.createRange();
+              amount.selectNodeContents(cell.lastChild);
+              const lines = new Set([...amount.getClientRects()].map(r => Math.round(r.y)));
+              return lines.size === 1 && cell.scrollWidth <= cell.clientWidth + 1;
+            }));
+            assert.ok(singleLine, 'Price must fit on one line @ ' + width);
+          }
+        }
         if (path !== '/account-consent') assert.equal(d.pageActive, path);
         if ([320,390,1440].includes(width)) {
           await page.screenshot({path:shots + '/' + path.slice(1) + '-' + width + '.png'});
