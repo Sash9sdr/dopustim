@@ -2090,8 +2090,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   .hero-actions {display:flex;align-items:center;gap:clamp(20px,2.15vw,36px);margin-top:clamp(22px,2.35vw,42px)}
   .home-action {display:inline-flex;align-items:center;gap:24px;padding:0 1.55em;min-height:3.38em;background:var(--red);color:#fff7e6;border-radius:4em;font-size:clamp(1rem,1.22vw,1.24rem);font-weight:550;transition:background .25s}
   .home-action svg {transition:transform .5s var(--ease)}
-  #public-requests-note { margin: 0 0 1.5em; max-width: 46ch; line-height: 1.5; }
-  #gifts :is(.gift-price,.gift-details)[hidden] { display:none !important; }
+  #public-requests-note { margin: 0 auto 1.5em; max-width: 60ch; line-height: 1.5; text-align:center; text-wrap:balance }
+  .fulfillment {margin:clamp(24px,4vw,48px) auto 0;padding-block:24px 12px;border-block:1px solid var(--line);line-height:1.55}
+  .fulfillment h3 {font-size:clamp(1.25rem,2vw,1.65rem);letter-spacing:-.03em}
+  .fulfillment p {max-width:76ch;margin-block:8px;color:#60352e}
+  .fulfillment nav {display:flex;flex-wrap:wrap;gap:0 24px}
+  .fulfillment a {display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:4px}
   .read-example {display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:510;font-size:clamp(.94rem,1.12vw,1.16rem)}
   .read-example svg {width:18px;transition:transform .4s var(--ease)}
   .signature {
@@ -2662,7 +2666,7 @@ html:has(.sample-view[open]) {overflow:hidden}
   </script>
   <section id="gifts" class="home-choices wrap" aria-labelledby="gifts-title" tabindex="-1">
     <h2 class="home-section-title" id="gifts-title">Выберите <em>подарок</em></h2>
-  <p id="public-requests-note" hidden>Можно оставить заявку на газету или книгу. Это бесплатно и не обязывает делать заказ.</p>
+  <p id="public-requests-note" hidden>Цены указаны за готовые издания. Продажи пока закрыты. Оставить заявку можно бесплатно и без обязательства купить.</p>
       <div class="gift-options">
       <article class="showpiece" aria-labelledby="newspaper-name">
         <a class="gift-preview" href="/newspaper#/issue/christmas" data-sample="newspaper" aria-haspopup="dialog">
@@ -2752,6 +2756,15 @@ html:has(.sample-view[open]) {overflow:hidden}
         </div>
       </a>
       <!-- postcard-demo:end -->
+    </div>
+    <div class="fulfillment">
+      <h3>Как получить заказ после открытия продаж</h3>
+      <p>После оплаты и получения анкеты со всеми материалами мы подготовим газету в течение 24 часов или книгу в течение пяти календарных дней. Для книги срок считаем со следующего дня.</p>
+      <p>Когда издание будет готово, мы пришлём уведомление на почту. Войдите в личный кабинет с адресом, указанным при заказе, и скачайте PDF. Газету можно будет читать и онлайн, а к книге мы добавим подарочную ссылку с анимацией. Печать и доставка на бумаге в стоимость не входят.</p>
+      <nav aria-label="Условия заказа">
+        <a href="/oferta#delivery">Получение и срок доступа</a>
+        <a href="/oferta#refunds">Отказ и возврат</a>
+      </nav>
     </div>
   </section>
 <dialog class="sample-view" aria-labelledby="sample-title">
@@ -2863,9 +2876,7 @@ html:has(.sample-view[open]) {overflow:hidden}
       card.href = '/account?request=' + product;
       card.removeAttribute('aria-labelledby');
       card.setAttribute('aria-label', 'Оставить заявку: ' + (product === 'book' ? 'книга' : 'газета'));
-      card.setAttribute('aria-describedby', product+'-description');
-      document.getElementById(product+'-price').hidden = true;
-      document.getElementById(product+'-details').hidden = true;
+      card.setAttribute('aria-describedby', 'public-requests-note ' + card.getAttribute('aria-describedby'));
     }
     if (view.open) updateSampleOffer(view.dataset.mode);
   }
@@ -3260,6 +3271,7 @@ html:has(.sample-view[open]) {overflow:hidden}
     font-variant-numeric: lining-nums tabular-nums; letter-spacing: -.025em; white-space: nowrap;
   }
   .shelf-offer p { font-size: .94rem; line-height: 1.4; color: var(--soft); text-wrap: balance; }
+  .shelf-offer #shelf-request-note {margin:0 0 10px}
   .shelf-offer .shelf-plot { margin: 0 0 7px; color: var(--ink); }
   .shelf-example { margin: 10px 0 0; text-align: center; }
   .shelf-example summary {
@@ -3546,16 +3558,16 @@ html:has(.sample-view[open]) {overflow:hidden}
     <button type="button" class="step-arrow" id="next-volume" aria-label="Следующая книга" hidden>›</button>
     <div class="selection-row">
       <span class="shelf-price" id="shelf-price"><!-- book-price --></span>
-      <span id="shelf-request-note" hidden>Заявка без оплаты</span>
       <a class="book-action liquid-cta" data-glass-host id="open-questionnaire" href="/book?volume=philosophers-stone" aria-describedby="shelf-price shelf-includes">Начать анкету <span aria-hidden="true">→</span></a>
     </div>
     <div class="shelf-offer">
+      <p id="shelf-request-note" hidden>Заявка бесплатна. Продажи пока закрыты.</p>
       <p id="shelf-plot" class="shelf-plot" aria-live="polite">Всё начинается с письма из Хогвартса. А кто первым догадается, что спрятано в школе?</p>
       <dl id="shelf-includes" class="shelf-imprint">
         <div><dt>Объём</dt><dd>250–300 страниц</dd></div>
         <div><dt>Формат</dt><dd>PDF для печати и подарочная ссылка с анимацией</dd></div>
-        <div data-sale-only><dt>Срок</dt><dd>До 5 календарных дней после оплаты и получения анкеты и материалов</dd></div>
-        <div data-sale-only><dt>Включено</dt><dd>Доступ на 365 дней и один раунд правок в течение 7 дней после выдачи</dd></div>
+        <div><dt>Срок</dt><dd>До 5 календарных дней со следующего дня после оплаты и получения анкеты и материалов</dd></div>
+        <div><dt>Включено</dt><dd>Доступ на 365 дней и один раунд правок в течение 7 дней после выдачи</dd></div>
       </dl>
     </div>
   </div>
@@ -3575,7 +3587,11 @@ html:has(.sample-view[open]) {overflow:hidden}
     <p>В вашей книге будут другие герои и события.</p>
   </details>
   <p class="screen-reader-only" id="volume-announcement" role="status"></p>
-<nav class="data-links" aria-label="Персональные данные">
+<nav class="data-links" aria-label="Условия и контакты">
+  <a href="/terms" target="_blank" rel="noopener">Соглашение</a>
+  <a href="/oferta#delivery" target="_blank" rel="noopener">Получение заказа</a>
+  <a href="/oferta#refunds" target="_blank" rel="noopener">Отказ и возврат</a>
+  <a href="/contacts" target="_blank" rel="noopener">Реквизиты и контакты</a>
   <a href="/privacy" target="_blank" rel="noopener">Персональные данные</a>
   <a href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
 </nav>
@@ -3618,10 +3634,8 @@ html:has(.sample-view[open]) {overflow:hidden}
         if (session?.requests !== true) return;
         acceptsRequests = true;
         open.firstChild.textContent = 'Оставить заявку ';
-        open.setAttribute('aria-describedby','shelf-request-note shelf-includes');
-        document.getElementById('shelf-price').hidden = true;
+        open.setAttribute('aria-describedby','shelf-price shelf-request-note shelf-includes');
         document.getElementById('shelf-request-note').hidden = false;
-        for (const row of document.querySelectorAll('[data-sale-only]')) row.hidden = true;
         label(selected);
       }).catch(()=>{});
   }
@@ -5074,6 +5088,8 @@ a { text-decoration:none }
 @media (max-width:360px) {
   #archive {--gutter:14px}
   .catalog-tabs {grid-template-columns:minmax(0,1fr) max-content minmax(0,1.05fr);gap:3px}
+  #archive .catalog-tabs[role="radiogroup"] {grid-template-columns:minmax(0,1fr) max-content minmax(0,1.05fr)}
+  #archive .catalog-tabs [role="radio"] {padding-inline:1px}
   .catalog-tabs button {padding-inline:1px}
 }
 @media (max-height:500px) and (orientation:landscape) {
@@ -5760,6 +5776,7 @@ html[data-book-route] #storefront {display:none}
   .gift-question-form .gift-hint {margin:8px 0 12px;line-height:1.4}
   .gift-question-form .gift-actions {padding-top:10px}
 }
+#catalog-request-note {position:relative;margin:0;padding:16px max(16px, (100% - 72ch)/2) 4px;color:#f8e6c6;background:#231912;font:400 15px/1.5 var(--sans);text-align:center;text-wrap:pretty}
 .data-links { position:relative; display:flex; flex-wrap:wrap; justify-content:center; gap:0 20px; padding:4px 8px; color:#f8e6c6; background:#231912; font:400 14px/1.35 var(--sans); }
 .data-links a { display:inline-flex; align-items:center; min-height:44px; color:inherit; text-decoration:underline; text-underline-offset:3px; }
 .data-links a:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
@@ -5826,7 +5843,12 @@ html[data-book-route] #storefront {display:none}
     </button>
   </div>
 </section>
-<nav class="data-links" aria-label="Персональные данные">
+<p id="catalog-request-note" hidden>Продажи пока закрыты. После запуска мы подготовим газету в течение 24 часов с момента оплаты и получения анкеты со всеми материалами. В личном кабинете вы сможете прочитать выпуск онлайн и скачать PDF.</p>
+<nav class="data-links" aria-label="Условия и контакты">
+  <a href="/terms" target="_blank" rel="noopener">Соглашение</a>
+  <a href="/oferta#delivery" target="_blank" rel="noopener">Получение заказа</a>
+  <a href="/oferta#refunds" target="_blank" rel="noopener">Отказ и возврат</a>
+  <a href="/contacts" target="_blank" rel="noopener">Реквизиты и контакты</a>
   <a href="/privacy" target="_blank" rel="noopener">Персональные данные</a>
   <a href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
 </nav>
@@ -10190,9 +10212,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     session = result;
     available = true;
     if (result.requests === true) {
-      document.querySelector('.catalog-price').textContent = 'Без оплаты';
+      document.getElementById('catalog-request-note').hidden = false;
       for (const button of document.querySelectorAll('.catalog-create,.gift-start')) {
-        button.firstChild.textContent = 'Оставить заявку ';
+        button.firstChild.textContent = button.matches('.catalog-create') ? 'Бесплатная заявка' : 'Оставить заявку ';
         button.removeAttribute('aria-haspopup');
         button.removeAttribute('aria-controls');
       }
