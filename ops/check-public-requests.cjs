@@ -57,13 +57,22 @@ async function signIn(page, data, email, product) {
     await expect(page.locator('#public-requests-note')).toContainText('бесплатно');
     const price = await card.locator('.gift-price').innerText();
     assert.match(price, /[1-9][\d\s]*₽/u);
-    for (const hash of ['delivery', 'refunds']) {
+    if (product === 'newspaper') {
+      await expect(card).toContainText(/около 7\s+минут/);
+      await expect(page.locator('#gifts')).not.toContainText(/24\s+час/);
+    }
+    for (const hash of ['terms', 'delivery', 'refunds']) {
       await expect(page.locator('.fulfillment a[href="/oferta#' + hash + '"]')).toBeVisible();
     }
     const catalog = await page.context().newPage();
     const book = product === 'book';
     await catalog.goto(canonical + (book ? '/books' : '/newspaper#archive'));
     await expect(catalog.locator(book ? '#shelf-request-note' : '#catalog-request-note')).toBeVisible();
+    if (!book) {
+      await expect(catalog.locator('#catalog-request-note')).toContainText(/около 7\s+минут/);
+      await expect(catalog.locator('#storefront')).not.toContainText(/24\s+час/);
+      await expect(catalog.locator('main .data-links a[href="/oferta#terms"]')).toBeVisible();
+    }
     const amount = catalog.locator(book ? '#shelf-price' : '.catalog-price');
     await expect(amount).toBeVisible();
     await expect(amount).toHaveText(price);
