@@ -107,15 +107,30 @@ async function signIn(page, data, email, product) {
     await page.locator('#customer-code').fill(code[1]);
     await page.getByRole('button', {name:'Войти', exact:true}).click();
   }
-  await page.getByRole('heading', {name:'Мои заказы', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'Мои заявки', exact:true}).waitFor();
   await session(page, email);
+  await expect(page.locator('.orders-empty')).toHaveCount(0);
+  const settings = page.locator('.account-settings summary');
+  await settings.click();
   await expect(page.locator('a[href="/privacy#account-close"]')).toBeVisible();
-  if (product) await expect(page.locator('#request-product')).toHaveValue(product);
+  await expect(page.locator('.draft-settings a[href="/cookies"]')).toBeVisible();
+  await settings.click();
+  await expect(page.locator('a[href="/privacy#account-close"]')).toBeHidden();
+  const choice = page.locator('.request-choice input:checked');
+  await expect(page.locator('.request-choice')).toHaveCount(2);
+  if (product) {
+    await expect(choice).toHaveValue(product);
+    const other = product === 'book' ? 'newspaper' : 'book';
+    await page.locator('.request-choice input[value="' + other + '"]').check();
+    await expect(choice).toHaveValue(other);
+    await page.locator('.request-choice input[value="' + product + '"]').check();
+    await expect(choice).toHaveValue(product);
+  } else await expect(choice).toHaveCount(0);
 }
 
 async function apply(page, product) {
   const form = page.locator('.request-form');
-  assert.equal(await form.locator('textarea,input:not([type=checkbox])').count(), 0);
+  assert.equal(await form.locator('textarea,input:not([type=checkbox],[type=radio])').count(), 0);
   assert.equal(await page.getByRole('button', {name:/оплатить/i}).count(), 0);
   const terms = page.locator('#request-terms');
   const submit = page.locator('#request-submit');
@@ -133,7 +148,8 @@ async function apply(page, product) {
   assert.equal(submitted.status(), 200);
   assert.deepEqual(submitted.request().postDataJSON(), {product});
   await expect(page.locator('#request-note')).toHaveText('Заявка принята. Оплаты нет.');
-  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveCount(0);
+  await expect(page.locator('#customer-requests-list li')).toHaveCount(1);
   const current = await api(page, list);
   assert.equal(current.status, 200);
   assert.equal(current.cache, 'no-store');
@@ -147,6 +163,12 @@ async function apply(page, product) {
   await page.reload();
   await expect(page.locator('#customer-requests-list li')).toHaveCount(1);
   await expect(page.locator('#request-terms')).toHaveCount(0);
+  await page.locator('.another-request').click();
+  await expect(page.locator('.request-choice')).toHaveCount(1);
+  await expect(page.locator('.request-choice input:checked')).not.toHaveValue(product);
+  await expect(submit).toBeEnabled();
+  await page.getByRole('button', {name:'Назад', exact:true}).click();
+  await expect(submit).toHaveCount(0);
   return record;
 }
 
@@ -217,6 +239,20 @@ async function run() {
     assert.deepEqual(adminPage.data.requests.sort((a,b) => a.email.localeCompare(b.email)),
       [{email:paperEmail,...paper},{email:bookEmail,...book}]);
 
+    // A second application needs its own explicit submission.
+    await news.locator('.another-request').click();
+    await expect(news.locator('.request-choice input:checked')).toHaveValue('book');
+    await news.locator('#request-submit').click();
+    await expect(news.locator('#customer-requests-list li')).toHaveCount(2);
+    await expect(news.locator('.another-request, .request-form')).toHaveCount(0);
+    news.once('dialog', dialog => dialog.accept());
+    await news.getByRole('button', {name:/отменить заявку.*книга/i}).click();
+    await expect(news.locator('#customer-requests-list li')).toHaveCount(1);
+    assert.deepEqual((await api(news,list)).data, {requests:[paper]});
+
+    news.once('dialog', dialog => dialog.dismiss());
+    await news.getByRole('button', {name:/отменить заявку/i}).click();
+    await expect(news.locator('#customer-requests-list li')).toHaveCount(1);
     news.once('dialog', dialog => dialog.accept());
     await news.getByRole('button', {name:/отменить заявку/i}).click();
     await expect(news.locator('#request-note')).toHaveText('Заявка отменена.');

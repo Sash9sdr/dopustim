@@ -69,6 +69,7 @@ withDemo(async (browser, origin, data) => {
     await page.locator('#book-field input[type=text]').first().fill('Вымышленный тест');
     assert.deepEqual(await local(),empty);
     await page.goto(origin+'/account');
+    await page.locator('.account-settings summary').click();
     await draftSetting.waitFor();
     assert.equal(await draftSetting.isChecked(),false);
     await layout(page,'dashboard','.dashboard');
@@ -83,6 +84,7 @@ withDemo(async (browser, origin, data) => {
     // Revoke while an old questionnaire is open. It must not recreate its IndexedDB.
     const account = await context.newPage();
     await account.goto(origin+'/account');
+    await account.locator('.account-settings summary').click();
     await account.locator('#customer-autosave').waitFor();
     assert.equal(await account.locator('#customer-autosave').isChecked(),true);
     await account.locator('#customer-autosave').uncheck();
@@ -92,6 +94,7 @@ withDemo(async (browser, origin, data) => {
     await page.waitForFunction(async()=>!(await indexedDB.databases()).some(db=>db.name.startsWith('dopustim.drafts.v2:')));
     assert.deepEqual(await local(),empty);
     await page.goto(origin+'/account');
+    await page.locator('.account-settings summary').click();
     await change(true);
     await page.goto(origin+'/book');
     await page.locator('#book-field input[type=radio]').first().locator('..').click();
@@ -107,6 +110,7 @@ withDemo(async (browser, origin, data) => {
     await page.locator('#book-field input[type=radio]').last().locator('..').click();
     await page.waitForFunction(()=>Object.keys(localStorage).filter(name=>name.includes(':book:')).length===2);
     await page.goto(origin+'/account');
+    await page.locator('.account-settings summary').click();
     await draftSetting.waitFor();
     await page.getByRole('button',{name:'Выйти'}).click();
     await page.locator('#customer-email').waitFor();
