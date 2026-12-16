@@ -439,6 +439,14 @@ def check_release():
                         for term in ("24 часов", "365 дней", "Один раунд", "7 календарных дней", "/contacts#post"):
                             assert term in page, term
                     assert "<script" not in page and "<form" not in page and "{{" not in page
+            for path, count in (("/books", 1), ("/newspaper", 2)):
+                with urlopen(origin + path, timeout=5) as response:
+                    navigation = re.findall(r'<nav class="data-links".*?</nav>', response.read().decode(), re.S)
+                    assert len(navigation) == count
+                    for links in navigation:
+                        assert 'href="/privacy"' in links and 'href="/cookies"' in links
+            with urlopen(origin + "/privacy", timeout=5) as response:
+                assert 'id="account-close"' in response.read().decode()
             for path in ("/newspaper", "/newspaper-archive.html"):
                 with urlopen(origin + path, timeout=5) as response:
                     page = response.read().decode("utf-8")

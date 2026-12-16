@@ -94,7 +94,7 @@ function DraftSettings({locked}: {locked: boolean}) {
     {status?.intake && <label>
       <input type="checkbox" id="customer-autosave" autoComplete="off" disabled={locked || pending} checked={choice ?? enabled}
         onChange={event => void change(event.currentTarget.checked)} />
-      Даю согласие сохранять черновики на этом устройстве до 30 дней
+      Даю согласие сохранять черновики на этом устройстве до 30 дней с момента включения
     </label>}
     {status && status.expires > 0 && !enabled && <button className="quiet-link" type="button" disabled={locked || pending}
       onClick={() => void change(false)}>Отозвать согласие на автосохранение</button>}
@@ -143,7 +143,7 @@ function PublicRequests({enabled, lock, owner}: {enabled: boolean; lock: boolean
 
   async function change(product: Product, cancel: boolean) {
     if (locked || (!cancel && (!enabled || !terms || !terms.accepted && !agree))) return;
-    if (cancel && !window.confirm('Отменить заявку? Её удалят из списка.')) return;
+    if (cancel && !window.confirm('Отменить заявку? Удалим её из рабочей базы. Кабинет и запись о принятии соглашения сохранятся.')) return;
     setBusy(true);
     setError('');
     setFeedback('');
@@ -171,7 +171,7 @@ function PublicRequests({enabled, lock, owner}: {enabled: boolean; lock: boolean
   const alreadyRequested = !!product && !!requests?.some(item => item.product === product);
   return <section className="public-requests" aria-labelledby="request-title" aria-busy={locked || undefined}>
     <h2 id="request-title" ref={title} tabIndex={-1}>Заявки на подарки</h2>
-    <p id="request-help">Заявка не обязывает покупать. Оплаты нет, заказ не оформляется. Через 30 дней заявка исчезнет из списка, если не отменить её раньше.</p>
+    <p id="request-help">Заявка не обязывает покупать. Оплаты нет, заказ не оформляется. Заявка хранится 30 дней. При отмене удалим её из рабочей базы. Кабинет и запись о принятии соглашения сохранятся.</p>
     {enabled && <form className="request-form" aria-describedby="request-help" onSubmit={event => {
       event.preventDefault();
       if (product && !alreadyRequested) void change(product, false);
@@ -413,6 +413,10 @@ export default function App() {
         <h1 ref={heading} tabIndex={-1} className="account-heading">Мои заказы</h1>
         <p className="account-email">{owner}</p>
         <DraftSettings locked={busy} />
+        <nav className="privacy-help" aria-label="Управление данными">
+          <a className="quiet-link" href="/privacy#account-close" target="_blank" rel="noopener">Как закрыть кабинет и удалить данные</a>
+          <a className="quiet-link" href="/contacts" target="_blank" rel="noopener">Связаться с поддержкой</a>
+        </nav>
         {access && !intake && <PublicRequests key={owner} enabled={requests} lock={busy} owner={owner} />}
         {error && <p role="alert" className="account-error">{error}</p>}
         <section aria-label="Список заказов" aria-busy={!orders && !orderError}>
@@ -459,12 +463,11 @@ export default function App() {
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
               {requests && product && <p className="account-request-purpose">Заявка: {requestProducts[product]}</p>}
               <p className="form-intro" id="account-intro">
-                {isLink ? 'Подтвердите вход, чтобы открыть свои заказы.'
+                {isLink ? 'Подтвердите вход в личный кабинет.'
                   : codeStep ? <>Проверьте почту <strong>{email}</strong>. Введите код или перейдите по ссылке из письма.</>
                   : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
                   : !access ? 'Для входа нужен доступ к вашей почте.'
-                  : requests && product ? 'Подтвердите почту, чтобы оставить заявку. Оплаты нет.'
-                  : registration && !intake ? 'Вход и регистрация по почте. Подтвердите адрес кодом или ссылкой из письма.'
+                  : registration && !intake ? <>Пришлём код и ссылку на вашу почту. При первом подтверждении создадим бесплатный кабинет. {requests && product ? 'Заявку вы подадите отдельно. ' : ''}Без рекламной подписки.</>
                   : registration || access.creativePreview ? 'Вход по приглашению. Укажите адрес, для которого открыт доступ.'
                   : 'Если у вас уже есть кабинет, укажите почту для входа. Регистрация пока закрыта.'}
               </p>
@@ -480,11 +483,6 @@ export default function App() {
                   <button className="account-primary" type="submit" disabled={busy}>
                     {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
                   </button>
-                  <div className="account-legal">
-                    <a className="quiet-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
-                    <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
-                    <a className="quiet-link" href="/terms" target="_blank" rel="noopener">Соглашение</a>
-                  </div>
                 </form>
               ) : (
                 <form className="account-form" aria-describedby="account-intro" onSubmit={verify}>
@@ -511,6 +509,11 @@ export default function App() {
                   </a>}
                 </form>
               )}
+              <nav aria-label="Документы сайта" className="account-legal">
+                <a className="quiet-link" href="/privacy" target="_blank" rel="noopener">Обработка персональных данных</a>
+                <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie и черновики</a>
+                <a className="quiet-link" href="/terms" target="_blank" rel="noopener">Соглашение</a>
+              </nav>
             </motion.div>
           </div>
         </section>
