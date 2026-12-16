@@ -52,6 +52,25 @@ async function signIn(page, data, email, product) {
     await page.goto(canonical + '/#gifts');
     const card = page.locator('.gift-option', {has:page.locator('#' + product + '-action')});
     await expect(card).toHaveAttribute('href', hint);
+    await expect(card.locator('.gift-price')).toBeVisible();
+    await expect(card.locator('.gift-details')).toBeVisible();
+    await expect(page.locator('#public-requests-note')).toContainText('бесплатно');
+    const price = await card.locator('.gift-price').innerText();
+    assert.match(price, /[1-9][\d\s]*₽/u);
+    for (const hash of ['delivery', 'refunds']) {
+      await expect(page.locator('.fulfillment a[href="/oferta#' + hash + '"]')).toBeVisible();
+    }
+    const catalog = await page.context().newPage();
+    const book = product === 'book';
+    await catalog.goto(canonical + (book ? '/books' : '/newspaper#archive'));
+    await expect(catalog.locator(book ? '#shelf-request-note' : '#catalog-request-note')).toBeVisible();
+    const amount = catalog.locator(book ? '#shelf-price' : '.catalog-price');
+    await expect(amount).toBeVisible();
+    await expect(amount).toHaveText(price);
+    for (const url of ['/terms', '/contacts', '/oferta#delivery', '/oferta#refunds']) {
+      await expect(catalog.locator('main .data-links a[href="' + url + '"]')).toBeVisible();
+    }
+    await catalog.close();
     await card.click();
     await page.waitForURL(canonical + hint);
   } else await page.goto(canonical + hint);
