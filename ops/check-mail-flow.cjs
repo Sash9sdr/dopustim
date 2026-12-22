@@ -130,7 +130,7 @@ async function openAccount(page, origin, data, email) {
   await page.locator('#customer-code').waitFor();
   await page.locator('#customer-code').fill(await mailCode(data, email));
   await page.getByRole('button', {name: 'Войти', exact: true}).click();
-  await page.getByRole('heading', {name: 'Мои заказы', exact: true}).waitFor();
+  await page.getByRole('heading', {name: 'Мои подарки', exact: true}).waitFor();
   if (mode) await checkSession(page, origin, email);
 }
 

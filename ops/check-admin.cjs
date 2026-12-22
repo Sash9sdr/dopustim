@@ -35,7 +35,7 @@ async function signIn(page, origin, data, email) {
   const {code} = JSON.parse(await readFile(join(data,'demo-mail',hash(email)+'.json'),'utf8'));
   await page.locator('#customer-code').fill(code);
   await page.getByRole('button',{name:'Войти',exact:true}).click();
-  await page.getByRole('heading',{name:'Мои заказы',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Мои подарки',exact:true}).waitFor();
 }
 
 function seed(data, fixture) {

@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, LogOut, Plus, Settings, Mail, Newspaper, Pause, Play } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, LogOut, Settings, Mail, Newspaper, Pause, Play } from 'lucide-react';
+
+const entrance = {
+  duration: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-base')) / 1000,
+  ease: 'easeOut' as const,
+};
 
 type LegalStatus = {intake: boolean; expires: number};
 declare global {
@@ -105,145 +110,38 @@ function DraftSettings({locked}: {locked: boolean}) {
   </section>;
 }
 
-type Product = 'book' | 'newspaper';
-type GiftRequest = {product: Product; created: number};
-type RequestsResult = {requests: GiftRequest[]};
-type RequestTerms = {scope: string; terms: string; accepted: boolean};
-const requestProducts: Record<Product, string> = {newspaper: 'Персональная газета', book: 'Книга на заказ'};
-const requestProduct = (value: string | null): Product | '' => value === 'book' || value === 'newspaper' ? value : '';
-const requestedProduct = () => requestProduct(new URLSearchParams(location.search).get('request'));
-
-function PublicRequests({enabled, lock}: {enabled: boolean; lock: boolean}) {
-  const [requests, setRequests] = useState<GiftRequest[] | null>(null);
-  const [terms, setTerms] = useState<RequestTerms | null>(null);
-  const [agree, setAgree] = useState(false);
-  const [product, setProduct] = useState<Product | ''>(requestedProduct);
+// Existing records can only be withdrawn. Do not fetch them on the gifts screen.
+type PreviousRequest = {product: 'book' | 'newspaper'};
+function PreviousRequests({locked}: {locked: boolean}) {
+  const [items, setItems] = useState<PreviousRequest[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
-  const [refresh, setRefresh] = useState(0);
-  const resultRef = useRef<HTMLDivElement>(null);
-  const locked = lock || busy;
+  const [message, setMessage] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    const signal = controller.signal;
-    Promise.all([
-      api<RequestsResult>('/requests', undefined, signal),
-      enabled ? api<RequestTerms>('/legal', undefined, signal) : Promise.resolve(null),
-    ]).then(([data, latest]) => {
-      if (!signal.aborted) {
-        setRequests(data.requests);
-        setTerms(latest);
-      }
-    }).catch(reason => {
-      if (!signal.aborted) setError(reason.message === 'login' ? messages.login : 'Не удалось загрузить заявки. Попробуйте ещё раз.');
-    });
+    api<{requests: PreviousRequest[]}>('/requests', undefined, controller.signal)
+      .then(data => setItems(data.requests))
+      .catch(() => {
+        if (!controller.signal.aborted) setMessage('Не удалось проверить прежние заявки. Попробуйте открыть настройки ещё раз.');
+      });
     return () => controller.abort();
-  }, [enabled, refresh]);
-
-  async function change(product: Product, cancel: boolean) {
-    if (locked || (!cancel && (!enabled || !terms || !terms.accepted && !agree))) return;
-    if (cancel && !window.confirm('Отменить заявку? Удалим её из рабочей базы. Кабинет и запись о принятии соглашения сохранятся.')) return;
+  }, []);
+  async function cancel(product: PreviousRequest['product']) {
+    if (busy || locked || !window.confirm('Отменить заявку? Кабинет и подарки сохранятся.')) return;
     setBusy(true);
-    setError('');
-    setFeedback('');
     try {
-      if (!cancel && terms && !terms.accepted) {
-        const accepted = await api<RequestTerms>('/legal', {scope: terms.scope, action: 'terms', version: terms.terms});
-        setTerms(accepted);
-        setAgree(false);
-      }
-      const result = await api<RequestsResult>(cancel ? '/requests/cancel' : '/requests', {product});
-      setRequests(result.requests);
-      setProduct('');
-      setFeedback(cancel ? 'Заявка отменена.' : 'Заявка принята. Оплаты нет.');
-      resultRef.current?.focus();
-    } catch (reason) {
-      setError(describeError(reason));
-      if (reason instanceof Error && ['legal_version', 'terms_required'].includes(reason.message)) {
-        setTerms(null);
-        setAgree(false);
-        setRefresh(count => count + 1);
-      }
-    } finally { setBusy(false); }
+      const data = await api<{requests: PreviousRequest[]}>('/requests/cancel', {product});
+      setItems(data.requests);
+      setMessage('Заявка отменена.');
+    } catch (reason) { setMessage(describeError(reason)); }
+    finally { setBusy(false); }
   }
-
-  if (!enabled && !requests?.length && !feedback && !error) return null;
-  const available = (Object.keys(requestProducts) as Product[]).filter(key => !requests?.some(item => item.product === key));
-  const selected = product && available.includes(product) ? product : '';
-  const active = requests?.length ?? 0;
-  const showForm = enabled && requests !== null && (!active || !!selected);
-  const remaining = available[0];
-  return <section className="public-requests" aria-label="Заявки на подарки" aria-busy={locked || undefined}>
-    <div ref={resultRef} tabIndex={-1} className="request-result">
-      {feedback && <p id="request-note" role="status"><Check size={17} aria-hidden />{feedback}</p>}
-      {error && <p role="alert" className="account-error">{error}</p>}
-      {error && (!requests || enabled && !terms) && <button className="quiet-link" disabled={locked} type="button" onClick={() => {
-        setError(''); setRefresh(count => count + 1);
-      }}>Повторить загрузку</button>}
-      {!requests && !error && <p role="status">Загружаем заявки…</p>}
-    </div>
-    {!!active && <ul id="customer-requests-list" className="customer-requests-list" aria-label="Активные заявки">
-      {requests?.map(item => <li key={item.product}>
-        <GiftCover product={item.product} />
-        <div>
-          <strong>{requestProducts[item.product]}</strong>
-          <p>Принята {dateFormat.format(item.created * 1000)}</p>
-        </div>
-        <button type="button" className="quiet-link" disabled={locked} aria-label={'Отменить заявку: ' + requestProducts[item.product]}
-          onClick={() => void change(item.product, true)}>Отменить заявку</button>
-      </li>)}
-    </ul>}
-    {!!active && !showForm && <>
-      <p className="request-caption">{active === 1 ? 'Заявка хранится' : 'Заявки хранятся'} 30 дней. Оплата не требуется.</p>
-      {enabled && remaining && <button type="button" className="quiet-link another-request" disabled={locked}
-        onClick={() => { setProduct(remaining); setFeedback(''); setError(''); }}>
-        <Plus size={17} aria-hidden />{remaining === 'book' ? 'Оставить заявку на книгу' : 'Оставить заявку на газету'}
-      </button>}
-    </>}
-    {showForm && <form className="request-form" aria-describedby="request-help" onSubmit={event => {
-      event.preventDefault();
-      if (selected) void change(selected, false);
-    }}>
-      <fieldset disabled={locked}>
-        <legend>{active ? 'Ещё одна заявка' : 'Выберите подарок'}</legend>
-        <div className="request-options">
-          {available.map(key => <label key={key} className="request-choice">
-            <input type="radio" name="product" value={key} checked={selected === key} required
-              onChange={() => { setProduct(key); setFeedback(''); setError(''); }} />
-            <GiftCover product={key} />
-            <span className="request-name">{requestProducts[key]}</span>
-            <span className="request-indicator" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
-          </label>)}
-        </div>
-      </fieldset>
-      <p className="request-caption" id="request-help">Заявка бесплатна и не обязывает покупать. <a href="/privacy#gift-requests" target="_blank" rel="noopener">Храним её 30 дней</a>.</p>
-      {terms && !terms.accepted && <div className="request-terms">
-        <label>
-          <input id="request-terms" type="checkbox" required disabled={locked} checked={agree}
-            aria-label="Принимаю пользовательское соглашение" onChange={event => setAgree(event.currentTarget.checked)} />
-          Принимаю
-        </label>
-        <a href="/terms#gift-requests" target="_blank" rel="noopener">условия соглашения</a>
-      </div>}
-      <div className="request-actions">
-        <button className="account-primary" type="submit" id="request-submit"
-          disabled={locked || !terms || !selected || !terms.accepted && !agree}>
-          {busy ? 'Подождите…' : 'Оставить заявку'} <ArrowRight size={17} aria-hidden />
-        </button>
-        {!!active && <button type="button" className="quiet-link" disabled={locked} onClick={() => {setProduct(''); setError('');}}>Назад</button>}
-      </div>
-    </form>}
-  </section>;
-}
-
-const giftCovers = {
-  newspaper: '/assets/storefront/7641b0dae2a67a66a13a7dd0fbdeb1ecdf8c903b4195f670069b8d6a8766e6d1.webp',
-  book: '/assets/storefront/7504a6b2bffb8d0fcf7facaa52b3f6c3db70124faa9b45fe824261b16d992795.webp',
-};
-
-function GiftCover({product}: {product: Product}) {
-  return <img className="gift-cover" src={giftCovers[product]} width={48} height={68} alt="" />;
+  return <>
+    {items.map(({product}) => <button key={product} className="quiet-link" type="button" disabled={busy || locked}
+      onClick={() => void cancel(product)}>
+      {product === 'book' ? 'Отменить прежнюю заявку на книгу' : 'Отменить прежнюю заявку на газету'}
+    </button>)}
+    {message && <p role="status">{message}</p>}
+  </>;
 }
 
 export default function App() {
@@ -254,9 +152,7 @@ export default function App() {
   const demo = access?.demo === true;
   const registration = access?.registration === true;
   const intake = demo || access?.intake === true || access?.creativePreview === true;
-  const requests = access?.requests === true;
-  const requestView = requests && !intake;
-  const product = requestedProduct();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [step, setStep] = useState<'email' | 'code' | 'link'>(initialLink ? 'link' : 'email');
   const [link, setLink] = useState(initialLink);
   const [challenge, setChallenge] = useState('');
@@ -364,7 +260,7 @@ export default function App() {
         setOwner(null);
         setStep('email');
         setError(messages.login);
-      } else setOrderError('Не удалось загрузить заказы.');
+      } else setOrderError('Не удалось загрузить подарки.');
     });
     return () => { current = false; controller.abort(); };
   }, [owner, revision]);
@@ -376,7 +272,7 @@ export default function App() {
     setNote('');
     try {
       const address = email.trim().toLowerCase();
-      const result = await api<{ challenge: string }>('/login/request', { email: address, returnTo: 'account', ...(requests && product ? {requestProduct: product} : {}) });
+      const result = await api<{ challenge: string }>('/login/request', { email: address, returnTo: 'account' });
       const now = Date.now();
       setEmail(address);
       setChallenge(result.challenge);
@@ -411,6 +307,7 @@ export default function App() {
   }
 
   function resetForm() {
+    setSettingsOpen(false);
     setError('');
     setNote('');
     setCode('');
@@ -446,20 +343,18 @@ export default function App() {
           </button>
         </nav>
       </header>
-      <motion.div className="dashboard-body" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
-        <h1 ref={heading} tabIndex={-1} className="account-heading">{requestView ? 'Мои заявки' : 'Мои заказы'}</h1>
+      <motion.div className="dashboard-body" transition={entrance} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
+        <h1 ref={heading} tabIndex={-1} className="account-heading">Мои подарки</h1>
         <p className="account-email">{owner}</p>
         {error && <p role="alert" className="account-error">{error}</p>}
-        {access && !intake && <PublicRequests key={owner} enabled={requests} lock={busy} />}
-        {(!requestView || !!orders?.length || orderError) && <section aria-label="Список заказов" aria-busy={!orders && !orderError}>
-          {requestView && <h2 className="order-heading">Мои заказы</h2>}
+        <section aria-label="Список подарков" aria-busy={!orders && !orderError}>
           {orderError ? (
             <div className="orders-empty">
               <p role="alert">{orderError}</p>
               <button className="account-primary" type="button" onClick={() => retryOrders(count => count + 1)}>Повторить</button>
             </div>
           ) : !orders ? (
-            <p className="orders-empty" role="status">Загружаем заказы…</p>
+            <p className="orders-empty" role="status">Загружаем подарки…</p>
           ) : orders.length ? (
             <ul className="orders-list" role="list">
               {orders.map(order => <OrderRow key={order.kind + order.id} order={order} />)}
@@ -467,17 +362,15 @@ export default function App() {
           ) : (
             <div className="orders-empty">
               <BookOpen size={29} aria-hidden />
-              <h2>Заказов пока нет</h2>
-              <p>{intake ? 'Здесь хранятся книги и сохранённые газеты.' : 'Новые заказы пока не принимаем. Можно посмотреть примеры книг и газет.'}</p>
-              <a className="account-primary" href="/#gifts">{intake ? 'Выбрать подарок' : 'Смотреть примеры'} <ArrowRight size={17} aria-hidden /></a>
+              <h2>Здесь появятся ваши книги и газеты</h2>
             </div>
           )}
-        </section>}
+        </section>
         <footer className="account-footer">
-          <details className="account-settings">
+          <details className="account-settings" onToggle={event => setSettingsOpen(event.currentTarget.open)}>
             <summary><Settings size={16} aria-hidden />Настройки и данные<ChevronDown size={16} aria-hidden /></summary>
             <div className="account-preferences">
-              {requestView && <p>Для заявки используем почту, вид подарка и время подачи. При отмене удаляем заявку. <a href="/privacy#gift-requests" target="_blank" rel="noopener">Как храним данные</a></p>}
+              {settingsOpen && !intake && <PreviousRequests key={owner} locked={busy} />}
               <DraftSettings locked={busy} />
               <a className="quiet-link" href="/terms" target="_blank" rel="noopener">Правила сайта</a>
               <a className="quiet-link" href="/privacy#account-close" target="_blank" rel="noopener">Как закрыть кабинет и удалить данные</a>
@@ -503,12 +396,9 @@ export default function App() {
               className="w-full max-w-md"
               initial={reduced ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 0.8, ease: 'easeOut' }}
+              transition={entrance}
             >
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
-              {requests && product && !codeStep && !isLink && <p className="account-request-purpose">
-                {product === 'book' ? 'Заявка на книгу' : 'Заявка на газету'}
-              </p>}
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход в личный кабинет.'
                   : codeStep ? <>Введите код, который мы отправили на <strong>{email}</strong>.</>
@@ -540,7 +430,7 @@ export default function App() {
                   {error && <p role="alert" className="account-error">{error}</p>}
                   {note && <p role="status" className="form-hint">{note}</p>}
                   <button className="account-primary" type="submit" disabled={busy || codeStep && code.length !== 8}>
-                    {busy ? 'Подождите…' : isLink && requests ? 'Подтвердить вход' : 'Войти'} <ArrowRight size={18} aria-hidden />
+                    {busy ? 'Подождите…' : isLink && !intake ? 'Подтвердить вход' : 'Войти'} <ArrowRight size={18} aria-hidden />
                   </button>
                   <div className="form-tools">
                     <button className="quiet-link" type="button" onClick={resetForm} disabled={busy}>
@@ -570,7 +460,7 @@ export default function App() {
   );
 }
 
-type Session = { email: string | null; demo: boolean; registration?: boolean; intake?: boolean; creativePreview?: boolean; requests?: boolean };
+type Session = { email: string | null; demo: boolean; registration?: boolean; intake?: boolean; creativePreview?: boolean };
 type BookBrief = { id: string; hero: string; volume: string; created: number; status: string };
 type SavedIssue = { id: string; title: string; created: number };
 type CustomerOrder = { id: string; title: string; kind: 'book' | 'paper'; created: number; status: string; href: string };
@@ -589,9 +479,6 @@ const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'lo
 const messages: Record<string, string> = {
   email: 'Проверьте адрес электронной почты.',
   legal_version: 'Соглашение обновилось. Прочитайте новую редакцию.',
-  terms_required: 'Чтобы оставить заявку, примите действующее соглашение.',
-  requests_closed: 'Приём заявок временно недоступен. Сохранённые заявки можно отменить.',
-  request_product: 'Выберите подарок из списка.',
   demo_email: 'Для тестового входа используйте адрес с окончанием .test.',
   proof: 'Код или ссылка не подошли. Проверьте письмо или запросите новый код.',
   rate: 'Слишком много запросов. Попробуйте немного позже.',
