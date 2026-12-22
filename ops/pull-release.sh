@@ -16,7 +16,7 @@ export GIT_SSH_COMMAND="ssh -F /dev/null -i $keydir/release_ed25519 -o Identitie
 git --git-dir="$repo" fetch --no-tags origin refs/heads/deploy
 revision=$(git --git-dir="$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
 [[ $revision =~ ^[0-9a-f]{40}$ ]]
-for module in admin_passkey.py newspaper_horoscope.py; do
+for module in admin_passkey.py newspaper_horoscope.py payments.py paid-render.cjs; do
     if git --git-dir="$repo" cat-file -e "$revision:app/$module"; then
         files+=("$module")
     fi

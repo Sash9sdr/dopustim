@@ -584,6 +584,21 @@ def validate_cover_video(video):
     return {"mp4": mp4, "frame": bounds}
 
 
+
+def deliver_newspaper(site, db, owner, identifier):
+    state = "sent"
+    try:
+        site.send_ready("newspaper", owner, identifier)
+    except MailDeliveryUncertain:
+        state = "uncertain"
+    except OSError:
+        state = "failed"
+    with db:
+        db.execute("UPDATE newspaper_mail_delivery SET state=?,updated=? WHERE email=? AND id=?",
+                   (state, int(time.time()), owner, identifier))
+    if state != "sent":
+        print(f"Newspaper mail {state} for order {identifier}", file=sys.stderr, flush=True)
+
 class SiteServer(ThreadingHTTPServer):
     def __init__(self, port, data, origin, demo):
         self.origin = origin
@@ -618,6 +633,8 @@ class SiteServer(ThreadingHTTPServer):
         # Keep customer records, passkeys, login challenges and queued AI jobs isolated.
         self.database = data / ("demo.sqlite3" if demo else "client.sqlite3" if client_site else
                                 "preview.sqlite3" if self.preview_host else "site.sqlite3")
+        if client_site and os.getenv("DOPUSTIM_PAYMENT_MODE") == "test":
+            self.database = data / "payments-test.sqlite3"
         self.inbox = data / "demo-mail"
         if demo:
             self.inbox.mkdir(parents=True, exist_ok=True)
@@ -647,6 +664,11 @@ class SiteServer(ThreadingHTTPServer):
         self.videos = VideoQueue(self.connect, self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
         super().__init__(("127.0.0.1", port), Handler)
+        self.payments = None
+        if not demo and os.getenv("DOPUSTIM_PAYMENT_MODE", "off") != "off":
+            import payments
+            self.payments = payments.configure(self, globals())
+            self.payments.start()
         self.cleanup_at = 0
         self.service_actions()
 
@@ -695,7 +717,13 @@ class SiteServer(ThreadingHTTPServer):
         return self.demo
 
     @property
+    def checkout_open(self):
+        return bool(self.payments and self.payments.enabled)
+
+    @property
     def intake_enabled(self):
+        if self.payments:
+            return self.checkout_open
         return self.synthetic_checkout or self.creative_preview or self.client_access
 
     def private_access(self, address):
@@ -707,6 +735,8 @@ class SiteServer(ThreadingHTTPServer):
         return local_edition(body, demo=self.demo)
 
     def server_close(self):
+        if self.payments:
+            self.payments.close()
         super().server_close()
         self.login_workers.shutdown(wait=True)
 
@@ -1138,13 +1168,13 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.upload_slots.release()
 
-    def reserve_order_space(self, db, owner, size):
+    def reserve_order_space(self, db, owner, size, pending=0):
         # Called inside a write transaction so parallel saves cannot bypass the limits.
         used_orders = db.execute(
             """SELECT (SELECT COUNT(*) FROM orders WHERE email=?) +
                       (SELECT COUNT(*) FROM book_briefs WHERE email=?)""", (owner, owner),
         ).fetchone()[0]
-        if used_orders >= CUSTOMER_ORDER_LIMIT:
+        if used_orders + pending >= CUSTOMER_ORDER_LIMIT:
             raise RequestError(409, "order_limit")
         def bytes_in(column):
             return f"octet_length({column})" if sqlite3.sqlite_version_info >= (3, 43) else f"length(CAST({column} AS BLOB))"
@@ -1257,18 +1287,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"id": identifier})
 
     def deliver_newspaper(self, db, owner, identifier):
-        state = "sent"
-        try:
-            self.server.send_ready("newspaper", owner, identifier)
-        except MailDeliveryUncertain:
-            state = "uncertain"
-        except OSError:
-            state = "failed"
-        with db:
-            db.execute("UPDATE newspaper_mail_delivery SET state=?,updated=? WHERE email=? AND id=?",
-                       (state, int(time.time()), owner, identifier))
-        if state != "sent":
-            print(f"Newspaper mail {state} for order {identifier}", file=sys.stderr, flush=True)
+        deliver_newspaper(self.server, db, owner, identifier)
 
     def book_briefs(self, method, path, db):
         owner = self.account(db, required=True)
@@ -1396,6 +1415,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(400, "book_pdf_required")
             if pdf is None and stage == record["status"] and link == record["gift_url"]:
                 return self.admin_book_record(db, email, identifier)
+            if self.server.payments:
+                self.payment_action(self.server.payments.book_update, db, email, identifier, stage in BOOK_DELIVERABLE_STATUSES, link)
             updated = int(time.time())
             db.execute("""INSERT INTO book_fulfillment VALUES (?,?,?,?,?,?,?)
                           ON CONFLICT (email,id) DO UPDATE SET status=excluded.status,version=excluded.version,
@@ -1456,6 +1477,8 @@ class Handler(BaseHTTPRequestHandler):
             csp = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
                    f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:")
             markup = site_templates()[3 if active else 4].replace(b"ADMIN_NONCE", nonce.encode())
+            if active and self.server.payments:
+                markup = markup.replace(b'id="sales" hidden', b'id="sales"')
             if not active:
                 mode = b"login" if keys.has_key(db) else b"setup" if keys.can_bootstrap(db, self.account(db)) else b"locked"
                 markup = markup.replace(b"ADMIN_ACCESS_MODE", mode)
@@ -1483,6 +1506,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
+        if self.server.payments and method == "POST" and path in ("/api/admin/payments", "/api/admin/refund"):
+            body = self.body()
+            sales = self.server.payments
+            result = (self.payment_action(sales.listing, db, None, body.get("page", 0))
+                      if path.endswith("/payments") else self.payment_action(sales.queue_refund, db, body))
+            self.send_json(result)
+            return
         if (method, path) == ("POST", "/api/admin/requests"):
             self.admin_product_requests(db)
             return
@@ -1633,10 +1663,18 @@ class Handler(BaseHTTPRequestHandler):
         except module.PostcardError as error:
             raise RequestError(error.status, error.code) from None
 
+    def payment_action(self, action, *args):
+        from payments import PaymentError
+        try:
+            return action(*args)
+        except PaymentError as error:
+            raise RequestError(error.status, error.code) from None
+
     def storefront_page(self, markup, canonical_path):
         if self.server.public_site:
             tag = f'<link rel="canonical" href="{PUBLIC_STOREFRONT_ORIGIN}{canonical_path}">\n'.encode()
-            markup = markup.replace(b'<html lang="ru">', b'<html lang="ru" data-showcase>', 1)
+            if not self.server.checkout_open:
+                markup = markup.replace(b'<html lang="ru">', b'<html lang="ru" data-showcase>', 1)
             return markup.replace(b"</head>", tag + b"</head>", 1)
         return markup
 
@@ -1675,7 +1713,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path in ("/book", "/book/"):
             query = parse_qs(url.query, keep_blank_values=True)
             chosen = query.get("volume", [None])[0]
-            if self.server.public_site and not ORDER_ID.fullmatch(query.get("order", [""])[0]):
+            if self.server.public_site and not self.server.checkout_open and not ORDER_ID.fullmatch(query.get("order", [""])[0]):
                 # Old questionnaire links now open the same volume on the shelf.
                 shelf = "/books" + ("?" + urlencode({"volume": chosen}) if chosen in BOOK_VOLUMES else "")
                 self.reply(302, b"", "text/plain", headers=(("Location", shelf),))
@@ -1688,13 +1726,19 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/demo-mail" and self.server.demo:
             self.demo_mail()
             return
+        sales = self.server.payments
+        if sales and (method, path) == ("POST", "/api/payments/notifications"):
+            with closing(self.server.connect()) as db:
+                self.payment_action(sales.notify, db, self.body(128 * 1024))
+            self.send_json({})
+            return
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
         if method == "POST" and (
                 path in {"/api/orders", "/api/book-briefs", "/api/text-edit", "/api/voice/transcribe"}
                 or path.startswith(("/api/book-briefs/", "/api/orders/", "/api/photo-generations/"))):
             # Reject before parsing questionnaires, files, voice or other personal material.
-            if not self.server.intake_enabled:
+            if sales or not self.server.intake_enabled:
                 raise RequestError(403, "intake_closed")
             with closing(self.server.connect()) as db:
                 if not self.legal_state(db, self.account(db, required=True))["accepted"]:
@@ -1731,6 +1775,18 @@ class Handler(BaseHTTPRequestHandler):
         with closing(self.server.connect()) as db:
             if path in ("/admin", "/admin/") or path.startswith("/api/admin/"):
                 self.admin(method, path, db)
+            elif sales and method == "GET" and path.startswith("/api/payments/offer/"):
+                offer = self.payment_action(sales.accepted_offer, db, self.account(db, required=True),
+                                            path.removeprefix("/api/payments/offer/"))
+                self.reply(200, offer, "text/html; charset=utf-8", headers=(
+                    ("X-Robots-Tag", "noindex, nofollow"),
+                    ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"),
+                ))
+            elif sales and path == "/api/payments" and method in ("GET", "POST"):
+                email = self.account(db, required=True)
+                result = (self.payment_action(sales.checkout, self, db, email)
+                          if method == "POST" else sales.listing(db, email))
+                self.send_json(result)
             elif (method, path) == ("GET", "/api/legal"):
                 self.send_json(self.legal_state(db, self.account(db, required=True)))
             elif (method, path) == ("POST", "/api/legal"):
@@ -1743,6 +1799,10 @@ class Handler(BaseHTTPRequestHandler):
                     session["registration"] = True
                 if self.server.client_access:
                     session["intake"] = True
+                if sales:
+                    session.update(payments=True, intake=sales.enabled, demo=False, paymentMode=sales.mode)
+                    if sales.enabled:
+                        session.update(checkout=sales.mode, offer=sha256(site_templates()[6]["/oferta"]).hexdigest())
                 self.send_json(session)
             elif path in ("/api/requests", "/api/requests/cancel") and method in ("GET", "POST"):
                 self.product_requests(method, path, db)
