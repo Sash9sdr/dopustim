@@ -1,0 +1,172 @@
+'use strict';
+const fs = require('node:fs/promises');
+const {join,resolve} = require('node:path');
+const {tmpdir} = require('node:os');
+const {once} = require('node:events');
+const {spawn} = require('node:child_process');
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+const {requestMail,openQuestionnaire,fillQuestionnaire} = require('./check-guest-flow.cjs');
+const out = resolve('.local-data/responsive-audit/payments/after');
+const wait = ms=>new Promise(done=>setTimeout(done,ms));
+async function audit(page,selector,name) {
+  if (!process.env.PAYMENT_AUDIT) return;
+  const {WIDTHS,lintState} = await import('../tools/ui-audit/lint-state.mjs');
+  await fs.mkdir(out,{recursive:true});
+  const scope=page.locator(selector);
+  await scope.waitFor();
+  const cdp=await page.context().newCDPSession(page);
+  for (const width of new Set([...WIDTHS,479,481,599,601,679,682,639,640,641,719,721,959,961])) {
+    const height=width===320?568:width<600?844:1024;
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,screenWidth:width,screenHeight:height,mobile:false,deviceScaleFactor:1});
+    if ([320,390,768,1440,3840].includes(width)) {
+      await scope.evaluate(e=>(e.querySelector('.checkout-note')||e).scrollIntoView({block:'center',behavior:'instant'}));
+    }
+    const issues=await scope.evaluate(e=>{
+      const errors=[];
+      if(document.documentElement.scrollWidth>innerWidth+1) errors.push('overflow');
+      const controls=[...e.querySelectorAll('button,a,p,h2,span,strong,summary,small')].filter(el=>el.offsetWidth);
+      for(const el of controls){
+        const r=el.getBoundingClientRect();
+        if(r.left < -2||r.right>innerWidth+2||el.scrollWidth>el.clientWidth+3 && el.clientWidth) errors.push(el.outerHTML.slice(0,80));
+      }
+      return errors;
+    });
+    assert.deepEqual(issues,[],name+' '+width+' '+JSON.stringify(issues));
+    if([320,390,768,1440,3840].includes(width)){
+      const png=Buffer.from((await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true})).data,'base64');
+      assert.equal(png.readUInt32BE(16),width);
+      assert.equal(png.readUInt32BE(20),height);
+      await fs.writeFile(join(out,name+'-'+width+'x'+height+'.png'),png);
+      const lint=await lintState(page);
+      await fs.writeFile(join(out,name+'-'+width+'.json'),JSON.stringify(lint));
+    }
+  }
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  await cdp.detach();
+  await page.setViewportSize({width:390,height:844});
+  console.log('audit',name);
+}
+async function run(browser,origin,data,book){
+  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:book?'no-preference':'reduce'});
+  const page=await ctx.newPage();
+  const errors=[];
+  page.on('pageerror',err=>{errors.push(err.message);console.error(err.message);});
+  page.setDefaultTimeout(15500);
+  const email=(book?'book':'paper')+'@example.test';
+  const selector=book?'#book':'#gift';
+  let sent;
+  await ctx.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin===origin){
+      if(url.pathname==='/api/payments' && route.request().method()==='POST') sent=route.request().postDataJSON();
+      return route.continue();
+    }
+    if(url.origin==='https://yoomoney.ru') return route.fulfill({contentType:'text/html',body:'<p>Local payment</p>'});
+    return route.abort();
+  });
+  const api=async (path,body,status=200,headers={Origin:origin})=>{
+    const r=await ctx.request.fetch(origin+'/api/'+path,{method:body?'POST':'GET',headers,data:body});
+    if(r.status()!==status) throw Error(path+' '+r.status()+' '+(await r.text()).slice(0,120));
+    return r.json();
+  };
+  await openQuestionnaire(page,origin,book);
+  const letter=await requestMail(page,data,email);
+  await page.locator('#account-code').fill(letter.code);
+  await page.locator('#account-code-form button[type=submit]').click();
+  await page.locator('#account-accept-terms').click();
+  await page.locator(selector+'-form').waitFor();
+  await fillQuestionnaire(page,book);
+  const button=page.locator(book?'#book-save':'#gift-build');
+  assert.match(await button.innerText(),/Тестовая оплата/);
+  await audit(page,selector+'-review',book?'book-review':'gift-review');
+  if (book) await page.locator('#book-source-files').setInputFiles({
+    name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')
+  });
+  await button.click();
+  await page.waitForURL('https://yoomoney.ru/**').catch(async err=>{
+    console.error(await page.locator(selector+'-review').innerText().then(s=>s.slice(-300)));throw err;
+  });
+  const pid=new URL(page.url()).pathname.slice(1);
+  const {id}=sent;
+  const same=await api('payments',sent);
+  assert.equal(same.redirect,page.url());
+  const offer=await ctx.request.get(origin+'/api/payments/offer/'+id);
+  assert.equal(offer.status(),200);
+  assert.equal(require('node:crypto').createHash('sha256').update(await offer.body()).digest('hex'),sent.offer);
+  const anonymous=await fetch(origin+'/api/payments/offer/'+id);
+  assert.equal(anonymous.status,401);
+  assert.equal(same.amount,book?5780:1290);
+  await api('payments',{...sent,amount:1},400);
+  await api('payments',{...sent,owner:'stranger@example.test'},409);
+  await api('payments',{...sent,offer:'old'},409);
+  await api('payments',sent,403,{Origin:'https://example.test'});
+  await api('orders',{},403);
+  await api('book-briefs',{},403);
+  await api('admin/payments',{},404);
+  const notify=()=>api('payments/notifications',{event:'payment.succeeded',object:{id:pid,paid:true}},200,{});
+  await notify(); await wait(350);
+  const sale=async()=> (await api('payments')).payments.find(p=>p.id===id);
+  assert.equal((await sale()).state,'pending');
+  await page.goto(origin+'/account?payment='+id);
+  await page.getByText('Продолжить оплату',{exact:false}).waitFor();
+  await audit(page,'.payments',book?'book-pending':'gift-pending');
+  await fs.writeFile(join(data,'payok-'+pid),'');
+  await Promise.all([notify(),notify()]);
+  async function until(fn){
+    for(let i=0;i<100;i++){if(await fn(await sale()))return;await wait(300);}
+    throw Error('timeout '+JSON.stringify(await sale()));
+  }
+  await until(p=>book?p.state==='processing':p.close_check==='succeeded');
+  assert.equal((await sale()).first_check,'succeeded');
+  await page.locator('.orders-list a').first().waitFor();
+  if(!book) {
+    await fs.access(join(data,'newspaper-delivery-'+id+'.eml'));
+    const order=await api('orders/'+id);
+    assert.ok(JSON.stringify(order).includes('JVBER'));
+  }
+  await ctx.addCookies([{name:'dopustim_admin',value:'x'.repeat(43),url:origin}]);
+  if(book){
+    await api('admin/book/update',{email,id,status:'ready',version:0,pdf:Buffer.from('%PDF-1.4 test').toString('base64')},400);
+    await api('admin/book/update',{email,id,status:'ready',version:0,gift_url:'https://gift.example.test/book',pdf:Buffer.from('%PDF-1.4 test').toString('base64')});
+    await until(p=>p.close_check==='succeeded');
+  }
+  await notify();
+  await page.reload();
+  await page.getByText('Чек полного расчёта оформлен').waitFor();
+  await audit(page,'.payments',book?'book-ready':'gift-ready');
+  await page.goto(origin+'/admin');
+  await page.locator('#sales summary').click();
+  await page.locator('#sales-list button').first().waitFor();
+  await audit(page,'#sales','admin-'+(book?'book':'gift'));
+  await api('admin/refund',{id,confirm:id,amount:1},409);
+  page.once('dialog',d=>d.accept());
+  await page.locator('#sales-list button').first().click();
+  await until(p=>p.state==='refunded'&&p.refund_check==='succeeded');
+  await api('admin/refund',{id,confirm:id,amount:same.amount},409);
+  const cancel=await api('payments',{...sent,id:require('node:crypto').randomUUID()});
+  const canceledId=new URL(cancel.redirect).pathname.slice(1);
+  await fs.writeFile(join(data,'cancel-'+canceledId),'');
+  await api('payments/notifications',{event:'payment.canceled',object:{id:canceledId}},200,{});
+  await until(async()=> (await api('payments')).payments.find(p=>p.id===cancel.id)?.state==='canceled');
+  assert.deepEqual(errors,[]);
+  console.log('passed',book?'book':'newspaper');
+  await ctx.close();
+}
+(async()=>{
+  const data=await fs.mkdtemp(join(tmpdir(),'dopustim-pay-'));
+  const server=spawn(process.env.PYTHON||'.venv/bin/python',['-Bu','ops/fixture-payments.py',data],
+    {stdio:['ignore','pipe','inherit'],env:{...process.env,DOPUSTIM_CHROMIUM:process.env.CHROMIUM||''}});
+  let browser;
+  try{
+    const origin=String(await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('fixture failed');})])).trim();
+    assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.equal((await (await fetch(origin+'/api/session')).json()).checkout,'local');
+    browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chrome'});
+    for(const book of [false,true]) await run(browser,origin,data,book);
+  }finally{
+    await browser?.close();
+    if(server.exitCode===null){server.kill();await once(server,'exit');}
+    await fs.rm(data,{recursive:true,force:true});
+  }
+})().catch(err=>{console.error(err);process.exitCode=1;});

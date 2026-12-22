@@ -144,6 +144,66 @@ function PreviousRequests({locked}: {locked: boolean}) {
   </>;
 }
 
+const saleLabels = {
+  creating:'Проверяем платёж', pending:'Ожидает оплаты', paid:'Оплачено, готовим заказ',
+  processing:'Оплачено, книга в работе', delivered:'Оплачено, подарок готов',
+  canceled:'Платёж отменён', refund_pending:'Оформляем возврат', refunded:'Деньги возвращены',
+  review:'Проверяем возврат'
+};
+type Sale = {paid?:number; id:string; product:string; amount:number; created:number; state:keyof typeof saleLabels;
+  redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
+
+function Payments({reload, test}: {reload:()=>void; test:boolean}) {
+  const [rows, setRows] = useState<Sale[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [revision, retry] = useState(0);
+  const refresh = useRef(reload);
+  refresh.current = reload;
+  useEffect(()=>{
+    const controller = new AbortController();
+    let timer:number | undefined;
+    let previous:string | undefined;
+    async function poll() {
+      try {
+        const {payments} = await api<{payments:Sale[]}>('/payments',undefined,controller.signal);
+        if (controller.signal.aborted) return;
+        setFailed(false);
+        setRows(payments);
+        const ready = payments.filter(p=>['delivered','processing'].includes(p.state)).map(p=>p.id+p.state).join();
+        if (previous !== undefined && ready !== previous) refresh.current();
+        previous = ready;
+        if (!payments.some(p=>!p.needs_help && (['pending','creating','paid','refund_pending'].includes(p.state)
+            || p.state==='delivered' && p.close_check!=='succeeded' || p.refund_check==='pending'))) return;
+      } catch {
+        if (controller.signal.aborted) return;
+        setFailed(true);
+        return;
+      }
+      timer = window.setTimeout(poll,document.hidden ? 30000 : 4000);
+    }
+    void poll();
+    return ()=>{ controller.abort(); window.clearTimeout(timer); };
+  },[revision]);
+  if (failed) return <p role="alert">Не удалось проверить оплату. <button className="quiet-link" onClick={()=>retry(n=>n+1)}>Повторить</button></p>;
+  if (!rows.length) return null;
+  return <section className="payments" aria-label="Платежи" aria-live="polite">
+    <h2>{test ? 'Тестовые платежи' : 'Платежи'}</h2>
+    {rows.map(p=><article key={p.id}>
+      <strong>{p.product==='book'?'Книга':'Газета'} · {p.amount.toLocaleString('ru-RU')} ₽</strong>
+      <span>{new Date(p.created*1000).toLocaleDateString('ru-RU')} · {saleLabels[p.state]}</span>
+      <small>Заказ {p.id} · <a className="underline" href={'/api/payments/offer/'+p.id} target="_blank" rel="noopener">Условия заказа</a></small>
+      {p.paid && ['paid','processing'].includes(p.state) && <small>{p.product==='book'
+        ? 'Срок выдачи до '+new Date((p.paid+5*86400)*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})
+        : 'Срок выдачи до '+new Date((p.paid+86400)*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' мск'}</small>}
+      {p.needs_help && <a className="quiet-link" href="/contacts">Связаться с нами по заказу {p.id.slice(0,8)}</a>}
+      {p.redirect && !p.needs_help && <a className="quiet-link" href={p.redirect}>Продолжить оплату →</a>}
+      {p.refund_check==='succeeded' ? <small>Чек возврата оформлен</small>
+        : p.close_check==='succeeded' ? <small>Чек полного расчёта оформлен</small>
+        : p.first_check==='succeeded' ? <small>Чек предоплаты оформлен</small> : null}
+    </article>)}
+  </section>;
+}
+
 export default function App() {
   const reduced = useReducedMotion();
   const [email, setEmail] = useState('');
@@ -346,6 +406,7 @@ export default function App() {
       <motion.div className="dashboard-body" transition={entrance} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
         <h1 ref={heading} tabIndex={-1} className="account-heading">Мои подарки</h1>
         <p className="account-email">{owner}</p>
+        {access?.payments && <Payments key={owner} test={access.paymentMode!=='live'} reload={()=>retryOrders(n=>n+1)}/>}
         {error && <p role="alert" className="account-error">{error}</p>}
         <section aria-label="Список подарков" aria-busy={!orders && !orderError}>
           {orderError ? (
@@ -370,7 +431,7 @@ export default function App() {
           <details className="account-settings" onToggle={event => setSettingsOpen(event.currentTarget.open)}>
             <summary><Settings size={16} aria-hidden />Настройки и данные<ChevronDown size={16} aria-hidden /></summary>
             <div className="account-preferences">
-              {settingsOpen && !intake && <PreviousRequests key={owner} locked={busy} />}
+              {settingsOpen && (!intake || access.paymentMode==='live') && <PreviousRequests key={owner} locked={busy} />}
               <DraftSettings locked={busy} />
               <a className="quiet-link" href="/terms" target="_blank" rel="noopener">Правила сайта</a>
               <a className="quiet-link" href="/privacy#account-close" target="_blank" rel="noopener">Как закрыть кабинет и удалить данные</a>
@@ -404,7 +465,7 @@ export default function App() {
                   : codeStep ? <>Введите код, который мы отправили на <strong>{email}</strong>.</>
                   : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
                   : !access ? 'Для входа нужен доступ к вашей почте.'
-                  : registration && !intake ? 'Пришлём код на почту. При первом входе создадим бесплатный кабинет.'
+                  : registration && (!intake || access.paymentMode==='live') ? 'Пришлём код на почту. При первом входе создадим бесплатный кабинет.'
                   : registration || access.creativePreview ? 'Вход по приглашению. Укажите адрес, для которого открыт доступ.'
                   : 'Если у вас уже есть кабинет, укажите почту для входа. Регистрация пока закрыта.'}
               </p>
@@ -460,7 +521,7 @@ export default function App() {
   );
 }
 
-type Session = { email: string | null; demo: boolean; registration?: boolean; intake?: boolean; creativePreview?: boolean };
+type Session = { payments?: boolean; paymentMode?: string; email: string | null; demo: boolean; registration?: boolean; intake?: boolean; creativePreview?: boolean };
 type BookBrief = { id: string; hero: string; volume: string; created: number; status: string };
 type SavedIssue = { id: string; title: string; created: number };
 type CustomerOrder = { id: string; title: string; kind: 'book' | 'paper'; created: number; status: string; href: string };

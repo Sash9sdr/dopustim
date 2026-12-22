@@ -367,3 +367,9 @@
   .account-legal { column-gap:12px; }
   .account-settings summary { gap:4px; }
 }
+
+.payments { margin: 20px 0 28px; overflow-wrap: anywhere; }
+.payments h2 { font-size: 1.15rem; }
+.payments article { display: grid; gap: 5px; padding: 14px 0; border-bottom: 1px solid #ffffff36; }
+.payments small { color: #e3d5c1; }
+.payments .quiet-link { min-height: 44px; display: inline-flex; align-items: center; justify-self: start; }
