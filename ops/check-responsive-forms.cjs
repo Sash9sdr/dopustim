@@ -87,7 +87,7 @@ async function run(browser,origin,data){
  await inspect(p,'auth-code','#account-dialog',true);
  await p.locator('#account-code').fill(mail.code);await p.locator('#account-code-form button[type=submit]').click();
  await acceptTermsIfNeeded(p, '#book-form', async button => { await inspect(p,'auth-terms','#account-dialog',true); });
- const account=await ctx.newPage();await account.goto(origin+'/account',{waitUntil:'domcontentloaded',timeout:120000});await account.getByRole('heading',{name:'Мои заказы',exact:true}).waitFor();await inspect(account,'account-empty','#customer-account-root',true);
+ const account=await ctx.newPage();await account.goto(origin+'/account',{waitUntil:'domcontentloaded',timeout:120000});await account.getByRole('heading',{name:'Мои подарки',exact:true}).waitFor();await inspect(account,'account-empty','#customer-account-root',true);
  const variants=await ctx.newPage();
  for (const key of ['philosophers-stone','prisoner-of-azkaban','goblet-of-fire','order-of-the-phoenix','half-blood-prince','deathly-hallows']){
    await variants.goto(origin+'/book?volume='+key,{waitUntil:'domcontentloaded',timeout:120000});await variants.locator('#book-form').waitFor();await inspect(variants,'book-volume-'+key,'#book-workspace');

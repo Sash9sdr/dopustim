@@ -422,7 +422,9 @@ def site_templates():
         asset = STOREFRONT_ASSETS / name
         if asset.is_symlink() or not asset.is_file():
             raise RuntimeError(f"Missing storefront release file: {name}")
-    palette, page = extract_template(source, b"storefront-palette")
+    motion, page = extract_template(source, b"storefront-motion")
+    page = page.replace(b"<!-- storefront-motion -->", motion)
+    palette, page = extract_template(page, b"storefront-palette")
     page = page.replace(b"<!-- storefront-palette -->", palette)
     glass, page = extract_template(page, b"storefront-liquid-cta")
     page = page.replace(b"<!-- storefront-liquid-cta -->", glass)
@@ -606,9 +608,7 @@ class SiteServer(ThreadingHTTPServer):
                               and bool(self.preview_accounts))
         self.public_site = not demo and origin == PUBLIC_STOREFRONT_ORIGIN
         public_open = self.public_site and not client_settings
-        # Public requests are not the gift questionnaire, payment or creative modes.
         self.public_registration = public_open and os.environ.get("DOPUSTIM_PUBLIC_REGISTRATION", "1") == "1"
-        self.public_requests = public_open and os.environ.get("DOPUSTIM_PUBLIC_REQUESTS", "1") == "1"
         self.creative_preview = (
             self.preview_host and not client_site and bool(self.preview_accounts) and
             os.environ.get("DOPUSTIM_CREATIVE_PREVIEW") == "1" and
@@ -973,8 +973,7 @@ class Handler(BaseHTTPRequestHandler):
             path = "/terms" if action == "terms" else "/account-consent"
             version = state["terms" if action == "terms" else "drafts"]
             if action != "withdraw":
-                if not state["intake"] and not (action == "terms"
-                                                and (self.server.public_registration or self.server.public_requests)):
+                if not state["intake"] and not (action == "terms" and self.server.public_registration):
                     raise RequestError(403, "intake_closed")
                 if request["version"] != version:
                     raise RequestError(409, "legal_version")
@@ -1035,9 +1034,6 @@ class Handler(BaseHTTPRequestHandler):
         destination = request.get("returnTo")
         if destination == "account":
             return_path = "/account"
-            product = request.get("requestProduct")
-            if self.server.public_requests and isinstance(product, str) and product in REQUEST_PRODUCTS:
-                return_path += "?" + urlencode({"request": product})
         elif destination == "book":
             return_path = "/book"
             query = {}
@@ -1171,7 +1167,7 @@ class Handler(BaseHTTPRequestHandler):
         owner = self.account(db, required=True)
         now = int(time.time())
         if method == "POST":
-            if not cancel and not self.server.public_requests:
+            if not cancel:
                 raise RequestError(403, "requests_closed")
             body = self.body(256)
             product = body.get("product")
@@ -1179,12 +1175,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(400, "request_product")
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                if not cancel and not self.legal_state(db, owner)["accepted"]:
-                    raise RequestError(403, "terms_required")
-                self.server.remove_requests(db, now, email=owner, product=product, cancel=cancel)
-                if not cancel:
-                    db.execute("INSERT INTO product_requests VALUES (?,?,?) ON CONFLICT(email,product) DO NOTHING",
-                               (owner, product, now))
+                self.server.remove_requests(db, now, email=owner, product=product, cancel=True)
         rows = db.execute(
             """SELECT product,created FROM product_requests WHERE email=? AND created>?
                ORDER BY created DESC,product DESC""", (owner, now - REQUEST_LIFETIME),
@@ -1643,8 +1634,9 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(error.status, error.code) from None
 
     def storefront_page(self, markup, canonical_path):
-        if not self.server.demo and self.server.origin.rstrip("/") == PUBLIC_STOREFRONT_ORIGIN:
+        if self.server.public_site:
             tag = f'<link rel="canonical" href="{PUBLIC_STOREFRONT_ORIGIN}{canonical_path}">\n'.encode()
+            markup = markup.replace(b'<html lang="ru">', b'<html lang="ru" data-showcase>', 1)
             return markup.replace(b"</head>", tag + b"</head>", 1)
         return markup
 
@@ -1677,13 +1669,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, self.storefront_page(site_templates()[1], "/books"), "text/html; charset=utf-8")
             return
         if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
-            if "order" in parse_qs(url.query, keep_blank_values=True):
-                self.reply(200, site_templates()[2], "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
-            else:
-                self.reply(200, self.storefront_page(site_templates()[2], "/newspaper"), "text/html; charset=utf-8")
+            headers = (("X-Robots-Tag", "noindex, nofollow"),) if "order" in parse_qs(url.query, keep_blank_values=True) else ()
+            self.reply(200, self.storefront_page(site_templates()[2], "/newspaper"), "text/html; charset=utf-8", headers=headers)
             return
         if method == "GET" and path in ("/book", "/book/"):
-            chosen = parse_qs(url.query).get("volume", [None])[0]
+            query = parse_qs(url.query, keep_blank_values=True)
+            chosen = query.get("volume", [None])[0]
+            if self.server.public_site and not ORDER_ID.fullmatch(query.get("order", [""])[0]):
+                # Old questionnaire links now open the same volume on the shelf.
+                shelf = "/books" + ("?" + urlencode({"volume": chosen}) if chosen in BOOK_VOLUMES else "")
+                self.reply(302, b"", "text/plain", headers=(("Location", shelf),))
+                return
             self.reply(200, book_page(book_volume(chosen)), "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
             return
         if method == "GET" and path in ("/account", "/account/", "/login", "/login/"):
@@ -1747,8 +1743,6 @@ class Handler(BaseHTTPRequestHandler):
                     session["registration"] = True
                 if self.server.client_access:
                     session["intake"] = True
-                if self.server.public_requests:
-                    session["requests"] = True
                 self.send_json(session)
             elif path in ("/api/requests", "/api/requests/cancel") and method in ("GET", "POST"):
                 self.product_requests(method, path, db)

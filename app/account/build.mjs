@@ -24,7 +24,10 @@ try {
   const scene = readFileSync(new URL('./great-hall.webp', import.meta.url)).toString('base64');
   const candle = readFileSync(new URL('./floating-candle.webp', import.meta.url)).toString('base64');
   const html = new URL('../newspaper-archive.html', import.meta.url);
+  // Ship the shared tokens inside the existing HTML release bundle.
+  const motion = readFileSync(new URL('./motion.css', import.meta.url), 'utf8').trim();
   const template = [
+    '<template id="storefront-motion"><style id="storefront-motion">' + motion + '</style></template>',
     '<template id="customer-account-template">',
     '<!-- Built from app/account/App.tsx and index.css with pnpm build. -->',
     '<meta charset="utf-8">',
@@ -33,6 +36,7 @@ try {
     '<meta name="robots" content="noindex, nofollow">',
     '<title>Личный кабинет — Допустим,</title>',
     '<style>' + readFileSync(stylesheet, 'utf8').trim() + '</style>',
+    '<!-- storefront-motion -->',
     '<!-- customer-account-body -->',
     '<div id="customer-account-root" data-logo="ACCOUNT_LOGO" data-scene="data:image/webp;base64,' + scene +
       '" data-candle="data:image/webp;base64,' + candle + '"></div>',
@@ -41,7 +45,7 @@ try {
     '</template>',
   ].join('\n');
   const current = readFileSync(html, 'utf8');
-  const previous = /<template id="customer-account-template">[\s\S]*?<\/template>/;
+  const previous = /(?:<template id="storefront-motion">[\s\S]*?<\/template>\s*)?<template id="customer-account-template">[\s\S]*?<\/template>/;
   const withTemplate = previous.test(current)
     ? current.replace(previous, () => template)
     : current.replace(/<template id="gift-picker-template">/, () => template + '\n<template id="gift-picker-template">');

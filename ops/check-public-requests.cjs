@@ -2,7 +2,7 @@
 // No live website DNS, mail, payment, AI, secrets, or private browser profile.
 'use strict';
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
+const {execFileSync, spawn} = require('node:child_process');
 const {createHash, X509Certificate} = require('node:crypto');
 const {once} = require('node:events');
 const {mkdtemp, readdir, readFile, rm} = require('node:fs/promises');
@@ -16,7 +16,7 @@ const canonical = 'https://dopustim-story.ru';
 const paperEmail = 'paper@example.test';
 const bookEmail = 'reader@example.test';
 const adminEmail = 'owner@example.test';
-const flags = {demo:false, registration:true, requests:true};
+const flags = {demo:false, registration:true};
 const loginSubject = 'Вход в «Допустим,»';
 
 async function api(page, path, body) {
@@ -51,10 +51,12 @@ async function signIn(page, data, email, product) {
   if (product) {
     await page.goto(canonical + '/#gifts');
     const card = page.locator('.gift-option', {has:page.locator('#' + product + '-action')});
-    await expect(card).toHaveAttribute('href', hint);
+    await expect(card).toHaveAttribute('href', product === 'book' ? '/books' : '/newspaper');
+    await expect(page.locator('a[href*="?request="]')).toHaveCount(0);
+    await expect(page.locator('#gifts')).not.toContainText(/заявк/i);
     await expect(card.locator('.gift-price')).toBeVisible();
     await expect(card.locator('.gift-details')).toBeVisible();
-    await expect(page.locator('#public-requests-note')).toContainText('бесплатно');
+    await expect(page.locator('#showcase-note')).toContainText('Продажи пока закрыты');
     const price = await card.locator('.gift-price').innerText();
     assert.match(price, /[1-9][\d\s]*₽/u);
     if (product === 'newspaper') {
@@ -64,12 +66,13 @@ async function signIn(page, data, email, product) {
     for (const hash of ['terms', 'delivery', 'refunds']) {
       await expect(page.locator('.fulfillment a[href="/oferta#' + hash + '"]')).toBeVisible();
     }
-    const catalog = await page.context().newPage();
+    const catalog = page;
     const book = product === 'book';
-    await catalog.goto(canonical + (book ? '/books' : '/newspaper#archive'));
-    await expect(catalog.locator(book ? '#shelf-request-note' : '#catalog-request-note')).toBeVisible();
+    await card.click();
+    await catalog.waitForURL(canonical + (book ? '/books' : '/newspaper'));
+    await expect(catalog.locator(book ? '#shelf-availability' : '#catalog-availability')).toBeVisible();
     if (!book) {
-      await expect(catalog.locator('#catalog-request-note')).toContainText(/около 7\s+минут/);
+      await expect(catalog.locator('#catalog-availability')).toContainText(/около 7\s+минут/);
       await expect(catalog.locator('#storefront')).not.toContainText(/24\s+час/);
       await expect(catalog.locator('main .data-links a[href="/oferta#terms"]')).toBeVisible();
     }
@@ -79,10 +82,26 @@ async function signIn(page, data, email, product) {
     for (const url of ['/terms', '/contacts', '/oferta#delivery', '/oferta#refunds']) {
       await expect(catalog.locator('main .data-links a[href="' + url + '"]')).toBeVisible();
     }
-    await catalog.close();
-    await card.click();
-    await page.waitForURL(canonical + hint);
-  } else await page.goto(canonical + hint);
+    if (book) {
+      await expect(catalog.locator('#open-questionnaire')).toHaveAttribute('href', '#fragment');
+      await catalog.locator('#open-questionnaire').click();
+      await catalog.locator('#fragment[open]').waitFor();
+      await catalog.goto(canonical + '/book?volume=philosophers-stone');
+      await catalog.waitForURL(canonical + '/books?volume=philosophers-stone');
+    } else {
+      await expect(catalog.locator('.catalog-create')).toBeHidden();
+      await catalog.locator('.catalog-read').click();
+      await catalog.locator('#issue-preview').waitFor();
+      await expect(catalog.locator('.gift-start:visible')).toHaveCount(0);
+      await catalog.goto(canonical + '/newspaper#/issue/hogwarts/create');
+      await catalog.waitForURL(canonical + '/newspaper#/issue/hogwarts');
+      await expect(catalog.locator('#issue-preview')).toBeVisible();
+      await expect(catalog.locator('#gift-workspace')).toBeHidden();
+    }
+  }
+  // Old application links must behave like ordinary sign-in links.
+  await page.goto(canonical + hint);
+  await expect(page.locator('.account-request-purpose')).toHaveCount(0);
   await session(page, null);
   assert.equal((await api(page, list)).status, 401);
   assert.equal((await api(page, list, {product:'newspaper'})).status, 401);
@@ -95,8 +114,8 @@ async function signIn(page, data, email, product) {
   const letter = await received(data, email, loginSubject);
   assert.ok(Number.isFinite(Date.parse(letter.date)));
   assert.match(letter.id, /^<[^<>]+@dopustim-story\.ru>$/);
-  const link = letter.text.split(/\s+/).find(word => word.startsWith(canonical + hint + '#/login/'));
-  assert.ok(link, 'Sign-in email retains the canonical origin and chosen gift');
+  const link = letter.text.split(/\s+/).find(word => word.startsWith(canonical + '/account#/login/'));
+  assert.ok(link, 'Sign-in email points to the account without an application');
   if (product === 'book') {
     await page.goto(link);
     await legalLinks(page);
@@ -107,69 +126,34 @@ async function signIn(page, data, email, product) {
     await page.locator('#customer-code').fill(code[1]);
     await page.getByRole('button', {name:'Войти', exact:true}).click();
   }
-  await page.getByRole('heading', {name:'Мои заявки', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'Мои подарки', exact:true}).waitFor();
   await session(page, email);
-  await expect(page.locator('.orders-empty')).toHaveCount(0);
+  await expect(page.locator('.orders-empty')).toBeVisible();
   const settings = page.locator('.account-settings summary');
   await settings.click();
   await expect(page.locator('a[href="/privacy#account-close"]')).toBeVisible();
   await expect(page.locator('.draft-settings a[href="/cookies"]')).toBeVisible();
   await settings.click();
   await expect(page.locator('a[href="/privacy#account-close"]')).toBeHidden();
-  const choice = page.locator('.request-choice input:checked');
-  await expect(page.locator('.request-choice')).toHaveCount(2);
-  if (product) {
-    await expect(choice).toHaveValue(product);
-    const other = product === 'book' ? 'newspaper' : 'book';
-    await page.locator('.request-choice input[value="' + other + '"]').check();
-    await expect(choice).toHaveValue(other);
-    await page.locator('.request-choice input[value="' + product + '"]').check();
-    await expect(choice).toHaveValue(product);
-  } else await expect(choice).toHaveCount(0);
+  await expect(page.locator('.request-form, .request-choice, #request-submit')).toHaveCount(0);
+  await expect(page.locator('.dashboard')).not.toContainText(/оставить заявку/i);
+  for (const product of ['newspaper', 'book']) {
+    assert.deepEqual(await api(page, list, {product}), {
+      status:403, data:{error:'requests_closed'}, cache:'no-store'
+    });
+  }
+  assert.deepEqual((await api(page, list)).data, {requests:[]});
 }
 
-async function apply(page, product) {
-  const form = page.locator('.request-form');
-  assert.equal(await form.locator('textarea,input:not([type=checkbox],[type=radio])').count(), 0);
-  assert.equal(await page.getByRole('button', {name:/оплатить/i}).count(), 0);
-  const terms = page.locator('#request-terms');
-  const submit = page.locator('#request-submit');
-  await terms.waitFor();
-  assert.equal(await terms.isChecked(), false);
-  await expect(submit).toBeDisabled();
-  assert.deepEqual(await api(page, list, {product}), {
-    status:403, data:{error:'terms_required'}, cache:'no-store'
-  });
-  assert.equal((await api(page, list, {product, note:'Вымышленная тестовая заметка'})).status, 400);
-  const [submitted] = await Promise.all([
-    page.waitForResponse(response => response.url() === canonical + list && response.request().method() === 'POST'),
-    (async () => { await terms.check(); await submit.click(); })()
-  ]);
-  assert.equal(submitted.status(), 200);
-  assert.deepEqual(submitted.request().postDataJSON(), {product});
-  await expect(page.locator('#request-note')).toHaveText('Заявка принята. Оплаты нет.');
-  await expect(submit).toHaveCount(0);
-  await expect(page.locator('#customer-requests-list li')).toHaveCount(1);
-  const current = await api(page, list);
-  assert.equal(current.status, 200);
-  assert.equal(current.cache, 'no-store');
-  assert.deepEqual(Object.keys(current.data), ['requests']);
-  assert.equal(current.data.requests.length, 1);
-  const record = current.data.requests[0];
-  assert.deepEqual(Object.keys(record).sort(), ['created','product']);
-  assert.equal(record.product, product);
-  assert.ok(Number.isInteger(record.created));
-  assert.deepEqual(await api(page, list, {product}), current, 'Retry must not renew or duplicate the request');
-  await page.reload();
-  await expect(page.locator('#customer-requests-list li')).toHaveCount(1);
-  await expect(page.locator('#request-terms')).toHaveCount(0);
-  await page.locator('.another-request').click();
-  await expect(page.locator('.request-choice')).toHaveCount(1);
-  await expect(page.locator('.request-choice input:checked')).not.toHaveValue(product);
-  await expect(submit).toBeEnabled();
-  await page.getByRole('button', {name:'Назад', exact:true}).click();
-  await expect(submit).toHaveCount(0);
-  return record;
+function seedPrevious(data, email, product) {
+  // Seed the isolated fixture directly. There is no longer an API for creating these.
+  const created = Math.floor(Date.now()/1000);
+  execFileSync(process.env.PYTHON || '.venv/bin/python', ['-c', [
+    'import sqlite3, sys',
+    'with sqlite3.connect(sys.argv[1]) as db:',
+    '    db.execute("INSERT INTO product_requests VALUES (?,?,?)", sys.argv[2:])',
+  ].join('\n'), join(data, 'site.sqlite3'), email, product, String(created)]);
+  return {product, created};
 }
 
 async function run() {
@@ -212,10 +196,10 @@ async function run() {
     const admin = await tab(1280, 900);
 
     await signIn(news, data, paperEmail, 'newspaper');
-    const paper = await apply(news, 'newspaper');
+    const paper = seedPrevious(data, paperEmail, 'newspaper');
     await signIn(reader, data, bookEmail, 'book');
     assert.deepEqual((await api(reader,list)).data, {requests:[]});
-    const book = await apply(reader, 'book');
+    const book = seedPrevious(data, bookEmail, 'book');
     assert.deepEqual((await api(news,list)).data, {requests:[paper]});
     for (const endpoint of ['/api/orders','/api/book-briefs','/api/text-edit','/api/voice/transcribe',
       '/api/photo-generations/11111111111111111111111111111111']) {
@@ -239,30 +223,22 @@ async function run() {
     assert.deepEqual(adminPage.data.requests.sort((a,b) => a.email.localeCompare(b.email)),
       [{email:paperEmail,...paper},{email:bookEmail,...book}]);
 
-    // A second application needs its own explicit submission.
-    await news.locator('.another-request').click();
-    await expect(news.locator('.request-choice input:checked')).toHaveValue('book');
-    await news.locator('#request-submit').click();
-    await expect(news.locator('#customer-requests-list li')).toHaveCount(2);
-    await expect(news.locator('.another-request, .request-form')).toHaveCount(0);
-    news.once('dialog', dialog => dialog.accept());
-    await news.getByRole('button', {name:/отменить заявку.*книга/i}).click();
-    await expect(news.locator('#customer-requests-list li')).toHaveCount(1);
-    assert.deepEqual((await api(news,list)).data, {requests:[paper]});
-
+    await news.locator('.account-settings summary').click();
+    const cancel = news.getByRole('button', {name:/отменить прежнюю заявку на газету/i});
     news.once('dialog', dialog => dialog.dismiss());
-    await news.getByRole('button', {name:/отменить заявку/i}).click();
-    await expect(news.locator('#customer-requests-list li')).toHaveCount(1);
+    await cancel.click();
+    assert.deepEqual((await api(news,list)).data, {requests:[paper]});
     news.once('dialog', dialog => dialog.accept());
-    await news.getByRole('button', {name:/отменить заявку/i}).click();
-    await expect(news.locator('#request-note')).toHaveText('Заявка отменена.');
+    await cancel.click();
+    await expect(cancel).toHaveCount(0);
+    await expect(news.locator('.account-settings [role=status]')).toHaveText('Заявка отменена.');
     assert.deepEqual((await api(news,list)).data, {requests:[]});
     assert.deepEqual((await api(reader,list)).data, {requests:[book]});
     assert.deepEqual((await api(admin,adminList,{page:0})).data.requests, [{email:bookEmail,...book}]);
     assert.deepEqual(outside, []);
     assert.equal((await readdir(join(data,'smtp'))).filter(name=>name.endsWith('.eml')).length, 3,
-      'Created or withdrawn applications must not send email');
-    console.log('Canonical public browser journey: 3 logins via local TLS/AUTH SMTP (code and link), terms, newspaper and book requests, duplicate and ownership checks, WebAuthn admin list and cancel; payment/AI/full questionnaires closed');
+      'Browsing and withdrawing old applications must not send email');
+    console.log('Canonical public browser journey: 3 logins via local TLS/AUTH SMTP (code and link), showcase, requests blocked, old links, WebAuthn admin list and legacy cancellation; payment/AI/full questionnaires closed');
   } finally {
     await browser?.close();
     if (child.exitCode === null && child.signalCode === null) child.kill();

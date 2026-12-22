@@ -105,7 +105,7 @@ def login(client, smtp, address, *, by_link=False, new=True, product=None):
     mail = next_mail(smtp, before, address)
     body = mail.get_content()
     code = re.search(r"Код для входа: ([0-9]{8})", body)[1]
-    return_path = "/account" + ("?request=" + product if product else "")
+    return_path = "/account"  # Stale requestProduct hints must not restart an application.
     url = f"{client.site.origin}{return_path}#/login/{ticket['challenge']}/"
     link = re.search(re.escape(url) + r"([a-zA-Z0-9_-]{43})", body)[1]
     with closing(client.site.connect()) as db:
@@ -189,7 +189,7 @@ def check_public_requests(data, smtp):
     now = int(time.time())
     with storefront(data, PUBLIC, {}) as site:
         visitor = Browser(site)
-        assert visitor.api("/api/session") == {**CLOSED, "registration": True, "requests": True}
+        assert visitor.api("/api/session") == {**CLOSED, "registration": True}
         assert visitor.api(requests, status=401) == {"error": "login"}
         assert visitor.api(requests, newspaper, 401) == {"error": "login"}
         assert visitor.api(admin_path, {"page": 0}, 404) == {"error": "missing"}
@@ -212,19 +212,23 @@ def check_public_requests(data, smtp):
         login(visitor, smtp, OTHER, new=False)
         before = mailbox(smtp)
         assert first.api(requests) == empty  # Following the link has no side effects.
-        assert first.api(requests, newspaper, 403) == {"error": "terms_required"}
+        assert first.api(requests, newspaper, 403) == {"error": "requests_closed"}
         legal(first, False)
         for invalid in ({}, {"product": "pdf"}, {"product": ["book"]}, {**book, "recipient": OTHER},
                         {**book, "notes": "private text"}, {**book, "email": OTHER}):
-            assert first.api(requests, invalid, 400) == {"error": "request_product"}
+            assert first.api(requests + "/cancel", invalid, 400) == {"error": "request_product"}
         first.headers = {"Origin": "https://other.example.test"}
         assert first.api(requests, newspaper, 403) == {"error": "origin"}
         first.headers = {}
-        saved = first.api(requests, newspaper)
-        assert len(saved["requests"]) == 1 and set(saved["requests"][0]) == {"product", "created"}
-        assert saved["requests"][0]["product"] == "newspaper"
-        assert first.api(requests, newspaper) == saved
-        assert len(first.api(requests, book)["requests"]) == 2
+        for product in (newspaper, book):
+            assert first.api(requests, product, 403) == {"error": "requests_closed"}
+        assert first.api(requests) == empty
+        # Simulate the records that predate the change to a read-only showcase.
+        with closing(site.connect()) as db, db:
+            db.executemany("INSERT INTO product_requests VALUES (?,?,?)",
+                           [(READER, product, now) for product in ("newspaper", "book")])
+        saved = {"requests": [{**newspaper, "created": now}]}
+        assert len(first.api(requests)["requests"]) == 2
         assert visitor.api(requests) == empty  # Cannot read or cancel someone else's request.
         assert visitor.api(requests + "/cancel", newspaper) == empty
         assert first.api(admin_path, {"page": 0}, 404) == {"error": "missing"}
@@ -272,7 +276,9 @@ def check_public_requests(data, smtp):
             assert [tuple(row) for row in db.execute("SELECT subject,reason FROM request_removals")] == [
                 (evidence, "expired")]
             assert db.execute("SELECT COUNT(*) FROM public_signup_sends").fetchone()[0] >= app["SIGNUP_TOTAL"]
-        assert len(first.api(requests, book)["requests"]) == 2
+        with closing(site.connect()) as db, db:
+            db.execute("INSERT INTO product_requests VALUES (?,'book',?)", (READER, now))
+        assert first.api(requests, book, 403) == {"error": "requests_closed"}
         assert first.api(requests + "/cancel", book) == saved
         assert first.api(requests + "/cancel", book) == saved
         with closing(site.connect()) as db:
@@ -297,7 +303,8 @@ def check_public_requests(data, smtp):
         assert first.api("/api/payment", {}, 404) == {"error": "missing"}
         assert mailbox(smtp) == before
         cookie = first.cookie
-    with storefront(data, PUBLIC, {"DOPUSTIM_PUBLIC_REQUESTS": "0"}) as site:
+    # Legacy deployment settings cannot reopen requests.
+    with storefront(data, PUBLIC, {"DOPUSTIM_PUBLIC_REQUESTS": "1"}) as site:
         paused = Browser(site)
         paused.cookie = cookie
         assert paused.api("/api/session") == {"email": READER, "demo": False, "registration": True}
@@ -388,7 +395,7 @@ def check():
             check_public(data, smtp)
             check_public_requests(data, smtp)
             check_stage(data, smtp)
-    print("Non-demo TLS email: bounded signup, public product requests only, separate private fulfilment OK")
+    print("Non-demo TLS email: bounded signup, new requests blocked, old requests cancellable, separate private fulfilment OK")
 
 
 if __name__ == "__main__":

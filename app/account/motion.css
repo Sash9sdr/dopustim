@@ -1,0 +1,25 @@
+/* Shared by the storefront, both readers and the customer account. Durations in ms. */
+:root {
+  --dur-instant: 80ms;
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in: cubic-bezier(.55, 0, 1, .45);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --stagger: 40ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.sample-round, .reading-controls button, .catalog-controls .catalog-arrow,
+      .catalog-controls .catalog-read, .selection .step-arrow, .selection #open-questionnaire,
+      .gift-option .gift-action, .gift-preview .preview-label, #sample-order, .home-action) {
+    transition: scale var(--dur-fast) var(--ease-out);
+  }
+  :is(.sample-round, .reading-controls button, .catalog-arrow, .catalog-read, .step-arrow,
+      #open-questionnaire, #sample-order, .home-action):not(:disabled):active,
+  .gift-option:active .gift-action, .gift-preview:active .preview-label {
+    scale: .97;
+    transition-duration: var(--dur-instant);
+  }
+}
