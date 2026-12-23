@@ -135,6 +135,11 @@ CREATE TABLE IF NOT EXISTS legal_events (
     recorded INTEGER NOT NULL, receipt TEXT
 );
 CREATE INDEX IF NOT EXISTS legal_subject ON legal_events(subject, id);
+CREATE TABLE IF NOT EXISTS order_declarations (
+    subject TEXT NOT NULL, product TEXT NOT NULL, order_id TEXT NOT NULL,
+    event_id INTEGER NOT NULL REFERENCES legal_events(id),
+    PRIMARY KEY(subject, product, order_id)
+);
 CREATE TABLE IF NOT EXISTS customers (email TEXT PRIMARY KEY, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, email TEXT NOT NULL REFERENCES customers(email), expires INTEGER NOT NULL
@@ -415,7 +420,7 @@ def strip_postcard_demo(markup):
 
 
 @cache
-def site_templates():
+def site_templates(selling=False):
     source = SITE.read_bytes()
     # Fail before listening if an older release installer omitted the storefront files.
     for name in {match[1].decode() for match in STOREFRONT_REFERENCE.finditer(source)}:
@@ -454,6 +459,10 @@ def site_templates():
     legal_pages = {}
     for path, title in LEGAL_TITLES.items():
         document, page = extract_template(page, b"legal-" + path[1:].encode())
+        document = re.sub(rb"<!--if-sales-->(.*?)<!--else-sales-->(.*?)<!--end-sales-->",
+                          lambda match: match[1 if selling else 2], document, flags=re.S)
+        if any(tag in document for tag in (b"<!--if-sales", b"<!--else-sales", b"<!--end-sales")):
+            raise RuntimeError(f"Invalid sales variant in {path}")
         link = b'href="' + path.encode() + b'"'
         layout = (legal_layout.replace(link, link + b' aria-current="page"', 1)
                   .replace(b"<!-- legal-title -->", title.encode())
@@ -461,6 +470,11 @@ def site_templates():
                   .replace(newspaper_price_marker, newspaper_price)
                   .replace(book_price_marker, book_price))
         legal_pages[path] = full_page(layout, b"<!-- legal-body -->")
+    if selling:
+        # Approval of the live offer covers the exact related policies too.
+        versions = " ".join(path + "=" + sha256(html).hexdigest()
+                            for path, html in sorted(legal_pages.items()) if path != "/oferta")
+        legal_pages["/oferta"] += f"\n<!-- policies {versions} -->".encode()
     return (
         full_page(picker, b"<!-- gift-picker-body -->"),
         full_page(shelf.replace(book_price_marker, book_price), b"<!-- books-page-body -->"),
@@ -726,6 +740,13 @@ class SiteServer(ThreadingHTTPServer):
             return self.checkout_open
         return self.synthetic_checkout or self.creative_preview or self.client_access
 
+    @property
+    def legal_pages(self):
+        # Only the configured server may select the sales edition. Never use URL parameters.
+        if self.checkout_open and self.payments.mode == "live":
+            return site_templates(selling=True)[6]
+        return site_templates()[6]
+
     def private_access(self, address):
         return (self.creative_preview or self.client_access) and address in self.preview_accounts
 
@@ -970,11 +991,38 @@ class Handler(BaseHTTPRequestHandler):
         with closing(self.server.connect()) as db:
             return self.account(db, required=True)
 
+    def materials_receipt(self, terms, materials):
+        mode = self.server.payments.mode if self.server.payments else (
+            "creative" if self.server.creative_preview else "demo" if self.server.demo else "private")
+        return self.server.proof("materials", ":".join((mode, terms, materials, self.session_token())))
+
+    def declaration(self, db, subject, terms, materials):
+        return db.execute(
+            "SELECT id FROM legal_events WHERE subject=? AND action='materials' AND version=? AND receipt=? LIMIT 1",
+            (subject, materials, self.materials_receipt(terms, materials))).fetchone()
+
+    def require_declaration(self, db, address):
+        state = self.legal_state(db, address)
+        if not state["accepted"]:
+            raise RequestError(403, "terms_required")
+        if not state["confirmed"]:
+            raise RequestError(403, "materials_required")
+        return state
+
+    def bind_declaration(self, db, address, product, identifier):
+        # Same transaction as order creation. A retry never replaces the original proof.
+        state = self.require_declaration(db, address)
+        event = self.declaration(db, state["scope"], state["terms"], state["materials"])
+        db.execute("INSERT INTO order_declarations VALUES (?,?,?,?)",
+                   (state["scope"], product, identifier, event["id"]))
+
     def legal_state(self, db, address):
         subject = self.server.proof("legal", address)
-        pages = site_templates()[6]
+        pages = self.server.legal_pages
         terms = sha256(pages["/terms"]).hexdigest()
         drafts = sha256(pages["/account-consent"]).hexdigest()
+        materials = sha256(pages["/consent"]).hexdigest()
+        confirmed = self.declaration(db, subject, terms, materials)
         accepted = db.execute(
             "SELECT 1 FROM legal_events WHERE subject=? AND action='terms' AND version=? LIMIT 1",
             (subject, terms)).fetchone()
@@ -985,6 +1033,7 @@ class Handler(BaseHTTPRequestHandler):
         active = last if remaining > time.time() else None
         return {"scope": subject, "intake": self.server.intake_enabled,
                 "terms": terms, "accepted": bool(accepted), "drafts": drafts,
+                "materials": materials, "confirmed": bool(confirmed),
                 "receipt": active["receipt"] if active and active["version"] == drafts else None,
                 "expires": remaining if active else 0}
 
@@ -992,7 +1041,12 @@ class Handler(BaseHTTPRequestHandler):
         account = self.account(db, required=True)
         request = self.body(1024)
         action = request.get("action")
-        if action not in ("terms", "allow", "withdraw") or set(request) != {"action", "scope", "version"}:
+        fields = {"action", "scope", "version"}
+        if action == "materials":
+            fields.update(("terms", "acceptTerms", "confirmRights"))
+            if request.get("acceptTerms") is not True or request.get("confirmRights") is not True:
+                raise RequestError(400, "legal_choice")
+        if action not in ("terms", "materials", "allow", "withdraw") or set(request) != fields:
             raise RequestError(400, "legal_choice")
         now = int(time.time())
         with db:
@@ -1000,16 +1054,23 @@ class Handler(BaseHTTPRequestHandler):
             state = self.legal_state(db, account)
             if request["scope"] != state["scope"]:
                 raise RequestError(409, "account_changed")
-            path = "/terms" if action == "terms" else "/account-consent"
-            version = state["terms" if action == "terms" else "drafts"]
+            path = {"terms": "/terms", "materials": "/consent"}.get(action, "/account-consent")
+            version = state[action if action in ("terms", "materials") else "drafts"]
             if action != "withdraw":
                 if not state["intake"] and not (action == "terms" and self.server.public_registration):
                     raise RequestError(403, "intake_closed")
-                if request["version"] != version:
+                if request["version"] != version or (action == "materials" and request["terms"] != state["terms"]):
                     raise RequestError(409, "legal_version")
             # No choice stores email, IP, cookie, device fingerprint or questionnaire.
             # Repeated clicks cannot silently extend the authorisation.
-            if ((action == "terms" and not state["accepted"]) or
+            if action == "materials" and not state["confirmed"]:
+                # Pair the two positive actions without storing credentials or the draft preference.
+                for kind, url in (("terms", "/terms"), ("materials", "/consent")):
+                    db.execute("INSERT OR IGNORE INTO legal_documents VALUES (?,?,?)",
+                               (state[kind], url, self.server.legal_pages[url]))
+                    db.execute("INSERT INTO legal_events(subject,action,version,recorded,receipt) VALUES (?,?,?,?,?)",
+                               (state["scope"], kind, state[kind], now, self.materials_receipt(state["terms"], state["materials"])))
+            elif ((action == "terms" and not state["accepted"]) or
                     (action == "allow" and not state["receipt"]) or
                     (action == "withdraw" and state["expires"])):
                 if action == "allow" and db.execute(
@@ -1017,7 +1078,7 @@ class Handler(BaseHTTPRequestHandler):
                         (state["scope"], now - 3600)).fetchone()[0] >= 20:
                     raise RequestError(429, "choices_rate")
                 db.execute("INSERT OR IGNORE INTO legal_documents VALUES (?,?,?)",
-                           (version, path, site_templates()[6][path]))
+                           (version, path, self.server.legal_pages[path]))
                 db.execute("INSERT INTO legal_events(subject,action,version,recorded,receipt) VALUES (?,?,?,?,?)",
                            (state["scope"], action, version, now,
                             secrets.token_urlsafe(16) if action == "allow" else state["receipt"]))
@@ -1244,6 +1305,7 @@ class Handler(BaseHTTPRequestHandler):
                 if record is None:
                     self.reserve_order_space(db, owner, len(content.encode()) + sum(len(file[2]) for file in files))
                     created = int(time.time())
+                    self.bind_declaration(db, owner, "book", identifier)
                     db.execute("INSERT INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
                                (owner, identifier, answers["hero"], created, content))
                     db.executemany("INSERT INTO book_sources VALUES (?,?,?,?,?,?)",
@@ -1271,6 +1333,7 @@ class Handler(BaseHTTPRequestHandler):
                 now = int(time.time())
                 if existing is None:
                     self.reserve_order_space(db, owner, len(content.encode()))
+                    self.bind_declaration(db, owner, "newspaper", identifier)
                     db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",
                                (owner, identifier, title, theme, now, content))
                     db.execute("INSERT INTO newspaper_mail_delivery VALUES (?,?,'sending',?)",
@@ -1694,7 +1757,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "HEAD":
             raise RequestError(405, "method")
         if method == "GET" and (legal_path := path.removesuffix("/")) in LEGAL_TITLES:
-            self.reply(200, site_templates()[6][legal_path], "text/html; charset=utf-8", headers=(
+            self.reply(200, self.server.legal_pages[legal_path], "text/html; charset=utf-8", headers=(
                 ("X-Robots-Tag", "noindex, nofollow"),
                 ("Content-Security-Policy",
                  "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
@@ -1741,8 +1804,7 @@ class Handler(BaseHTTPRequestHandler):
             if sales or not self.server.intake_enabled:
                 raise RequestError(403, "intake_closed")
             with closing(self.server.connect()) as db:
-                if not self.legal_state(db, self.account(db, required=True))["accepted"]:
-                    raise RequestError(403, "terms_required")
+                self.require_declaration(db, self.account(db, required=True))
         if method == "POST" and path == "/api/text-edit":
             account = self.require_customer()
             self.send_json(self.server.prepare_edition(
@@ -1802,7 +1864,7 @@ class Handler(BaseHTTPRequestHandler):
                 if sales:
                     session.update(payments=True, intake=sales.enabled, demo=False, paymentMode=sales.mode)
                     if sales.enabled:
-                        session.update(checkout=sales.mode, offer=sha256(site_templates()[6]["/oferta"]).hexdigest())
+                        session.update(checkout=sales.mode, offer=sha256(self.server.legal_pages["/oferta"]).hexdigest())
                 self.send_json(session)
             elif path in ("/api/requests", "/api/requests/cancel") and method in ("GET", "POST"):
                 self.product_requests(method, path, db)

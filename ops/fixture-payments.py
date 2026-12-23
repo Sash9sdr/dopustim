@@ -11,6 +11,8 @@ sys.path.insert(0,"app")
 import payments
 app = runpy.run_path("app/start-site.py")
 data = Path(sys.argv[1])
+# Loopback simulation only. Never load a provider client or an external mailbox.
+mode = "live" if sys.argv[2:] == ["--simulate-sales"] else "local"
 os.environ["NEWSPAPER_ADMIN_EMAIL"] = "operator@example.test"
 site = app["SiteServer"](0,data,"http://127.0.0.1",True)
 site.host_header = "127.0.0.1:" + str(site.server_port)
@@ -36,7 +38,7 @@ class Fake:
                 assert item["amount"] == body["amount"] and body["capture"]
                 assert body["confirmation"]["return_url"] == site.origin + "/account?payment=" + key[4:]
                 self.items[pid] = dict(id=pid,amount=body["amount"],metadata=body["metadata"],
-                    recipient={"account_id":"demo"},status="pending",test=True,
+                    recipient={"account_id":"demo"},status="pending",test=(mode != "live"),
                     confirmation={"confirmation_url":"https://yoomoney.ru/"+pid})
                 return self.items[pid]
             original = self.items[body["payment_id"]]
@@ -57,7 +59,7 @@ class Fake:
         return item
 
 
-site.payments = payments.Payments(site,app,"local","demo",1,dict(book="service",newspaper="service"),Fake(),True)
+site.payments = payments.Payments(site,app,mode,"demo",1,dict(book="service",newspaper="service"),Fake(),True)
 site.payments.start()
 print(site.origin,flush=True)
 site.serve_forever()

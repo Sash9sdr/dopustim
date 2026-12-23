@@ -136,10 +136,14 @@ def legal(client, intake):
     terms = {"action": "terms", "version": state["terms"], "scope": state["scope"]}
     assert client.api("/api/legal", terms)["accepted"]
     consent = {"action": "allow", "version": state["drafts"], "scope": state["scope"]}
+    materials = {"action": "materials", "version": state["materials"], "scope": state["scope"],
+                 "terms": state["terms"], "acceptTerms": True, "confirmRights": True}
     if intake:
+        assert client.api("/api/legal", materials)["confirmed"]
         assert client.api("/api/legal", consent)["receipt"]
         assert not client.api("/api/legal", {**consent, "action": "withdraw"})["receipt"]
     else:
+        assert client.api("/api/legal", materials, 403) == {"error": "intake_closed"}
         assert client.api("/api/legal", consent, 403) == {"error": "intake_closed"}
 
 

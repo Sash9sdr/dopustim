@@ -19,6 +19,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from uuid import uuid4
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADMIN = "owner@example.test"
@@ -86,13 +87,25 @@ def login(client, origin, data, email, return_to=None, volume=None):
         assert api(client, origin, "/api/legal", {**choice, "scope": "wrong"}, 409) == {"error": "account_changed"}
         assert api(client, origin, "/api/legal", choice)["accepted"]
         assert api(client, origin, "/api/legal", choice)["receipt"] is None
+    assert not state["confirmed"]
+    for endpoint in ("orders", "book-briefs", "photo-generations/" + uuid4().hex, "text-edit", "voice/transcribe"):
+        assert api(client, origin, "/api/" + endpoint, {}, 403) == {"error": "materials_required"}
+    proof = {"action": "materials", "scope": state["scope"], "version": state["materials"],
+             "terms": state["terms"], "acceptTerms": True, "confirmRights": True}
+    for key in ("terms", "version"):
+        assert api(client, origin, "/api/legal", {**proof, key: "old"}, 409) == {"error": "legal_version"}
+    for key in ("acceptTerms", "confirmRights"):
+        for bad in (False, 1, "true", None):
+            assert api(client, origin, "/api/legal", {**proof, key: bad}, 400) == {"error": "legal_choice"}
+    assert not api(client, origin, "/api/legal")["confirmed"]
+    result = api(client, origin, "/api/legal", proof)
+    assert result["confirmed"] and result == api(client, origin, "/api/legal", proof)
 
 
-
-def check_legal_receipts(origin, data, customer):
+def check_legal_receipts(origin, data, customer, identifier):
     state = api(customer, origin, "/api/legal")
     assert state["accepted"] and not state["receipt"]
-    for path, key in [("/terms", "terms"), ("/account-consent", "drafts")]:
+    for path, key in [("/terms", "terms"), ("/consent", "materials"), ("/account-consent", "drafts")]:
         with urlopen(origin + path, timeout=5) as response:
             assert sha256(response.read()).hexdigest() == state[key]
     choice = {"scope": state["scope"], "action": "allow", "version": state["drafts"]}
@@ -106,11 +119,31 @@ def check_legal_receipts(origin, data, customer):
     with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db:
         events = db.execute("SELECT action,version,receipt FROM legal_events WHERE subject=? ORDER BY id",
                             (state["scope"],)).fetchall()
-        assert events == [("terms", state["terms"], None), ("allow", state["drafts"], enabled["receipt"]),
+        receipt = events[2][2]
+        assert receipt and receipt != enabled["receipt"]
+        assert events == [("terms", state["terms"], None), ("terms", state["terms"], receipt),
+                          ("materials", state["materials"], receipt), ("allow", state["drafts"], enabled["receipt"]),
                           ("withdraw", state["drafts"], enabled["receipt"])]
-        assert db.execute("SELECT COUNT(*) FROM legal_documents").fetchone()[0] == 2
+        assert db.execute("SELECT COUNT(*) FROM legal_documents").fetchone()[0] == 3
+        assert db.execute("""SELECT count(*) FROM order_declarations o JOIN legal_events e ON o.event_id=e.id
+                         WHERE e.subject=o.subject AND e.action='materials' AND e.receipt=? AND o.product='book'""",
+                          (receipt,)).fetchone()[0] == 2
         for version, document in db.execute("SELECT version, document FROM legal_documents"):
             assert sha256(document).hexdigest() == version
+    evidence = Path(data, "proof.zip")
+    command = [sys.executable, "-B", ROOT / "ops/export-order-declaration.py", Path(data, "demo.sqlite3"),
+               "book", identifier, evidence]
+    subprocess.run(command, check=True)
+    with ZipFile(evidence) as archive:
+        summary = archive.read("Подтверждения.txt").decode()
+        assert identifier in summary and state["scope"] in summary and "example.test" not in summary
+        for key, filename in (("terms", "terms.html.txt"), ("materials", "consent.html.txt")):
+            assert sha256(archive.read(filename)).hexdigest() == state[key]
+    assert not evidence.stat().st_mode & 0o077
+    assert subprocess.run(command, stderr=subprocess.DEVNULL).returncode != 0
+    evidence.unlink()
+    command[-2] = str(uuid4())
+    assert subprocess.run(command, stderr=subprocess.DEVNULL).returncode != 0 and not evidence.exists()
 
 
 def check_ai_access(origin, customer):
@@ -480,7 +513,7 @@ def check_release():
                 pinned.execute("BEGIN")
                 pinned.execute("SELECT COUNT(*) FROM orders").fetchone()
                 book_customer, book_id = check_books(origin, data)
-                check_legal_receipts(origin, data, book_customer)
+                check_legal_receipts(origin, data, book_customer, book_id)
                 check_ai_access(origin, book_customer)
                 before = check_admin(origin, data, book_customer, book_id)
                 check_backup(data, book_id, book_customer, before)

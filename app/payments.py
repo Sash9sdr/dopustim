@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS sales (
 CREATE INDEX IF NOT EXISTS sales_owner ON sales(email,created);
 CREATE INDEX IF NOT EXISTS sales_work ON sales(shop,mode,due);
 CREATE TABLE IF NOT EXISTS sale_offers (hash TEXT PRIMARY KEY, html BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS sale_policies (
+    sale TEXT NOT NULL REFERENCES sales(id), path TEXT NOT NULL,
+    version TEXT NOT NULL REFERENCES legal_documents(version),
+    PRIMARY KEY (sale,path)
+);
 """
 NAMES = {"book": "Создание персональной книги", "newspaper": "Создание персональной газеты"}
 ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -133,7 +138,7 @@ def configure(site, api):
             "invalid_receipt_subject")
     enabled = os.getenv("DOPUSTIM_CHECKOUT_OPEN") == "1"
     if enabled and mode == "live":
-        offer = api["site_templates"]()[6]["/oferta"]
+        offer = api["site_templates"](selling=True)[6]["/oferta"]
         require(os.getenv("DOPUSTIM_APPROVED_OFFER") == sha256(offer).hexdigest()
                 and "Проект оферты" not in offer.decode(), "offer_not_published")
     provider = YooKassa(shop, key)
@@ -183,7 +188,7 @@ class Payments:
         product = body.get("product")
         require(isinstance(product, str) and product in NAMES and isinstance(body.get("id"), str)
                 and api["ORDER_ID"].fullmatch(body["id"]), "payment_input", 400)
-        require(set(body) == {"owner","product","id","data","offer"} and isinstance(body["data"], dict),
+        require(set(body) == {"owner","product","id","data","offer","declaration"} and isinstance(body["data"], dict),
                 "payment_input", 400)
         data = body["data"]
         if product == "book":
@@ -210,7 +215,7 @@ class Payments:
 
     def checkout(self, handler, db, email):
         require(self.enabled, "intake_closed", 403)
-        require(handler.legal_state(db, email)["accepted"], "terms_required", 403)
+        declaration = handler.require_declaration(db, email)
         with handler.upload_slot():
             body = handler.body(40 * 1024 * 1024)
             require(body.get("owner") == email, "account_changed")
@@ -218,7 +223,10 @@ class Payments:
                 json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
             except (UnicodeError, ValueError, RecursionError):
                 raise PaymentError("payment_input", 400) from None
-            offer = self.api["site_templates"]()[6]["/oferta"]
+            pages = self.site.legal_pages
+            offer = pages["/oferta"]
+            require(body.get("declaration") == [declaration["terms"], declaration["materials"]],
+                    "legal_version")
             version = sha256(offer).hexdigest()
             require(body.get("offer") == version, "offer_updated")
             payload = self.validate(body)
@@ -240,10 +248,17 @@ class Payments:
                     require(count < 3, "pending_limit", 429)
                     handler.reserve_order_space(db, email, reserved + len(payload.encode()), pending=count)
                     db.execute("INSERT OR IGNORE INTO sale_offers VALUES (?,?)", (version, offer))
+                    handler.bind_declaration(db, email, product, identifier)
                     db.execute("""INSERT INTO sales(id,email,shop,mode,product,amount,vat,subject,offer,fingerprint,
                                created,payload,due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                                (identifier,email,self.shop,self.mode,product,amount,self.vat,self.subjects[product],
                                 version,fingerprint,now(),payload,now()+30))
+                    for path, html in pages.items():
+                        if path == "/oferta":
+                            continue
+                        digest = sha256(html).hexdigest()
+                        db.execute("INSERT OR IGNORE INTO legal_documents VALUES (?,?,?)", (digest, path, html))
+                        db.execute("INSERT INTO sale_policies VALUES (?,?,?)", (identifier, path, digest))
         self.step(db, identifier, creating=True)
         return self.summary(self.get(db, identifier, email))
 

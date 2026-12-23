@@ -89,6 +89,7 @@ async function scenario(browser, origin, data, book) {
     assert.equal(await choice.isChecked(),false);
     await choice.check();
     await page.waitForFunction(()=>window.giftDrafts.enabled());
+    await require('./legal-test-helper.cjs').checkMaterials(page);
     await page.locator('#account-accept-terms').click();
     await page.locator('#'+product+'-form').waitFor();
     assert.ok(page.url().includes(book ? 'chamber-of-secrets' : '/hogwarts/create'));
@@ -116,6 +117,8 @@ async function scenario(browser, origin, data, book) {
       const renewed = await requestMail(page,data,email);
       await page.goto(renewed.link);
       await page.locator('#account-confirm-link').click();
+      await require('./legal-test-helper.cjs').checkMaterials(page);
+      await page.locator('#account-accept-terms').click();
       await review.waitFor();
       assert.equal(await page.locator('#book-review-answers').innerText(),answers);
       await page.locator('#book-save').click();

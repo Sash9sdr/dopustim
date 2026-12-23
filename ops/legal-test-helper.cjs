@@ -1,6 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
 
+async function checkMaterials(page) {
+  await page.locator('#account-agreement').check();
+  await page.locator('#account-materials').check();
+}
+
 async function acceptTermsIfNeeded(page, formSelector, inspect) {
   const button = page.locator('#account-accept-terms');
   const form = page.locator(formSelector);
@@ -10,6 +15,7 @@ async function acceptTermsIfNeeded(page, formSelector, inspect) {
   }, {target: formSelector});
   if (await button.isVisible()) {
     if (inspect) await inspect(button);
+    await checkMaterials(page);
     await button.click();
   }
   await form.waitFor({state:'visible'});
@@ -22,11 +28,12 @@ async function acceptTermsByApi(page) {
     const legal = await response.json();
     const update = await fetch('/api/legal',{
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({scope:legal.scope, action:'terms', version:legal.terms}),
+      body:JSON.stringify({scope:legal.scope, action:'materials', version:legal.materials,
+        terms:legal.terms, acceptTerms:true, confirmRights:true}),
     });
     return {status:update.status};
   });
   assert.equal(result.status, 200);
 }
 
-module.exports = {acceptTermsIfNeeded, acceptTermsByApi};
+module.exports = {checkMaterials, acceptTermsIfNeeded, acceptTermsByApi};
