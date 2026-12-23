@@ -63,6 +63,7 @@ withDemo(async (browser, origin, data) => {
     await signin('first@example.test');
     assert.deepEqual((await context.cookies()).map(c=>c.name),['newspaper_session']);
     await layout(page,'terms','#account-dialog');
+    await require('./legal-test-helper.cjs').checkMaterials(page);
     await page.locator('#account-accept-terms').click();
     await page.locator('#book-field input[type=radio]').first().locator('..').click();
     await page.locator('#book-next').click();
@@ -104,6 +105,7 @@ withDemo(async (browser, origin, data) => {
     await page.goto(origin+'/book');
     await signin('second@example.test');
     await page.locator('#account-autosave').check();
+    await require('./legal-test-helper.cjs').checkMaterials(page);
     await page.locator('#account-accept-terms').click();
     await page.locator('#book-field input[type=radio]').first().waitFor();
     assert.equal(await page.locator('#book-field input[type=radio]:checked').count(),0);

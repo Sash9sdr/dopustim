@@ -7,7 +7,8 @@ const {spawn} = require('node:child_process');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const {requestMail,openQuestionnaire,fillQuestionnaire} = require('./check-guest-flow.cjs');
-const out = resolve('.local-data/responsive-audit/payments/after');
+const simulated = process.argv.includes('--simulate-sales');
+const out = resolve('.local-data/responsive-audit/payments',simulated?'sales-preview':'after');
 const wait = ms=>new Promise(done=>setTimeout(done,ms));
 async function audit(page,selector,name) {
   if (!process.env.PAYMENT_AUDIT) return;
@@ -74,11 +75,24 @@ async function run(browser,origin,data,book){
   const letter=await requestMail(page,data,email);
   await page.locator('#account-code').fill(letter.code);
   await page.locator('#account-code-form button[type=submit]').click();
+  await require('./legal-test-helper.cjs').checkMaterials(page);
+  if (simulated) {
+    assert.match(await page.locator('[data-account-panel=terms]').innerText(),/разрешения участников/);
+    const policy = await ctx.request.get(origin+'/oferta');
+    assert.doesNotMatch(await policy.text(),/Проект оферты|продажи пока не открыты/i);
+    assert.match(await policy.text(),/100% стоимости/);
+    for (const path of ['text-edit','voice/transcribe','photo-generations/dummy']) await api(path,{},403);
+  }
   await page.locator('#account-accept-terms').click();
   await page.locator(selector+'-form').waitFor();
   await fillQuestionnaire(page,book);
   const button=page.locator(book?'#book-save':'#gift-build');
-  assert.match(await button.innerText(),/Тестовая оплата/);
+  assert.match(await button.innerText(),simulated?/Перейти к оплате/:/Тестовая оплата/);
+  if (simulated) {
+    const terms = await page.locator(selector+'-review .checkout-note').innerText();
+    assert.match(terms,/Внешним нейросетям их не передаём/);
+    if (book) assert.match(terms,/Вход и пароль не нужны/);
+  }
   await audit(page,selector+'-review',book?'book-review':'gift-review');
   if (book) await page.locator('#book-source-files').setInputFiles({
     name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')
@@ -89,6 +103,10 @@ async function run(browser,origin,data,book){
   });
   const pid=new URL(page.url()).pathname.slice(1);
   const {id}=sent;
+  assert.equal(sent.declaration.length,2);
+  assert.equal((await api('payments',{...sent,declaration:null},409)).error,'legal_version');
+  assert.equal((await api('payments',{...sent,declaration:['old',sent.declaration[1]]},409)).error,'legal_version');
+  assert.equal((await api('payments',{...sent,declaration:[sent.declaration[0],'old']},409)).error,'legal_version');
   const same=await api('payments',sent);
   assert.equal(same.redirect,page.url());
   const offer=await ctx.request.get(origin+'/api/payments/offer/'+id);
@@ -119,6 +137,20 @@ async function run(browser,origin,data,book){
   }
   await until(p=>book?p.state==='processing':p.close_check==='succeeded');
   assert.equal((await sale()).first_check,'succeeded');
+  const destination = join(data,id+'.zip');
+  const python = process.env.PYTHON || '.venv/bin/python';
+  const {execFileSync} = require('node:child_process');
+  execFileSync(python,['-B','ops/export-order-declaration.py',join(data,'demo.sqlite3'),sent.product,id,destination]);
+  execFileSync(python,['-B','-c',[
+    'import sys,zipfile,hashlib',
+    'z=zipfile.ZipFile(sys.argv[1])',
+    'assert len(z.namelist()) == 8',
+    'assert hashlib.sha256(z.read("oferta.html.txt")).hexdigest()==sys.argv[2]',
+    'assert hashlib.sha256(z.read("terms.html.txt")).hexdigest()==sys.argv[3]',
+    'assert hashlib.sha256(z.read("consent.html.txt")).hexdigest()==sys.argv[4]',
+    'assert "не подтверждена" not in z.read("Подтверждения.txt").decode()',
+    'assert all(b"example.test" not in z.read(f) for f in z.namelist())',
+  ].join('\n'),destination,sent.offer,...sent.declaration]);
   await page.locator('.orders-list a').first().waitFor();
   if(!book) {
     await fs.access(join(data,'newspaper-delivery-'+id+'.eml'));
@@ -155,13 +187,13 @@ async function run(browser,origin,data,book){
 }
 (async()=>{
   const data=await fs.mkdtemp(join(tmpdir(),'dopustim-pay-'));
-  const server=spawn(process.env.PYTHON||'.venv/bin/python',['-Bu','ops/fixture-payments.py',data],
+  const server=spawn(process.env.PYTHON||'.venv/bin/python',['-Bu','ops/fixture-payments.py',data,...(simulated?['--simulate-sales']:[])],
     {stdio:['ignore','pipe','inherit'],env:{...process.env,DOPUSTIM_CHROMIUM:process.env.CHROMIUM||''}});
   let browser;
   try{
     const origin=String(await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('fixture failed');})])).trim();
     assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
-    assert.equal((await (await fetch(origin+'/api/session')).json()).checkout,'local');
+    assert.equal((await (await fetch(origin+'/api/session')).json()).checkout,simulated?'live':'local');
     browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chrome'});
     for(const book of [false,true]) await run(browser,origin,data,book);
   }finally{
