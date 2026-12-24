@@ -423,7 +423,66 @@ def running_demo(data):
                 app.wait(timeout=5)
 
 
+def check_view_access():
+    """Local fixture with a disposable password. No deployment credentials."""
+    from hashlib import pbkdf2_hmac
+    from http.client import HTTPConnection
+    import runpy
+    from threading import Thread
+    from unittest.mock import patch
+    from urllib.parse import urlencode
+    sys.path.insert(0, str(ROOT / "app"))
+    try:
+        app = runpy.run_path(str(ROOT / "app" / "start-site.py"))
+    finally:
+        sys.path.pop(0)
+    origin = app["PUBLIC_STOREFRONT_ORIGIN"]
+    with TemporaryDirectory() as data, patch.dict(os.environ, {
+        "NEWSPAPER_SMTP_FROM": "test@example.test", "NEWSPAPER_SMTP_HOST": "localhost.invalid"
+    }, clear=True), app["SiteServer"](0, Path(data), origin, False) as site:
+        password = uuid4().hex
+        salt = uuid4().bytes
+        if app["STOREFRONT_ACCESS"] is not None:
+            assert site.storefront_access
+        site.storefront_access = app["StorefrontAccess"](
+            (salt.hex(), pbkdf2_hmac("sha256", password.encode(), salt, 600_000).hex()))
+
+        def request(path, status, form=None, cookie=""):
+            headers = {"Host": site.host_header, "Cookie": cookie, "Origin": origin,
+                       "Content-Type": "application/x-www-form-urlencoded"}
+            with closing(HTTPConnection("127.0.0.1", site.server_port, timeout=5)) as http:
+                http.request("POST" if form else "GET", path, urlencode(form) if form else None, headers)
+                with http.getresponse() as reply:
+                    assert reply.status == status, (path, reply.status)
+                    assert reply.headers["Cache-Control"] == "no-store"
+                    return reply.headers, reply.read().decode()
+
+        thread = Thread(target=site.serve_forever)
+        thread.start()
+        try:
+            for path in ("/", "/account", "/admin", "/books", "/newspaper", "/privacy"):
+                assert 'type="password"' in request(path, 200)[1]
+            assert json.loads(request("/api/session", 200)[1]) == {"demo": False, "locked": True}
+            request("/api/orders", 403)
+            request("/access", 403, {"password": "incorrect"})
+            headers, _ = request("/access", 303, {"password": password, "next": "/books"})
+            assert headers["Location"] == "/books"
+            cookie = headers["Set-Cookie"]
+            assert all(flag in cookie for flag in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"))
+            ticket = cookie.split(";", 1)[0]
+            assert 'type="password"' in request("/", 200, cookie=ticket + "x")[1]
+            page = request("/", 200, cookie=ticket)[1]
+            assert "Пример книги" not in page and "Выбрать подарок" in page and "Читать отрывок" in page
+            assert json.loads(request("/api/session", 200, cookie=ticket)[1])["email"] is None
+            request("/api/orders", 401, cookie=ticket)
+        finally:
+            site.shutdown()
+            thread.join()
+    print("Viewing pass: protected pages, cookies, account isolation and readiness OK")
+
+
 def check_release():
+    check_view_access()
     private_terms = re.compile(
         r'polza\.ai|нейросет|искусственн\w* интеллект|\bИИ\b|Gemini|GigaAM|Grok Imagine|id="preview-notice"', re.I)
     with TemporaryDirectory(prefix="dopustim-release-") as data:

@@ -92,7 +92,7 @@ class Capture(socketserver.ThreadingTCPServer):
 def serve(data, mode=""):
     client = mode == "--client"
     registration = mode == "--registration"
-    applications = mode == "--applications"
+    applications = mode in ("--applications", "--locked")
     cert, key = data / "smtp-cert.pem", data / "smtp-key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                     "-keyout", key, "-out", cert, "-subj", "/CN=Dopustim local SMTP test",
@@ -126,6 +126,9 @@ def serve(data, mode=""):
                     os.environ.update(DOPUSTIM_PUBLIC_REGISTRATION="1", DOPUSTIM_PUBLIC_REQUESTS="0")
                 origin = app["PRIVATE_PREVIEW_ORIGIN" if client else "PUBLIC_STOREFRONT_ORIGIN"]
                 with app["SiteServer"](0, data, origin, False) as site:
+                    # The older account journeys exercise the open storefront on loopback.
+                    if mode != "--locked":
+                        site.storefront_access = None
                     assert not site.synthetic_checkout and site.polza is None
                     assert site.client_access == client and site.public_registration == (registration or applications)
                     assert site.intake_enabled == client

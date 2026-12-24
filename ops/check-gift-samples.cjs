@@ -35,14 +35,14 @@ async function run(browser, origin, data) {
     await page.evaluate(() => document.fonts.ready);
   };
   await page.goto(origin);
-  for (const [selector,kind] of [['.read-example','book'],['.top-links [data-sample]','newspaper']]) {
-    const link = page.locator(selector);
-    await link.click();
-    await page.locator('.sample-view[open][data-mode="' + kind + '"]').waitFor();
-    assert.equal(page.url(), origin + '/', 'Open the sample without leaving the homepage');
-    await page.keyboard.press('Escape');
-    assert(await link.evaluate(a => document.activeElement === a));
-  }
+  assert.deepEqual(await page.locator('.hero-actions a').allTextContents().then(labels => labels.map(s => s.trim())), ['Выбрать подарок']);
+  assert.equal(await page.locator('.hero-actions a').getAttribute('href'), '#gifts');
+  const link = page.locator('.top-links [data-sample]');
+  await link.click();
+  await page.locator('.sample-view[open][data-mode="newspaper"]').waitFor();
+  assert.equal(page.url(), origin + '/', 'Open the sample without leaving the homepage');
+  await page.keyboard.press('Escape');
+  assert(await link.evaluate(a => document.activeElement === a));
   await home();
   const widths = [320,360,374,375,376,390,414,430,758,759,760,761,768,834,958,959,960,961,1024,1280,1440,1920,2560,3840];
   for (const kind of ['newspaper','book']) {

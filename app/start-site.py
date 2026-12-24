@@ -9,7 +9,7 @@ from datetime import date, datetime, time as wall_time, timedelta
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from functools import cache
-from hashlib import sha256
+from hashlib import pbkdf2_hmac, sha256
 import hmac
 from html import escape
 from http.cookies import CookieError, SimpleCookie
@@ -50,6 +50,14 @@ STOREFRONT_PREFIX = "/assets/storefront/"
 STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT_NAME.pattern.encode() + rb")(?![A-Za-z0-9_.-])")
 PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
 PRIVATE_PREVIEW_ORIGIN = "https://preview.dopustim-story.ru"
+# Temporary access for the main domain. Store only a salted verifier of a random
+# access code. Rotating it invalidates issued cookies. Set to None to reopen.
+STOREFRONT_ACCESS = (
+    "6582c7558714d9e265592cddd3e51aff",
+    "b8d7194291a8f25778349216c4f4fa30f51d6683f72ec6ca22d7b93b7c6dc820",
+)
+ACCESS_COOKIE = "__Host-dopustim_view"
+ACCESS_LIFETIME = 12 * 60 * 60
 DRAFT_LIFETIME = 30 * 24 * 60 * 60
 REQUEST_LIFETIME = 30 * 24 * 60 * 60
 REQUEST_PRODUCTS = {"newspaper", "book"}
@@ -636,6 +644,82 @@ def deliver_newspaper(site, db, owner, identifier):
     if state != "sent":
         print(f"Newspaper mail {state} for order {identifier}", file=sys.stderr, flush=True)
 
+class StorefrontAccess:
+    """A shared viewing pass, independent of customer and administrator sessions."""
+
+    def __init__(self, verifier):
+        self.salt, self.expected = (bytes.fromhex(value) for value in verifier)
+        self.lock = threading.Lock()
+        self.attempts = {}
+        self.slots = threading.BoundedSemaphore(2)
+
+    def check(self, client, password):
+        now = time.monotonic()
+        with self.lock:
+            if len(self.attempts) >= 2048:
+                self.attempts = {ip: item for ip, item in self.attempts.items() if item[0] > now}
+            expiry, count = self.attempts.get(client, (0, 0))
+            if expiry <= now:
+                expiry, count = now + 300, 0
+            if count >= 10 or (len(self.attempts) >= 2048 and client not in self.attempts):
+                raise RequestError(429, "access_rate")
+            self.attempts[client] = expiry, count + 1
+        if not self.slots.acquire(blocking=False):
+            raise RequestError(429, "access_rate")
+        try:
+            actual = pbkdf2_hmac("sha256", password.encode(), self.salt, 600_000)
+            valid = hmac.compare_digest(self.expected, actual)
+        finally:
+            self.slots.release()
+        if valid:
+            with self.lock:
+                self.attempts.pop(client, None)
+        return valid
+
+    def ticket(self, server, expires):
+        signature = server.proof("storefront-view", f"{self.expected.hex()}:{expires}")
+        return f"{expires}.{signature}"
+
+    def valid(self, server, header):
+        cookies = SimpleCookie()
+        try:
+            cookies.load(header)
+        except CookieError:
+            return False
+        item = cookies.get(ACCESS_COOKIE)
+        if not item or not re.fullmatch(r"[0-9]{10}\.[0-9a-f]{64}", item.value):
+            return False
+        expires = int(item.value[:10])
+        return expires > time.time() and hmac.compare_digest(item.value, self.ticket(server, expires))
+
+
+ACCESS_PAGE = """<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Закрытый просмотр — Допустим,</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;
+background:#fcf1e4;color:#53161c;font:1rem/1.5 system-ui,sans-serif;padding:24px 20px}
+main{width:min(100%,360px);min-width:0}
+.brand{font-size:1.55rem;font-weight:750;letter-spacing:-.05em;color:#8c2928}
+h1{font-size:clamp(1.45rem,6vw,1.9rem);line-height:1.2;letter-spacing:-.04em;margin:28px 0}
+input,button{display:block;width:100%;min-width:0;min-height:50px;font:inherit;padding:12px 16px}
+input{border:1px solid #966c60;border-radius:12px;margin:6px 0 0;background:#fffaf4;color:#311817}
+button{cursor:pointer;border:none;background:#a12718;color:white;border-radius:32px;
+font-weight:600;margin-top:18px}button:hover{background:#84101a}
+:focus-visible{outline:3px solid #53161c;outline-offset:3px}
+[role=alert]{color:#97221a;margin:10px 0;font-size:.95rem}
+</style></head>
+<body><main><div class="brand">Допустим,</div><h1>Закрытый просмотр</h1>
+<form action="/access" method="post">
+<input type="hidden" name="next" value="RETURN_PATH">
+<label for="view-code">Пароль для просмотра</label>
+<input id="view-code" type="password" name="password" autocomplete="current-password" maxlength="128" required>
+<!-- message -->
+<button type="submit">Открыть сайт</button></form></main></body></html>"""
+
+
 class SiteServer(ThreadingHTTPServer):
     def __init__(self, port, data, origin, demo):
         self.origin = origin
@@ -659,6 +743,8 @@ class SiteServer(ThreadingHTTPServer):
         self.client_access = (client_site and os.environ.get("DOPUSTIM_CLIENT_ACCESS") == "1"
                               and bool(self.preview_accounts))
         self.public_site = not demo and origin == PUBLIC_STOREFRONT_ORIGIN
+        self.storefront_access = (StorefrontAccess(STOREFRONT_ACCESS)
+                                  if self.public_site and STOREFRONT_ACCESS is not None else None)
         public_open = self.public_site and not client_settings
         self.public_registration = public_open and os.environ.get("DOPUSTIM_PUBLIC_REGISTRATION", "1") == "1"
         self.creative_preview = (
@@ -876,7 +962,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def reply(self, status, data, kind, cookie=None, headers=(), *, cache_control="no-store", head_length=None):
+    def reply(self, status, data, kind, cookie=None, headers=(), *, cache_control="no-store", head_length=None,
+              referrer_policy="no-referrer"):
         if not self.server.demo and kind.startswith("text/html") and b"<!-- postcard-demo:start -->" in data:
             data = strip_postcard_demo(data)
         self.send_response(status)
@@ -888,7 +975,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", referrer_policy)
         microphone = "(self)" if self.server.creative_preview else "()"
         self.send_header("Permissions-Policy", f"camera=(), geolocation=(), microphone={microphone}")
         if kind.startswith("text/html") and not any(k.lower() == "content-security-policy" for k, _ in headers):
@@ -1767,11 +1854,67 @@ class Handler(BaseHTTPRequestHandler):
             return markup.replace(b"</head>", tag + b"</head>", 1)
         return markup
 
+    def access_page(self, path, status=200, error=""):
+        page = ACCESS_PAGE.replace("RETURN_PATH", escape(path, quote=True))
+        page = page.replace("<!-- message -->", f'<p role="alert">{escape(error)}</p>' if error else "")
+        # A plain HTML form needs an Origin header. Never include a path or query.
+        self.reply(status, page.encode(), "text/html; charset=utf-8", referrer_policy="strict-origin", headers=(
+            ("X-Robots-Tag", "noindex, nofollow, noarchive"),
+            ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+             "frame-ancestors 'none'; form-action 'self'; base-uri 'none'"),
+        ))
+
+    def require_view_access(self, method, path):
+        access = self.server.storefront_access
+        if access is None:
+            return True
+        pages = {"/", "/books", "/book", "/newspaper", "/account", "/login", "/admin", *LEGAL_TITLES}
+        if method == "POST" and path == "/access":
+            if self.headers.get("Origin") != self.server.origin:
+                raise RequestError(403, "origin")
+            if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+                raise RequestError(415, "content")
+            try:
+                fields = parse_qs(self.read_body(1024).decode(), max_num_fields=2, keep_blank_values=True)
+            except ValueError:
+                raise RequestError(400, "content") from None
+            target = fields.get("next", ["/"])[0]
+            if target not in pages:
+                target = "/"
+            try:
+                valid = access.check(self.client_ip(), fields.get("password", [""])[0])
+            except RequestError as exc:
+                if exc.status != 429:
+                    raise
+                self.access_page(target, 429, "Слишком много попыток. Попробуйте через пять минут.")
+                return False
+            if not valid:
+                self.access_page(target, 403, "Неверный пароль. Проверьте раскладку и попробуйте ещё раз.")
+                return False
+            token = access.ticket(self.server, int(time.time()) + ACCESS_LIFETIME)
+            cookie = (f"{ACCESS_COOKIE}={token}; Path=/; Max-Age={ACCESS_LIFETIME}; "
+                      "Secure; HttpOnly; SameSite=Lax")
+            self.reply(303, b"", "text/plain", cookie, headers=(("Location", target),))
+            return False
+        if access.valid(self.server, self.headers.get("Cookie", "")):
+            return True
+        if method == "GET" and path == "/api/session":
+            # The release timer expects demo=false. Do not query or expose a user session.
+            self.send_json({"demo": False, "locked": True})
+        elif method in ("GET", "HEAD") and not path.startswith(("/api/", "/assets/")):
+            target = path.rstrip("/") or "/"
+            self.access_page(target if target in pages else "/")
+        else:
+            raise RequestError(403, "view_access_required")
+        return False
+
     def dispatch(self, method):
         if self.headers.get("Host") != self.server.host_header:
             raise RequestError(421, "host")
         url = urlsplit(self.path)
         path = url.path
+        if not self.require_view_access(method, path):
+            return
         self._postcard_route = (path in ("/postcard", "/api/postcards") or
                                 path.startswith(("/postcard/", "/api/postcards/")))
         if self._postcard_route:

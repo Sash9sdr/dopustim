@@ -63,6 +63,9 @@ class Browser:
 
     def api(self, path, body=None, status=200):
         headers = {"Host": self.site.host_header, "Cookie": self.cookie}
+        if self.site.storefront_access:
+            ticket = self.site.storefront_access.ticket(self.site, int(time.time()) + 60)
+            headers["Cookie"] = f'{app["ACCESS_COOKIE"]}={ticket}; {self.cookie}'
         if body is not None:
             headers.update({"Origin": self.site.origin, "Content-Type": "application/json"})
         headers.update(self.headers)
