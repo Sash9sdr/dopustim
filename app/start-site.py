@@ -420,8 +420,16 @@ def strip_postcard_demo(markup):
 
 
 @cache
-def site_templates(selling=False):
+def site_templates(selling=False, *, creative=False):
+    if creative and selling:
+        raise ValueError("The private test cannot accept sales")
     source = SITE.read_bytes()
+    # Select disclosures before extracting any page, including the book questionnaire.
+    # This flag comes from the configured server, never from a browser parameter.
+    source = re.sub(rb"<!--if-creative-->(.*?)<!--else-creative-->(.*?)<!--end-creative-->",
+                    lambda match: match[1 if creative else 2], source, flags=re.S)
+    if any(tag in source for tag in (b"<!--if-creative", b"<!--else-creative", b"<!--end-creative")):
+        raise RuntimeError("Invalid preview variant")
     # Fail before listening if an older release installer omitted the storefront files.
     for name in {match[1].decode() for match in STOREFRONT_REFERENCE.finditer(source)}:
         asset = STOREFRONT_ASSETS / name
@@ -486,11 +494,26 @@ def site_templates(selling=False):
     )
 
 
-def book_page(volume):
+@cache
+def customer_script_sources(demo, creative):
+    """Hash only bundled inline scripts, never a response containing customer data."""
+    templates = site_templates(creative=creative)
+    hashes = set()
+    for index in (0, 1, 2, 5):
+        markup = templates[index] if demo else strip_postcard_demo(templates[index])
+        for script in re.findall(rb'<script(?: id="book-questionnaire-script")?>(.*?)</script>', markup, re.S):
+            # Browsers normalize line endings before computing CSP hashes.
+            code = script.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            value = base64.b64encode(sha256(code).digest()).decode("ascii")
+            hashes.add(f"'sha256-{value}'")
+    return " ".join(sorted(hashes))
+
+
+def book_page(volume, *, creative=False):
     settings = {"selected": volume, "default": BOOK_DEFAULT_VOLUME, "volumes": BOOK_VOLUMES}
     selection = b'<script type="application/json" id="book-selection">' + json.dumps(settings, ensure_ascii=False).encode() + b"</script>"
     title = f"<title>Анкета для книги «{BOOK_VOLUMES[volume][0]}» — Допустим,</title>".encode()
-    markup = re.sub(rb"<title>[^<]*</title>", lambda _match: title, site_templates()[2], count=1)
+    markup = re.sub(rb"<title>[^<]*</title>", lambda _match: title, site_templates(creative=creative)[2], count=1)
     markup = re.sub(rb'<meta name="description" content="[^"]*">', b'<meta name="robots" content="noindex, nofollow">', markup, count=1)
     return (markup
             .replace(b'<html lang="ru">', b'<html lang="ru" data-book-route>', 1)
@@ -745,7 +768,7 @@ class SiteServer(ThreadingHTTPServer):
         # Only the configured server may select the sales edition. Never use URL parameters.
         if self.checkout_open and self.payments.mode == "live":
             return site_templates(selling=True)[6]
-        return site_templates()[6]
+        return site_templates(creative=self.creative_preview)[6]
 
     def private_access(self, address):
         return (self.creative_preview or self.client_access) and address in self.preview_accounts
@@ -866,13 +889,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        microphone = "(self)" if self.server.creative_preview else "()"
+        self.send_header("Permissions-Policy", f"camera=(), geolocation=(), microphone={microphone}")
         if kind.startswith("text/html") and not any(k.lower() == "content-security-policy" for k, _ in headers):
             # Keep order content, assets and network calls on the site's own origin.
             # The newspaper uses local blobs for PDF rendering and image previews.
+            scripts = customer_script_sources(self.server.demo, self.server.creative_preview)
             self.send_header("Content-Security-Policy", (
                 "default-src 'self'; connect-src 'self' blob: data:; "
                 "font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                "script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                f"script-src 'self' {scripts}; script-src-attr 'none'; img-src 'self' data: blob:; "
                 "media-src 'self' blob: data:; worker-src 'self' blob:; "
                 "frame-src 'self' blob:; object-src 'none'; base-uri 'self'; "
                 "frame-ancestors 'none'; form-action 'self'"
@@ -1771,7 +1797,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
             headers = (("X-Robots-Tag", "noindex, nofollow"),) if "order" in parse_qs(url.query, keep_blank_values=True) else ()
-            self.reply(200, self.storefront_page(site_templates()[2], "/newspaper"), "text/html; charset=utf-8", headers=headers)
+            paper = site_templates(creative=self.server.creative_preview)[2]
+            self.reply(200, self.storefront_page(paper, "/newspaper"), "text/html; charset=utf-8", headers=headers)
             return
         if method == "GET" and path in ("/book", "/book/"):
             query = parse_qs(url.query, keep_blank_values=True)
@@ -1781,7 +1808,8 @@ class Handler(BaseHTTPRequestHandler):
                 shelf = "/books" + ("?" + urlencode({"volume": chosen}) if chosen in BOOK_VOLUMES else "")
                 self.reply(302, b"", "text/plain", headers=(("Location", shelf),))
                 return
-            self.reply(200, book_page(book_volume(chosen)), "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
+            book = book_page(book_volume(chosen), creative=self.server.creative_preview)
+            self.reply(200, book, "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))
             return
         if method == "GET" and path in ("/account", "/account/", "/login", "/login/"):
             self.reply(200, site_templates()[5], "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow"),))

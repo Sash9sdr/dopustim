@@ -90,7 +90,8 @@ async function run(browser,origin,data,book){
   assert.match(await button.innerText(),simulated?/Перейти к оплате/:/Тестовая оплата/);
   if (simulated) {
     const terms = await page.locator(selector+'-review .checkout-note').innerText();
-    assert.match(terms,/Внешним нейросетям их не передаём/);
+    assert.match(terms,/сохранит анкету и файлы, даже если вы не завершите платёж/);
+    assert.doesNotMatch(terms,/нейросет|Polza\.ai/i);
     if (book) assert.match(terms,/Вход и пароль не нужны/);
   }
   await audit(page,selector+'-review',book?'book-review':'gift-review');

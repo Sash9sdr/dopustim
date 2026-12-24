@@ -21,7 +21,10 @@ for path, text in pages.items():
         assert (path+"="+sha256(text).hexdigest()).encode() in pages["/oferta"]
     assert b"<!--if-sales" not in text
     assert b"<!--if-sales" not in closed[path]
-site = SimpleNamespace(demo=False, public_registration=True, public_site=True)
+    for edition in (text, closed[path]):
+        assert b"<!--if-creative" not in edition
+        assert b"polza.ai" not in edition.lower() and "нейросет" not in edition.decode().lower()
+site = SimpleNamespace(demo=False, public_registration=True, public_site=True, creative_preview=False)
 for mode, enabled in [('test',True), ('live',False), ('live',True)]:
     site.payments = SimpleNamespace(mode=mode)
     site.checkout_open = enabled

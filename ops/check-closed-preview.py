@@ -118,6 +118,10 @@ def check():
                     client = build_opener(HTTPCookieProcessor(CookieJar()))
                     state = api(client, origin, "/api/session")
                     assert state == {"email": None, "demo": False, "creativePreview": True}
+                    for path in ("/privacy", "/consent", "/newspaper", "/book"):
+                        with client.open(origin + path, timeout=5) as response:
+                            assert "Polza.ai" in response.read().decode(), path
+                            assert "microphone=(self)" in response.headers["Permissions-Policy"]
                     for endpoint in ("orders", "book-briefs", "text-edit", "voice/transcribe"):
                         assert api(client, origin, "/api/" + endpoint, {}, 401) == {"error": "login"}
                     with closing(server.connect()) as db, db:

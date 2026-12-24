@@ -424,8 +424,18 @@ def running_demo(data):
 
 
 def check_release():
+    private_terms = re.compile(
+        r'polza\.ai|нейросет|искусственн\w* интеллект|\bИИ\b|Gemini|GigaAM|Grok Imagine|id="preview-notice"', re.I)
     with TemporaryDirectory(prefix="dopustim-release-") as data:
         with running_demo(data) as origin:
+            for path in ("/", "/books", "/book", "/newspaper", "/account"):
+                with urlopen(origin + path, timeout=5) as response:
+                    csp = response.headers["Content-Security-Policy"]
+                    scripts = csp.split("script-src ", 1)[1].split(";", 1)[0]
+                    assert "'unsafe-inline'" not in scripts and "'sha256-" in scripts
+                    assert "script-src-attr 'none'" in csp
+                    assert "microphone=()" in response.headers["Permissions-Policy"]
+                    assert not private_terms.search(response.read().decode()), path
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
                 home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
@@ -450,7 +460,8 @@ def check_release():
                 "/terms": ("Пользовательское соглашение сайта", "Вход и материалы"),
                 "/cookies": ("Cookie и данные браузера", "newspaper_session"),
                 "/oferta": ("Публичная оферта", "пяти календарных дней"),
-                "/privacy": ("Политика обработки персональных данных", "Polza.ai"),
+                "/privacy": ("Политика обработки персональных данных", "Доступ к материалам"),
+                "/account-consent": ("Согласие на сохранение черновика", "30 суток"),
                 "/consent": ("Согласия на обработку данных", "Использование изображения"),
                 "/contacts": ("Реквизиты и контакты", "mailto:noreply@dopustim-story.ru"),
             }
@@ -460,9 +471,11 @@ def check_release():
                     assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
                     assert "default-src 'none'" in response.headers["Content-Security-Policy"]
                     assert f"<h1>{title}</h1>" in page and content.lower() in page.lower()
-                    assert f'href="{path}" aria-current="page"' in page
+                    assert not private_terms.search(page), path
+                    if path != "/account-consent":
+                        assert f'href="{path}" aria-current="page"' in page
                     assert 'gmail.com' not in page.lower()
-                    if path in ("/cookies", "/terms"):
+                    if path in ("/cookies", "/terms", "/account-consent"):
                         assert 'href="/contacts"' in page
                     else:
                         assert 'mailto:noreply@dopustim-story.ru' in page
