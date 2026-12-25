@@ -312,17 +312,96 @@ _NEUTRAL = {
 }
 
 
+# Local editorial cues. Only these broad, fictional prompts are eligible for
+# the optional style pass. Neither the roster nor the matched topics leave us.
+_MOTIFS = {
+    "reading": (r"\b(?:чита(?:ет|ть|ют|ла|л)|книг\w*|чтени\w*|роман(?:ы|ов|ами)|библиотек\w*)\b",
+                "В одной из книг вам попадётся фраза, которую захочется прочесть вслух. Попробуйте — из неё может вырасти долгий разговор за чаем."),
+    "flowers": (r"рассад|цветы|садов|дач[еуиа]|выращива|огород|грядк",
+                "Оставьте место у окна для одного неожиданного ростка. Возможно, именно за ним вся семья захочет наблюдать по утрам."),
+    "chess": (r"шахмат|шашк",
+              "За доской вам может встретиться достойный соперник. Договоритесь о реванше заранее — будет ещё один повод увидеться."),
+    "coffee": (r"кофе|капучино|эспрессо",
+               "Когда в следующий раз соберётесь варить кофе, приготовьте вторую чашку. Возможно, на пороге окажется отличный собеседник."),
+    "fishing": (r"рыбал|удочк|рыбач",
+                "В один из тихих рассветов у воды вам может попасться история, которую ещё долго будут просить рассказать за столом."),
+    "knit": (r"вяжет|вязани|спицами|пряж",
+             "Приберегите клубок любимого цвета. Скоро может найтись человек, которому особенно пригодится немного вашего тепла."),
+    "cats": (r"\b(?:кошк\w*|кот|кота|котик\w*|котен\w*)\b",
+             "Оставьте рядом с собой место для пушистого гостя. Похоже, один из самых уютных вечеров начнётся с тихого мурчания."),
+    "walk": (r"прогул|гуляет|гулять|пешком",
+             "На привычной прогулке сверните за угол чуть раньше. Там может найтись дворик, в который захочется привести близких."),
+    "dance": (r"танц|вальс",
+              "Одна знакомая мелодия может превратить обычную кухню в танцплощадку. Смело приглашайте на первый танец."),
+    "tram": (r"модел\w* трамва|миниатюр\w* трамва",
+             "Оставьте на полке место для ещё одного трамвая. У этой маленькой линии может появиться остановка, названная в вашу честь."),
+    "watercolor": (r"акварел",
+                   "Возьмите акварель на прогулку. В ближайшие месяцы даже знакомый двор может подарить вам совершенно новый оттенок неба."),
+}
+
+
+def local_topic(person):
+    # Do not wish someone more of a pastime they explicitly dislike.
+    fragments = (part for fact in person["facts"] for part in re.split(r"[,.;!?]|\bно\b", _fold(fact)))
+    facts = " ".join(part for part in fragments if not re.search(
+        r"\b(?:не (?:очень )?(?:любит|нравится|переносит|хочет|выносит)|терпеть не может|ненавидит|боится|перестал[аи]?|бросил[аи]?)\b",part))
+    matches = [key for key, (pattern, _) in _MOTIFS.items() if re.search(pattern, facts)]
+    tags = [key for key, pattern in _TAGS if pattern.search(facts)]
+    if "reading" in matches and "phone" in tags:
+        return "bookmark"
+    return next(iter(matches + tags), None)
+
+
 def _fallback_row(theme, person, index):
-    tag = next((name for fact in person["facts"] for name, pattern in _TAGS
-                if pattern.search(_fold(fact))), None)
-    text = _PREDICTIONS[theme].get(tag) or _NEUTRAL[theme][index % len(_NEUTRAL[theme])]
+    tag = local_topic(person)
+    if tag == "bookmark":
+        text = ("Иногда откладывайте любимую книгу, когда звонит телефон. "
+                "Возможно, именно в этот раз вас ждёт приятная весть, а закладка сбережёт нужную страницу.")
+    elif tag in _MOTIFS:
+        text = _MOTIFS[tag][1]
+    else:
+        text = _PREDICTIONS[theme].get(tag) or _NEUTRAL[theme][index % len(_NEUTRAL[theme])]
     return {"id": person["id"], "name": person["name"], "text": text}
 
 
+_SHARED_INTERESTS = {
+    "bookmark":"Если телефон зазвонит на самом интересном месте, запомните номер страницы. Разговор может оказаться не менее увлекательным.",
+    "reading":"Загляните в раздел, мимо которого обычно проходите. Там вас может ждать книга, из-за которой захочется проехать лишнюю остановку.",
+    "watercolor":"Не спешите смывать с палитры случайный оттенок. Вскоре может найтись пейзаж, которому нужен именно этот цвет.",
+    "tram":"У вашего маленького трамвая может появиться новый маршрут. Кто-то из близких наверняка вызовется нарисовать для него карту.",
+    "flowers":"Сохраните один росток для обмена. Взамен можете получить и новый цветок, и приглашение на чай.",
+    "chess":"Попробуйте начать партию непривычным ходом. Даже старый соперник может попросить показать его ещё раз.",
+    "coffee":"Однажды за чашкой кофе может родиться план небольшой поездки. Салфетка из кофейни сгодится для первой карты.",
+    "fishing":"Возьмите на рыбалку ещё одну кружку. Есть шанс, что за утренним чаем вы услышите отличную байку.",
+    "knit":"Не выбрасывайте остатки пряжи. Из них может получиться пара самых весёлых варежек этой зимы.",
+    "cats":"Держите камеру под рукой. Усатый сосед по дивану может сам выбрать момент для лучшего портрета.",
+    "walk":"Попробуйте пройти любимый маршрут в обратную сторону. Знакомая улица может удивить вас новой вывеской.",
+    "dance":"Покажите кому-нибудь один любимый шаг. Возможно, на следующем празднике с него начнётся общий танец.",
+}
+
+
 def fallback_entries(theme, people):
-    """Used for offline demo or provider failure. No mock model attribution."""
+    """Keep local personalization, including on timeout and shared hobbies."""
     section_title(theme)
-    return [_fallback_row(theme, person, i) for i, person in enumerate(_people(people))]
+    rows, seen = [], set()
+    for i, person in enumerate(_people(people)):
+        row = _fallback_row(theme, person, i)
+        if row["text"] in seen:
+            # Try another matching article rather than borrowing a neighbour's detail.
+            for fact in reversed(person["facts"]):
+                option = _fallback_row(theme, {**person, "facts":[fact]}, i)
+                if local_topic({**person, "facts":[fact]}) and option["text"] not in seen:
+                    row = option
+                    break
+        if row["text"] in seen:
+            topic = local_topic(person)
+            alternatives = [_SHARED_INTERESTS.get(topic)]
+            alternatives.extend(section.get(topic) for section in _PREDICTIONS.values())
+            alternatives.extend(_NEUTRAL[theme])
+            row["text"] = next((v for v in alternatives if v and v not in seen),row["text"])
+        seen.add(row["text"])
+        rows.append(row)
+    return rows
 
 
 def _strict_object(pairs):

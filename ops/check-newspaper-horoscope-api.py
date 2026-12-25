@@ -257,5 +257,69 @@ class Tests(unittest.TestCase):
                 self.assertNotIn("первого раза",entry["text"])
                 self.assertFalse(any(x in entry["text"].lower() for x in ("этом выпуске","сегодня","завтра","ближайший вечер")))
 
+
+    def test_namesakes_keep_their_own_hobbies_and_blank_slot(self):
+        for theme in nt.EDITORIAL_VOICES:
+            body=issue(theme,people="Саша\nСаша\nЛена",hobbies="Саша — любит читать книги\nСаша — рисует акварелью",memory="Встреча в парке.")
+            body["summarySlots"]={"hobbies":[0,1]}
+            rows=nt.local_edition(body)["horoscope"]["entries"]
+            self.assertEqual([x["name"] for x in rows],["Саша","Саша","Лена"])
+            self.assertRegex(rows[0]["text"],"книг|чтени|страниц")
+            self.assertNotRegex(rows[0]["text"],"акварел")
+            self.assertRegex(rows[1]["text"],"акварел")
+            self.assertNotRegex(rows[2]["text"],"акварел|книг|чтени")
+
+    def test_common_interests_and_dislikes(self):
+        for theme in nt.EDITORIAL_VOICES:
+            body=issue(theme,hobbies="Анна — любит читать книги\nБорис — любит читать книги",memory="Встреча в парке.")
+            one,two=nt.local_edition(body)["horoscope"]["entries"]
+            self.assertNotEqual(one["text"],two["text"])
+            self.assertTrue(all("книг" in row["text"] for row in (one,two)))
+            body["answers"]["hobbies"]="Анна — не любит книги, но рисует акварелью\nБорис — любит читать книги"
+            self.assertIn("акварел",nt.local_edition(body)["horoscope"]["entries"][0]["text"])
+
+    def test_book_and_phone_are_joined_only_for_their_owner(self):
+        for theme in nt.EDITORIAL_VOICES:
+            body=issue(theme, hobbies="Анна — увлечена чтением\nБорис — рисует акварелью",
+                       memory="Анна редко берёт телефон. Борис собирает открытки.")
+            one,two=nt.local_edition(body)["horoscope"]["entries"]
+            self.assertRegex(one["text"],"книгу")
+            self.assertRegex(one["text"],"звонит")
+            self.assertNotRegex(two["text"],"телефон|книг")
+            self.assertRegex(two["text"],"акварел")
+            solo={"edition":theme, "subject":"person","occasionType":"custom",
+                  "answers":{"name":"Бабушка","occasion":"Праздник","traits":"Увлечена чтением и редко берёт телефон.",
+                             "wish":"Всего хорошего!","sender":"Внуки"}}
+            self.assertIn("закладка",nt.local_edition(solo)["horoscope"]["entries"][0]["text"])
+
+    def test_forecast_library_wire_is_independent_of_order(self):
+        from unittest.mock import Mock
+        data=issue(hobbies="Анна — любит читать книги\nБорис — собирает модели трамваев",
+                   memory="Анна коллекционирует лиловые конверты.")
+        client=Mock()
+        entries=[dict(id=k,text="",evidence="") for k in nt._CARDS]
+        entries[0].update(text="Однажды на полях книги вы заметите добрый знак от прежнего читателя.",evidence="книги")
+        client.request.return_value=answer({"entries":entries})
+        client.request.return_value["choices"][0]["finish_reason"]="stop"
+        library=nt.ForecastLibrary(client)
+        result=library.apply(data,nt.local_edition(data),lambda:True)
+        self.assertIn("полях",result["horoscope"]["entries"][0]["text"])
+        self.assertIn("трамва",result["horoscope"]["entries"][1]["text"])
+        library.apply(data,nt.local_edition(data),lambda:True)
+        self.assertEqual(client.request.call_count,1)
+        payload=client.request.call_args.args[1]
+        self.assertNotRegex(json.dumps(payload,ensure_ascii=False),"Анна|Борис|конверт|трамва")
+        other=issue(people="Мария\nСвета",hobbies="Мария — рисует акварелью",memory="Света пьёт чай.")
+        nt.ForecastLibrary(client).apply(other,nt.local_edition(other),lambda:True)
+        self.assertEqual(payload,client.request.call_args.args[1])
+        for failure in (TimeoutError(),answer({"entries":[]}),{"choices":None}):
+            broken=Mock()
+            broken.request.side_effect=[failure]
+            lib=nt.ForecastLibrary(broken)
+            for _ in range(2):
+                self.assertEqual(lib.apply(data,nt.local_edition(data),lambda:True),nt.local_edition(data))
+            self.assertEqual(broken.request.call_count,1)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)

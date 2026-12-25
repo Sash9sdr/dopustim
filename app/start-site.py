@@ -35,7 +35,7 @@ import wave
 from zoneinfo import ZoneInfo
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
-from newspaper_text import TextEditError, edit_answers, local_edition
+from newspaper_text import TextEditError, ForecastLibrary, local_edition
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
@@ -62,8 +62,13 @@ DRAFT_LIFETIME = 30 * 24 * 60 * 60
 REQUEST_LIFETIME = 30 * 24 * 60 * 60
 REQUEST_PRODUCTS = {"newspaper", "book"}
 LOGIN_RATE_WINDOW = 3600
-SIGNUP_PER_IP = 4
-SIGNUP_TOTAL = 40
+SIGNUP_PER_IP = 10
+SIGNUP_TOTAL = 120
+SIGNUP_DAY = 900
+LOGIN_DAY = 1400
+MAIL_DAY = 1800
+MAIL_INTERVAL = .26  # Leave headroom under Timeweb Cloud's five messages per second.
+MAIL_RETRIES = (60, 300)
 NEWSPAPER_PRICE_RUB = 1290
 BOOK_PRICE_RUB = 5780
 LEGAL_TITLES = {
@@ -77,6 +82,8 @@ LEGAL_TITLES = {
 }
 BOOK_LIMITS = {
     "recipient": 4, "hero": 90, "age": 3, "occasion": 180, "character": 1800,
+    "appearance": 600, "hobbies": 900, "likes": 600, "dislikes": 600,
+    "habits": 900, "motivation": 600, "fears": 600, "parents": 600, "siblings": 600,
     "house": 32, "magic": 1800, "people": 1800, "memories": 1800,
     "adventure": 1800, "boundaries": 1800, "dedication": 1800,
 }
@@ -184,6 +191,8 @@ CREATE TABLE IF NOT EXISTS orders (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, title TEXT NOT NULL,
     theme TEXT NOT NULL, created INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (email,id)
 );
+CREATE TABLE IF NOT EXISTS mail_budget (reserved INTEGER NOT NULL, kind TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS mail_budget_time ON mail_budget(reserved);
 CREATE TABLE IF NOT EXISTS newspaper_mail_delivery (
     email TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL,
     PRIMARY KEY (email,id),
@@ -274,6 +283,8 @@ def validate_book_brief(body):
     if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier) or not isinstance(answers, dict):
         raise RequestError(400, "book_answers")
 
+    if answers.keys() - BOOK_LIMITS.keys() - {"volume"}:
+        raise RequestError(400, "book_answers")
     selected = answers.get("volume", BOOK_DEFAULT_VOLUME)
     if not isinstance(selected, str) or selected not in BOOK_VOLUMES:
         raise RequestError(400, "book_answers")
@@ -283,7 +294,7 @@ def validate_book_brief(body):
         if not isinstance(value, str):
             raise RequestError(400, "book_answers")
         value = value.strip()
-        if len(value) > limit:
+        if len(value) > limit or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", value):
             raise RequestError(400, "book_answers")
         try:
             value.encode("utf-8")
@@ -566,6 +577,138 @@ def image_or_pdf(value, signature, limit):
         raise RequestError(400, "order")
 
 
+
+def crossword_rows(rows):
+    """Only plain Russian answers. No customer content enters the text model."""
+    import unicodedata
+    if not isinstance(rows, list) or not 3 <= len(rows) <= 10:
+        raise RequestError(400, "crossword_count")
+    pairs, seen, hints = [], set(), set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"answer", "clue"} or any(
+                not isinstance(item, str) or len(item) > 160 for item in row.values()):
+            raise RequestError(400, "crossword_input")
+        answer = unicodedata.normalize("NFC", row["answer"]).strip()
+        clue = " ".join(unicodedata.normalize("NFC", row["clue"]).split())
+        if not re.fullmatch(r"[а-яёА-ЯЁ]+(?:[ \-‑–]+[а-яёА-ЯЁ]+)*", answer):
+            raise RequestError(400, "crossword_answer")
+        word = re.sub(r"[ \-‑–]", "", answer.upper()).replace("Ё", "Е")
+        if not 3 <= len(word) <= 15:
+            raise RequestError(400, "crossword_answer")
+        key = re.sub(r"[\W_]", "", clue.casefold().replace("ё", "е"))
+        if not 3 <= len(clue) <= 48 or not key or any(
+                unicodedata.category(c)[0] == "C" or c in "<>" or ord(c) > 0xffff for c in clue):
+            raise RequestError(400, "crossword_clue")
+        if word in seen or key in hints:
+            raise RequestError(400, "crossword_repeat")
+        seen.add(word)
+        hints.add(key)
+        pairs.append({"answer": word, "clue": clue})
+    return pairs
+
+
+def crossword_cells(x, y, down, word):
+    for i, char in enumerate(word):
+        yield (x if down else x+i, y+i if down else y), char
+
+
+def crossword_fit(board, x, y, down, word):
+    dx, dy = (0, 1) if down else (1, 0)
+    if (x-dx, y-dy) in board or (x+dx*len(word), y+dy*len(word)) in board:
+        return None
+    overlaps = 0
+    additions = {}
+    for (a, b), ch in crossword_cells(x, y, down, word):
+        if (a, b) in board:
+            old, axis = board[a, b]
+            if old != ch or axis == down or axis is None:
+                return None
+            overlaps += 1
+            additions[a, b] = (ch, None)
+        else:
+            if (a-dy, b-dx) in board or (a+dy, b+dx) in board:
+                return None
+            additions[a, b] = (ch, down)
+    if board and not overlaps:
+        return None
+    return overlaps, additions
+
+
+def make_crossword(rows):
+    pairs = crossword_rows(rows)
+    # Explore alternative crossings and word orders, with a deterministic work bound.
+    left = sorted(range(len(pairs)), key=lambda i: -len(pairs[i]["answer"]))
+    budget = 24000
+
+    def solve(board, placed, todo):
+        nonlocal budget
+        if not todo:
+            x0, y0 = map(min, zip(*board))
+            return [dict(pairs[i], x=x-x0, y=y-y0, down=d) for i, x, y, d in placed]
+        choices = []
+        for i in todo:
+            word = pairs[i]["answer"]
+            for (a, b), (letter, axis) in board.items():
+                if axis is None:
+                    continue
+                for j, char in enumerate(word):
+                    if letter != char:
+                        continue
+                    budget -= 1
+                    if budget < 0:
+                        return None
+                    x, y, d = (a-j, b, False) if axis else (a, b-j, True)
+                    fit = crossword_fit(board, x, y, d, word)
+                    if fit:
+                        hits, tiles = fit
+                        xs, ys = zip(*(board.keys() | tiles.keys()))
+                        w, h = max(xs)-min(xs)+1, max(ys)-min(ys)+1
+                        if max(w, h) <= 15:
+                            choices.append(((-hits, max(w, h), w*h, -len(word), i, x, y, d), tiles))
+        done = set()
+        for score, tiles in sorted(choices, key=lambda item:item[0]):
+            step = score[4:]
+            if step in done:
+                continue
+            done.add(step)
+            result = solve(board | tiles, placed+[step], [k for k in todo if k != step[0]])
+            if result or budget < 0:
+                return result
+        return None
+
+    first = left[0]
+    _, initial = crossword_fit({}, 0, 0, False, pairs[first]["answer"])
+    solution = solve(initial, [(first, 0, 0, False)], left[1:])
+    if not solution:
+        raise RequestError(400, "crossword_layout")
+    return solution
+
+
+def checked_crossword(entries):
+    # Independently validate the serialized placement, including replay from a paid render.
+    if not isinstance(entries, list) or not 3 <= len(entries) <= 10:
+        raise RequestError(400, "crossword_count")
+    board = {}
+    pairs = []
+    for row in entries:
+        if not isinstance(row, dict) or set(row) != {"answer", "clue", "x", "y", "down"}:
+            raise RequestError(400, "crossword_input")
+        x, y, d, word = (row[k] for k in ("x", "y", "down", "answer"))
+        if type(x) is not int or type(y) is not int or type(d) is not bool or not (
+                isinstance(word, str) and re.fullmatch("[А-Я]{3,15}", word)) or not (
+                0 <= x <= 15-(1 if d else len(word)) and 0 <= y <= 15-(len(word) if d else 1)):
+            raise RequestError(400, "crossword_input")
+        fit = crossword_fit(board, x, y, d, word)
+        if not fit:
+            raise RequestError(400, "crossword_layout")
+        board.update(fit[1])
+        pairs.append({"answer": word, "clue": row["clue"]})
+    if crossword_rows(pairs) != pairs or tuple(map(min, zip(*board))) != (0, 0):
+        raise RequestError(400, "crossword_input")
+    return entries
+
+
+
 def validate_snapshot(body):
     order_id, title, theme = (body.get(key) for key in ("id", "title", "theme"))
     if not isinstance(order_id, str) or not ORDER_ID.fullmatch(order_id):
@@ -586,6 +729,8 @@ def validate_snapshot(body):
         checked.append({"jpeg": jpeg, "alt": alt, "text": text})
     image_or_pdf(body.get("pdf"), b"%PDF-", ORDER_LIMIT)
     content = {"pages": checked, "pdf": body["pdf"]}
+    if "crossword" in body:
+        content["crossword"] = checked_crossword(body["crossword"])
     if body.get("video") is not None:
         content["video"] = validate_cover_video(body["video"])
     if body.get("videos") is not None:
@@ -630,19 +775,47 @@ def validate_cover_video(video):
 
 
 
-def deliver_newspaper(site, db, owner, identifier):
-    state = "sent"
+def mail_usage(db, now):
+    # Rolling window. No recipient addresses or IPs in this counter.
+    db.execute("DELETE FROM mail_budget WHERE reserved<=?", (now-86400,))
+    return db.execute("""SELECT count(*), count(CASE WHEN kind IN ('login','signup') THEN 1 END),
+                         count(CASE WHEN kind='signup' THEN 1 END) FROM mail_budget""").fetchone()
+
+
+def temporary_rejection(error):
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        return bool(error.recipients) and all(400 <= code < 500 for code, _ in error.recipients.values())
+    if isinstance(error, smtplib.SMTPResponseException):
+        return 400 <= error.smtp_code < 500
+    # Connection failures before handing off DATA are safe to retry.
+    # An interrupted handoff is wrapped separately in MailDeliveryUncertain.
+    return not isinstance(error, (smtplib.SMTPNotSupportedError, ssl.SSLCertVerificationError))
+
+
+def deliver_newspaper(site, db, owner, identifier, *, paid=False):
+    state, retry = "sent", False
     try:
         site.send_ready("newspaper", owner, identifier)
     except MailDeliveryUncertain:
         state = "uncertain"
-    except OSError:
+    except OSError as error:
         state = "failed"
+        retry = paid and temporary_rejection(error)
+    stamp = int(time.time())
     with db:
-        db.execute("UPDATE newspaper_mail_delivery SET state=?,updated=? WHERE email=? AND id=?",
-                   (state, int(time.time()), owner, identifier))
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT attempts FROM newspaper_mail_delivery
+                            WHERE email=? AND id=? AND state='sending'""", (owner, identifier)).fetchone()
+        if not row:
+            return
+        due = 0
+        if retry and row["attempts"] < len(MAIL_RETRIES):
+            state, due = "retry", stamp + MAIL_RETRIES[row["attempts"]]
+        db.execute("""UPDATE newspaper_mail_delivery SET state=?,updated=?,attempts=attempts+1,next_try=?
+                      WHERE email=? AND id=?""", (state, stamp, due, owner, identifier))
     if state != "sent":
         print(f"Newspaper mail {state} for order {identifier}", file=sys.stderr, flush=True)
+
 
 class StorefrontAccess:
     """A shared viewing pass, independent of customer and administrator sessions."""
@@ -776,9 +949,19 @@ class SiteServer(ThreadingHTTPServer):
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
             db.executescript(ADMIN_SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            fields = {r["name"] for r in db.execute("PRAGMA table_info(newspaper_mail_delivery)")}
+            for name in ("attempts", "next_try", "manual_at"):
+                if name not in fields:
+                    db.execute(f"ALTER TABLE newspaper_mail_delivery ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+            db.execute("CREATE INDEX IF NOT EXISTS mail_due ON newspaper_mail_delivery(state,next_try)")
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
         self.polza = Polza(os.environ["POLZA_API_KEY"].strip()) if self.creative_preview else None
+        self.forecasts = (ForecastLibrary(self.polza) if self.creative_preview
+                          and os.getenv("DOPUSTIM_HOROSCOPE_POLZA") == "1" else None)
+        self.mail_lock = threading.Lock()
+        self.next_mail = 0.
         self.login_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="login")
         self.daily_voice_requests = int(os.environ.get("NEWSPAPER_DAILY_VOICE_REQUESTS", "400"))
         self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
@@ -824,6 +1007,7 @@ class SiteServer(ThreadingHTTPServer):
                 db.execute("""DELETE FROM request_removals
                               WHERE removed <= CAST(strftime('%s', ?, 'unixepoch', '-3 years') AS INTEGER)""", (now,))
                 for table, field, limit in (("sessions", "expires", 0),
+                                            ("mail_budget", "reserved", 86400),
                                             ("public_signup_sends", "sent", LOGIN_RATE_WINDOW),
                                             ("sends", "sent", LOGIN_RATE_WINDOW),
                                             ("challenges", "expires", 0)):
@@ -860,9 +1044,11 @@ class SiteServer(ThreadingHTTPServer):
         return (self.creative_preview or self.client_access) and address in self.preview_accounts
 
     def prepare_edition(self, body, *, reserve=None, reserve_horoscope=None):
-        if self.creative_preview:
-            return edit_answers(self.polza, body, reserve=reserve, reserve_horoscope=reserve_horoscope)
-        return local_edition(body, demo=self.demo)
+        # Keep the entire manuscript local, including private preview.
+        result = local_edition(body, demo=self.demo)
+        if self.forecasts is not None:
+            return self.forecasts.apply(body, result, reserve_horoscope)
+        return result
 
     def server_close(self):
         if self.payments:
@@ -911,6 +1097,12 @@ class SiteServer(ThreadingHTTPServer):
                 smtp.starttls(context=context)
             if self.smtp_user:
                 smtp.login(self.smtp_user, self.smtp_password)
+            # Shared by sign-in, newspaper and book workers. Never sleep in a DB transaction.
+            with self.mail_lock:
+                delay = self.next_mail - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+                self.next_mail = time.monotonic() + MAIL_INTERVAL
             try:
                 smtp.send_message(message)
             except (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException):
@@ -941,6 +1133,12 @@ class SiteServer(ThreadingHTTPServer):
         if self.demo:
             (self.inbox.parent / f"{product}-delivery-{identifier}.eml").write_bytes(message.as_bytes())
         else:
+            with closing(self.connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                now = int(time.time())
+                if mail_usage(db, now)[0] >= MAIL_DAY:
+                    raise OSError("Mail allowance exhausted")
+                db.execute("INSERT INTO mail_budget VALUES (?, 'order')", (now,))
             self.send_mail(message)
 
     def deliver_login(self, address, code, link, challenge):
@@ -1215,21 +1413,33 @@ class Handler(BaseHTTPRequestHandler):
         return (self.server.public_registration or self.server.synthetic_checkout or address == self.server.admin_email or
                 db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone() is not None)
 
-    def reserve_signup_mail(self, db, address, ip, now):
-        # Apply the tighter quota only to unverified addresses on public signup.
-        # Do not let a burst to new addresses deny service to current customers.
-        if (not self.server.public_registration or address == self.server.admin_email
-                or db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone()):
-            return True
+    def reserve_login_mail(self, db, address, ip, now):
+        total, logins, signups = mail_usage(db, now)
+        if total >= MAIL_DAY or logins >= LOGIN_DAY:
+            raise RequestError(429, "mail_capacity")
         client = self.server.proof("public-signup-ip", ip)
-        total, own = db.execute(
-            """SELECT COUNT(*),COUNT(CASE WHEN client=? THEN 1 END)
-               FROM public_signup_sends WHERE sent>?""", (client, now - LOGIN_RATE_WINDOW),
-        ).fetchone()
-        if total >= SIGNUP_TOTAL or own >= SIGNUP_PER_IP:
-            return False
-        db.execute("INSERT INTO public_signup_sends VALUES (?,?)", (client, now))
-        return True
+        # Report identical pressure for known and unknown recipients on this network.
+        # Existing customers and the initial admin keep their access during signup bursts.
+        wait = 0
+        if self.server.public_registration:
+            count, own = db.execute(
+                """SELECT COUNT(*),COUNT(CASE WHEN client=? THEN 1 END)
+                   FROM public_signup_sends WHERE sent>?""", (client, now - LOGIN_RATE_WINDOW),
+            ).fetchone()
+            if count >= SIGNUP_TOTAL or own >= SIGNUP_PER_IP:
+                wait = 1
+            if signups >= SIGNUP_DAY:
+                wait = 24
+        if not self.can_sign_in(db, address):
+            return False, wait
+        signup = (self.server.public_registration and address != self.server.admin_email and
+                  not db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone())
+        if signup:
+            if wait:
+                return False, wait
+            db.execute("INSERT INTO public_signup_sends VALUES (?,?)", (client, now))
+        db.execute("INSERT INTO mail_budget VALUES (?,?)", (now, "signup" if signup else "login"))
+        return True, wait
 
     def request_login(self, db):
         request = self.body()
@@ -1273,10 +1483,12 @@ class Handler(BaseHTTPRequestHandler):
             # Bridge old rows for the rest of the one-hour window.
             ip_key = self.server.proof("login-ip", ip)
             ip_count = db.execute("SELECT COUNT(*) FROM sends WHERE ip IN (?,?)", (ip_key, ip)).fetchone()[0]
-            if (times[0] and now-times[0]<30) or times[1]>=5 or ip_count>=100:
+            if times[0] and now-times[0]<30:
+                raise RequestError(429, "login_cooldown")
+            if times[1]>=5 or ip_count>=100:
                 raise RequestError(429, "rate")
             db.execute("INSERT INTO sends VALUES (?,?,?)", (rate_id, ip_key, now))
-            eligible = self.can_sign_in(db, address) and self.reserve_signup_mail(db, address, ip, now)
+            eligible, wait = self.reserve_login_mail(db, address, ip, now)
             if eligible:
                 db.execute("INSERT INTO challenges (id,email,code,link,expires) VALUES (?,?,?,?,?)",
                            (challenge, address, self.server.proof(challenge, code), digest(link_token), now+LOGIN_AGE))
@@ -1287,7 +1499,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 # A synchronous SMTP wait or SMTP-specific error would expose account membership.
                 self.server.login_workers.submit(self.server.deliver_login, address, code, link, challenge)
-        self.send_json({"challenge": challenge})
+        self.send_json({"challenge": challenge, **({"signupWait": wait} if wait else {})})
 
     def verify_login(self, db):
         data = self.body()
@@ -1427,14 +1639,16 @@ class Handler(BaseHTTPRequestHandler):
                     created = record["created"]
                     existing = db.execute("SELECT name,mime,content FROM book_sources WHERE email=? AND id=? ORDER BY position",
                                           (owner, identifier)).fetchall()
-                    if record["answers"] != answers or [tuple(row) for row in existing] != files:
+                    # Old briefs predate some optional fields. Missing values are blank.
+                    stored = {**dict.fromkeys(BOOK_LIMITS, ""), **record["answers"]}
+                    if stored != answers or [tuple(row) for row in existing] != files:
                         raise RequestError(409, "book_conflict")
         self.send_json({"id": identifier, "created": created})
 
     def submit_newspaper(self, db, owner):
         with self.upload_slot():
             body = self.body(ORDER_LIMIT)
-            if body.keys() - {"owner", "id", "title", "theme", "pages", "pdf", "video", "videos"}:
+            if body.keys() - {"owner", "id", "title", "theme", "pages", "pdf", "video", "videos", "crossword"}:
                 raise RequestError(400, "order")
             if body.get("owner") != owner:
                 raise RequestError(409, "account_changed")
@@ -1449,7 +1663,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.bind_declaration(db, owner, "newspaper", identifier)
                     db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",
                                (owner, identifier, title, theme, now, content))
-                    db.execute("INSERT INTO newspaper_mail_delivery VALUES (?,?,'sending',?)",
+                    db.execute("INSERT INTO newspaper_mail_delivery(email,id,state,updated) VALUES (?,?,'sending',?)",
                                (owner, identifier, now))
                     send = True
                 else:
@@ -1682,6 +1896,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
+        if self.server.payments and method == "POST" and path == "/api/admin/newspaper/resend":
+            self.send_json(self.payment_action(self.server.payments.resend, db, self.body()))
+            return
         if self.server.payments and method == "POST" and path in ("/api/admin/payments", "/api/admin/refund"):
             body = self.body()
             sales = self.server.payments
@@ -1913,6 +2130,14 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(421, "host")
         url = urlsplit(self.path)
         path = url.path
+        # Server-to-server wakeup only. Never grant a browser ticket or trust a
+        # payment status here. Payments.sync re-reads the merchant API.
+        sales = self.server.payments
+        if sales and (method, path) == ("POST", "/api/payments/notifications"):
+            with closing(self.server.connect()) as db:
+                self.payment_action(sales.notify, db, self.body(128 * 1024))
+            self.send_json({})
+            return
         if not self.require_view_access(method, path):
             return
         self._postcard_route = (path in ("/postcard", "/api/postcards") or
@@ -1960,12 +2185,6 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/demo-mail" and self.server.demo:
             self.demo_mail()
             return
-        sales = self.server.payments
-        if sales and (method, path) == ("POST", "/api/payments/notifications"):
-            with closing(self.server.connect()) as db:
-                self.payment_action(sales.notify, db, self.body(128 * 1024))
-            self.send_json({})
-            return
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
         if method == "POST" and (
@@ -1976,6 +2195,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(403, "intake_closed")
             with closing(self.server.connect()) as db:
                 self.require_declaration(db, self.account(db, required=True))
+        if method == "POST" and path == "/api/crossword":
+            if not self.server.intake_enabled:
+                raise RequestError(403, "intake_closed")
+            with closing(self.server.connect()) as db:
+                self.require_declaration(db, self.account(db, required=True))
+            with self.upload_slot():
+                grid = make_crossword(self.body(8192).get("rows"))
+            self.send_json({"grid":grid})
+            return
         if method == "POST" and path == "/api/text-edit":
             account = self.require_customer()
             self.send_json(self.server.prepare_edition(

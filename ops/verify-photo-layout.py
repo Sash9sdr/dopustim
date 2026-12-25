@@ -32,7 +32,7 @@ def page_body(page, label):
         inset = .12 * c['width']
         glyphs.append((c['x0'] + inset, c['x1'] - inset, y - .65*c['size'], y, c['text']))
     text = ''.join(v for _, v in body)
-    if compact(text).startswith('продолжение/'):
+    if compact(text).startswith(('продолжение/', 'продолжениеписьма')):
         text = ''.join(v for y, v in body if y != body[0][0])
     assert compact(text) or any(im['top'] > 54 for im in page.images), (label, 'empty body')
 

@@ -155,6 +155,8 @@ async function issue(browser,origin,data,output,theme,kind,dimensions) {
   } finally { await context.close(); }
 }
 
+module.exports = {illustration};
+if (require.main === module) {
 const {themes,cases} = selection(...process.argv.slice(2));
 withDemo(async (browser,origin,data)=>{
   await mkdir('.local-data/responsive-audit',{recursive:true});
@@ -164,3 +166,4 @@ withDemo(async (browser,origin,data)=>{
     await issue(browser,origin,data,output,theme,kind,sizes[kind]);
   }
 }).catch(error=>{console.error(error);process.exitCode=1;});
+}

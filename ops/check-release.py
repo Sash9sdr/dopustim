@@ -176,6 +176,8 @@ def check_books(origin, data):
     payload = {"id": str(uuid4()), "owner": owner, "answers": answers,
                "files": [{"name": "Фото героя.jpg", "content": photo}]}
     saved_path = library + "/" + payload["id"]
+    for invalid in [{"parents":"Я"*601},{"siblings":None},{"motivation":"a\x00b"},{"passport":"unexpected"}]:
+        assert api(first, origin, library, {**payload, "answers": {**answers, **invalid}}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "answers": {**answers, "age": "121"}}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "answers": {**answers, "volume": "missing"}}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "files": [{"name": "bad.txt", "content": "YQ=="}]}, 400) == {"error": "book_files"}
@@ -433,6 +435,7 @@ def check_view_access():
     from urllib.parse import urlencode
     sys.path.insert(0, str(ROOT / "app"))
     try:
+        import payments  # loaded lazily by the notification route
         app = runpy.run_path(str(ROOT / "app" / "start-site.py"))
     finally:
         sys.path.pop(0)
@@ -463,6 +466,21 @@ def check_view_access():
             for path in ("/", "/account", "/admin", "/books", "/newspaper", "/privacy"):
                 assert 'type="password"' in request(path, 200)[1]
             assert json.loads(request("/api/session", 200)[1]) == {"demo": False, "locked": True}
+            # A locked storefront may still have payments awaiting reconciliation.
+            from unittest.mock import Mock
+            gateway = site.payments = Mock()
+            try:
+                request("/api/crossword", 403, {"rows": "ignored"})
+                request("/api/payments", 403, {"id": "ignored"})
+                request("/api/payments/notifications", 403)
+                with closing(HTTPConnection("127.0.0.1", site.server_port, timeout=5)) as http:
+                    http.request("POST", "/api/payments/notifications", '{"event":"test","object":{"id":"fixture"}}',
+                                 {"Host":site.host_header, "Content-Type":"application/json"})
+                    with http.getresponse() as reply:
+                        assert reply.status == 200, reply.status
+                gateway.notify.assert_called_once()
+            finally:
+                site.payments = None
             request("/api/orders", 403)
             request("/access", 403, {"password": "incorrect"})
             headers, _ = request("/access", 303, {"password": password, "next": "/books"})

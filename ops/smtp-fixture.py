@@ -142,12 +142,6 @@ def serve(data, mode=""):
                     print(json.dumps({"origin": site.origin, "port": site.server_port}), flush=True)
                     site.serve_forever()
                 return
-            edit_answers = app["edit_answers"]
-
-            def local_edit(provider, body, *, reserve, demo, reserve_horoscope=None):
-                return edit_answers(provider, body, reserve=reserve, demo=True)
-
-            app["Handler"].dispatch.__globals__["edit_answers"] = local_edit
             # Test production MIME and TLS with synthetic orders and the local SMTP sink.
             class LocalSMTPFixture(app["SiteServer"]):
                 synthetic_checkout = True

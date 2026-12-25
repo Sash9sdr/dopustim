@@ -9,11 +9,12 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { withDemo, requestMail } = require('./check-guest-flow.cjs');
 const providerFixture = process.env.HOROSCOPE_PROVIDER_FIXTURE === '1';
+const puzzles = process.env.CROSSWORD_TEST === '1';
 const baseline = process.env.HOROSCOPE_BASELINE === '1';
-const output = path.resolve('.local-data/responsive-audit/horoscope',providerFixture?'provider-e2e':'integration-half-year');
+const output = path.resolve('.local-data/responsive-audit/horoscope',puzzles?'launch-25':providerFixture?'provider-e2e':'integration-half-year');
 const widths = providerFixture ? [320,390,1440] : [320,344,360,374,375,390,414,430,480,539,540,640,719,720,767,768,769,834,900,1023,1024,1100,1280,1440,1600,1920,2240,2560,3200,3840];
 const names = ['Анна','Борис','Вера'];
-const interests = ['часто не берёт трубку с первого раза','собирает модели трамваев','рисует акварелью'];
+const interests = ['любит читать книги, часто не берёт трубку с первого раза','собирает модели трамваев','рисует акварелью'];
 const themes = process.argv.slice(2);
 const chosen = themes.length ? themes : ['christmas','soviet-new-year','hogwarts'];
 const height = width => width < 375 ? 668 : width < 768 ? 844 : width < 1280 ? 900 : width < 2560 ? 1024 : 1440;
@@ -51,7 +52,7 @@ async function stepThrough(p) {
 }
 
 async function scenario(browser,origin,data,theme) {
-  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',locale:'ru-RU',serviceWorkers:'block'});
+  const ctx=await browser.newContext({hasTouch:puzzles,viewport:{width:390,height:844},reducedMotion:'reduce',locale:'ru-RU',serviceWorkers:'block'});
   await ctx.route('**/*', r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
   if (baseline) await ctx.route('**/api/text-edit', async route=>{
     const response=await route.fetch(); const json=await response.json(); delete json.horoscope;
@@ -66,8 +67,38 @@ async function scenario(browser,origin,data,theme) {
     const mail=await requestMail(p,data,email);
     await p.goto(mail.link);
     await p.locator('#account-confirm-link').click();
-    await acceptTermsIfNeeded(p, '#gift-form');
+    await acceptTermsIfNeeded(p, '#gift-form', puzzles ? ()=>p.locator('#account-autosave').check() : undefined);
     await stepThrough(p);
+    if(puzzles) {
+      await p.locator('#gift-crossword-toggle').check();
+      await p.locator('#gift-crossword-toggle').uncheck();
+      assert.ok(await p.locator('#gift-crossword-edit').isHidden());
+      await p.locator('#gift-crossword-toggle').check();
+      await p.locator('#gift-crossword-add').click();
+      await p.locator('.cw-row button').last().click();
+      await p.locator('#gift-crossword-test').click();
+      await p.getByText('Проверьте ответы.',{exact:false}).waitFor();
+      const pairs=[['Зимнее дерево','Ёл-ка'],['Белый покров','с не г'],['Небесный вестник','Ангел'],
+        ['Много деревьев','лес'],['Течёт между берегами','река'],['После зимы','весна'],
+        ['Солёный водоём','море'],['Крепость рыцаря','замок'],['Светит в небе','звезда'],['Фильмы на экране','кино']];
+      for(const [i,[q,a]] of pairs.entries()) {
+        if(i>=3) await p.locator('#gift-crossword-add').click();
+        await p.locator('.cw-clue').nth(i).fill(q);
+        await p.locator('.cw-answer').nth(i).fill(a);
+      }
+      await p.locator('#gift-crossword-test').click();
+      await p.getByText('Сетка готова.',{exact:false}).waitFor();
+      await p.reload();
+      await p.locator('#gift-review').waitFor();
+      assert.equal(await p.locator('.cw-answer').first().inputValue(),'Ёл-ка');
+      assert.equal(await p.locator('.cw-clue').last().inputValue(),pairs.at(-1)[0]);
+      for(const width of widths) {
+        await p.setViewportSize({width,height:height(width)});
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        if([390,1440].includes(width)) await p.screenshot({path:path.join(output,theme+'-review-'+width+'.png'),fullPage:true});
+      }
+      await p.setViewportSize({width:390,height:844});
+    }
     const edited=p.waitForResponse(r=>r.url()===origin+'/api/text-edit' && r.request().method()==='POST');
     await p.locator('#gift-build').click();
     const editResponse=await edited;
@@ -96,6 +127,15 @@ async function scenario(browser,origin,data,theme) {
     const savedResponse=await ctx.request.get(origin+'/api/orders/'+encodeURIComponent(order));
     assert.equal(savedResponse.status(),200);
     const saved=await savedResponse.json();
+    if(puzzles) {
+      assert.equal(saved.crossword.length,10);
+      const crossword=saved.pages.find(pg=>pg.alt==='Кроссворд');
+      assert.ok(crossword);
+      for(const pair of saved.crossword) {
+        assert.ok(clean(crossword.text).includes(pair.clue));
+        assert.ok(!crossword.text.includes(pair.answer));
+      }
+    }
     const end=saved.pages.at(-1);
     if (providerFixture) {
       const body=clean(saved.pages.slice(0,-1).map(pg=>pg.text).join(' '));
@@ -126,21 +166,128 @@ async function scenario(browser,origin,data,theme) {
       if (providerFixture) assert.ok(printable.includes(clean(entry.text)),printable);
     }
     await p.reload({waitUntil:'domcontentloaded'});
+    await p.locator("#gift-read").waitFor();
+    const letter=await p.locator('#gift-print-letter').inputValue();
+    assert.ok(letter.includes('А4') && letter.includes(String(saved.pages.length)));
+    const guide=await p.locator('#gift-guide-download').evaluate(async a=>(await fetch(a.href)).text());
+    assert.ok(guide.includes(letter));
     await p.locator('#gift-read').click();
+    if(puzzles) {
+      assert.match(section.entries[0].text,/книгу/);
+      assert.match(section.entries[1].text,/трамва/);
+      assert.match(section.entries[2].text,/акварель/);
+      await p.locator('#gift-crossword-play').click();
+      const box=p.locator('#gift-crossword-dialog');
+      await box.waitFor();
+      await p.locator('#gift-crossword-zoom').click();
+      await p.locator('#gift-crossword-zoom').click();
+      const junction=box.locator('.cw-square input[aria-label*="→"][aria-label*="↓"]').first();
+      await junction.tap();
+      const direction=await p.locator('#gift-crossword-current').innerText();
+      await p.locator('#gift-crossword-direction').click();
+      assert.notEqual(await p.locator('#gift-crossword-current').innerText(),direction);
+      await p.keyboard.press('ArrowRight');
+      await p.locator('#gift-crossword-list button').first().click();
+      await p.keyboard.insertText('ё');
+      assert.equal(await box.locator('input').evaluateAll(inputs=>inputs.map(e=>e.value).join('')),'Е');
+      await p.keyboard.press('Backspace');
+      await p.locator('#gift-crossword-check').click();
+      await p.locator('#gift-crossword-solve').click();
+      await p.locator('#gift-crossword-yes').click();
+      await p.locator('#gift-crossword-check').click();
+      assert.equal(await p.locator('#gift-crossword-note').textContent(),'Все слова разгаданы!');
+      await p.locator('#gift-crossword-clear').click();
+      await p.locator('#gift-crossword-close').click();
+      await p.locator('#gift-crossword-play').click();
+      assert.ok(await box.locator('input').evaluateAll(inputs=>inputs.every(e=>!e.value)));
+      for(const width of [320,360,375,390,414,430,768,834,1024,1280,1440,1920,2560,3840]) {
+        await p.setViewportSize({width,height:width===320?480:height(width)});
+        assert.ok(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+        assert.ok(await box.locator('.cw-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+        if([320,390,1440].includes(width)){
+          await box.evaluate(el=>el.scrollTop=0);
+          await p.screenshot({path:path.join(output,theme+'-play-'+width+'.png')});
+        }
+      }
+      await p.setViewportSize({width:390,height:844});
+      const game=id=>p.locator('#gift-crossword-'+id);
+      await game('list').locator('button').first().click();
+      const first=await game('current').textContent();
+      const pageBefore=await p.locator('#gift-page-number').innerText();
+      await p.keyboard.press('Tab');
+      assert.notEqual(await game('current').textContent(),first);
+      await p.keyboard.press('Shift+Tab');
+      assert.equal(await game('current').textContent(),first);
+      await p.keyboard.press('Enter');
+      assert.notEqual(await game('current').textContent(),first);
+      await game('prev').click();
+      await p.keyboard.insertText('ъ');
+      await game('check').click();
+      assert.equal(await box.locator('.wrong').count(),1);
+      await game('clear').click();
+      await game('no').click();
+      await p.keyboard.press('Escape');
+      await box.waitFor({state:'hidden'});
+      assert.equal(await p.locator('#gift-page-number').innerText(),pageBefore);
+      assert.equal(await p.evaluate(()=>document.activeElement.id),'gift-crossword-play');
+      await game('play').click();
+      assert.equal(await box.locator('input').evaluateAll(inputs=>inputs.map(e=>e.value).join('')),'Ъ');
+      await game('clear').click();
+      await game('yes').click();
+      const sorted=[...saved.crossword].sort((a,b)=>a.y-b.y||a.x-b.x||a.down-b.down);
+      await p.emulateMedia({reducedMotion:'no-preference'});
+      for(const [i,row] of sorted.entries()) {
+        await game('list').locator('button').nth(i).click();
+        await game('current').click();
+        const key=row.y*16+row.x;
+        const cells=new Set(saved.crossword.flatMap(w=>Array.from(w.answer,(_,n)=>w.y*16+w.x+n*(w.down?16:1))));
+        const index=[...cells].sort((a,b)=>a-b).indexOf(key);
+        const initial=box.locator('input').nth(index);
+        await initial.focus();
+        await initial.selectText();
+        await p.keyboard.insertText(row.answer);
+      }
+      assert.equal(await game('note').textContent(),'Все слова разгаданы!');
+      assert.ok(await box.evaluate(e=>e.hasAttribute('data-won')));
+      await p.waitForTimeout(1150);
+      await p.screenshot({path:path.join(output,theme+'-won-390.png')});
+      await game('clear').click();
+      await game('yes').click();
+      await game('close').click();
+      await box.waitFor({state:'hidden'});
+      await p.emulateMedia({reducedMotion:'reduce'});
+      await game('play').click();
+      assert.equal(await box.locator('input').evaluateAll(els=>els.every(e=>!e.value)),true);
+      assert.equal(await box.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+      await game('close').click();
+    }
+    let enteredFromPage=false;
     const next=p.locator('#gift-next-page');
     for(let i=0; i<saved.pages.length && await next.isEnabled(); i++) {
       const marker=await p.locator('#gift-page-number').innerText();
       await next.click();
       await p.waitForFunction(old=>document.querySelector('#gift-page-number').textContent!==old,marker);
+      if(puzzles && await p.locator('#gift-crossword-here').isVisible()) {
+        await p.waitForTimeout(750);
+        await p.screenshot({path:path.join(output,theme+'-entry.png')});
+        const before=await p.locator('#gift-page-number').textContent();
+        await p.locator('#gift-crossword-here').click();
+        await p.locator('#gift-crossword-close').click();
+        assert.equal(await p.locator('#gift-page-number').textContent(),before);
+        enteredFromPage=true;
+      }
     }
+    if(puzzles) assert.ok(enteredFromPage);
     assert.ok(await next.isDisabled());
     assert.match(await p.locator('#gift-page-number').innerText(),new RegExp(String(saved.pages.length)));
     if (!baseline) await p.waitForFunction(title => document.querySelector('#gift-page').textContent.includes(title),section.title);
     const shotDir=path.join(output,theme);
+    await p.waitForTimeout(1800);
     await fs.mkdir(shotDir,{recursive:true});
     const cdp=await p.context().newCDPSession(p);
     for(const width of baseline?[320,390,768,1440]:widths) {
       await cdp.send('Emulation.setDeviceMetricsOverride',{width,height:height(width),screenWidth:width,screenHeight:height(width),mobile:false,deviceScaleFactor:1});
+      await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
       const result=await p.evaluate(()=>{
         const img=[...document.querySelectorAll('#gift-page img, #gift-page canvas')].find(e=>e.getBoundingClientRect().width>10);
         const geom=el=>el.getBoundingClientRect();
@@ -155,7 +302,10 @@ async function scenario(browser,origin,data,theme) {
       assert.ok(!result.overlap,JSON.stringify(result));
       if([320,390,768,1440].includes(width)) {
         await p.locator('#gift-page').scrollIntoViewIfNeeded();
-        await p.screenshot({path:path.join(shotDir,'reader-'+(baseline?'before':'after')+'-'+width+'.png')});
+        await p.waitForTimeout(400);
+        const png=Buffer.from((await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true})).data,'base64');
+        assert.equal(png.readUInt32BE(16),width);
+        await fs.writeFile(path.join(shotDir,'reader-'+(baseline?'before':'after')+'-'+width+'.png'),png);
       }
     }
     const lintResults={};

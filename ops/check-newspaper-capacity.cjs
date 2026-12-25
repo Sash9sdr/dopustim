@@ -35,12 +35,19 @@ async function capacityFixture(index,owner) {
     photos.push({question,width,height,original});
   }
   const horoscope={title:'Прогноз на полгода',entries:names.map(name=>({name,text:'Ш'.repeat(230)}))};
-  const issue=await renderIssue(answers,photos,()=>{},horoscope);
+  const rows=['ёлка','снег','ангел','лес','река','весна','море','замок','звезда','кино']
+    .map((answer,i)=>({answer,clue:String(i)+'Ш'.repeat(47)}));
+  const puzzle=await fetch('/api/crossword',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({rows})});
+  if (!puzzle.ok) throw Error('Crossword '+puzzle.status);
+  const {grid}=await puzzle.json();
+  const issue=await renderIssue(answers,photos,()=>{},horoscope,grid);
   const order=await exportIssue(issue,issueSlugs[index]);
   const response=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...order,owner})});
   if (!response.ok) throw Error(order.pages.length+' pages, POST /api/orders: '+response.status);
   const saved=await (await fetch('/api/orders/'+order.id)).json();
+  if(saved.crossword?.length!==10) throw Error('Missing grid');
   const text=saved.pages.map(p=>p.text).join(' ');
   return {count:saved.pages.length,theme:saved.theme,pdf:saved.pdf,same:saved.pdf===order.pdf,
     missing:Object.keys(answers).filter(key=>!text.includes(answers[key])),
@@ -59,7 +66,14 @@ withDemo(async (browser,origin,data)=>{
       const source=await response.text();
       const marker='function makePages(';
       assert.ok(source.includes(marker));
-      await r.fulfill({response,body:source.replace(marker,()=> 'window.runFixture='+capacityFixture.toString()+'; '+marker)});
+      // Trust exactly the local instrumentation in this isolated demo response.
+      const body=source.replace(marker,()=> 'window.runFixture='+capacityFixture.toString()+'; '+marker);
+      const script=[...body.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(m=>m[1].includes('window.runFixture='))[1];
+      const hash=require('node:crypto').createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
+      const headers=response.headers();
+      headers['content-security-policy']=headers['content-security-policy'].replace("script-src 'self'",
+        "script-src 'self' 'sha256-"+hash+"'");
+      await r.fulfill({response,headers,body});
     });
     const page=await ctx.newPage();
     await page.goto(origin+'/newspaper#archive');

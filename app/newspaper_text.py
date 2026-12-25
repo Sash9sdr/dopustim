@@ -249,7 +249,7 @@ _UNSAFE_CONTACT = re.compile(
 )
 # Keep context-only evidence for a one-person portrait when the prose describes
 # their effect rather than starting with the hero's name ("С ней даже ...").
-_PORTRAIT_CUE = re.compile(r"^(?:(?:с|у|рядом с) (?:ней|ним|неё|него)|"
+_PORTRAIT_CUE = re.compile(r"^(?:увлеч[её]н(?:а)?\b|(?:с|у|рядом с) (?:ней|ним|неё|него)|"
                           r"(?:его|её) (?:шутк|смех|рассказ|выпечк|хобби|любим|фирменн|увлечен|коллекц))", re.I)
 _TIME_LEAD = re.compile(r"^(?:кажд(?:ый|ую|ые|ое)|однажды|обычно|вечером|утром|зимой|летом|"
                        r"по (?:пятницам|субботам|выходным|воскресеньям)|в тот|на этот)\b", re.I)
@@ -269,7 +269,7 @@ _SCENE = re.compile(
     r"за окном (?:падал снег|темнело|шел снег|шёл снег))\b", re.I,
 )
 _PERSON_ACTION = re.compile(
-    r"^(?:любит|печ[её]т|готовит|рисует|собирает|вяжет|читает|записывает|"
+    r"^(?:любит|редко|увлеч[её]н(?:а)?|печ[её]т|готовит|рисует|собирает|вяжет|читает|записывает|"
     r"заваривает|угощает|подпевает|по[её]т|сочиняет|сме[её]тся|улыбается|"
     r"хранит|береж[её]т|запоминает|фотографирует|придумывает|расставляет|вырезает|"
     r"вышивает|складывает|выращивает|мастерит|чинит|мечтает|выбирает|разводит краски)\b", re.I,
@@ -442,8 +442,79 @@ HOROSCOPE_TIMEOUT = 28.0
 TEXT_PIPELINE_BUDGET = 64.0
 
 
+def forecast_payload(theme, people, newspaper=None):
+    from newspaper_horoscope import build_messages
+    record = {"type":"object","additionalProperties":False,
+              "properties":{k:{"type":"string"} for k in ("id","text","evidence")},
+              "required":["id","text","evidence"]}
+    schema = {"type":"object","additionalProperties":False,"required":["entries"],
+              "properties":{"entries":{"type":"array","items":record}}}
+    return {
+        "model":MODEL, "messages":build_messages(theme, people, newspaper=newspaper), "temperature":0.55,
+        "max_tokens":5000,  # Gemini includes reasoning tokens here.
+        "response_format":{"type":"json_schema","json_schema":{
+            "name":"newspaper_horoscope","strict":True,"schema":schema}},
+    }
+
+
+# Same fictional assignment for every order, independent of the customer,
+# the count of participants, their names, traits and combinations of topics.
+_CARDS = {
+    "reading":"любит читать книги", "watercolor":"рисует акварелью",
+    "phone":"редко отвечает на телефонные звонки", "kitchen":"любит готовить",
+    "chess":"играет в шахматы", "dance":"любит танцевать",
+    "coffee":"варит кофе", "walk":"любит прогулки", "music":"слушает музыку",
+    "photos":"увлекается фотографией",
+}
+
+
+class ForecastLibrary:
+    """Preview-only. Cache a synthetic set per edition, never an actual issue."""
+    def __init__(self, provider):
+        from threading import Lock
+        self.provider = provider
+        self.lock = Lock()
+        self.cache = {}
+
+    def apply(self, body, result, reserve):
+        from newspaper_horoscope import local_topic, validate_response
+        theme = body["edition"]
+        people = horoscope_participants(body, result["answers"])
+        if not self.lock.acquire(blocking=False):
+            return result
+        try:
+            expiry, cards = self.cache.get(theme, (0, {}))
+            if expiry <= time.monotonic():
+                if reserve and reserve() is False:
+                    return result
+                # A failed or ambiguous response is never retried on this request.
+                self.cache[theme] = (time.monotonic()+120, {})
+                samples = [{"id":k, "name":"Читатель", "facts":[fact]} for k,fact in _CARDS.items()]
+                reply = self.provider.request(CHAT_API, forecast_payload(theme, samples), timeout=8)
+                first = reply["choices"][0]
+                if first.get("finish_reason") != "stop":
+                    return result
+                entries = validate_response(first["message"]["content"], samples, theme)
+                cards = {e["id"]:e["text"] for e in entries}
+                self.cache[theme] = (time.monotonic()+1800, cards)
+        except (HTTPException, OSError, IndexError, KeyError, TypeError, ValueError, RecursionError):
+            return result
+        finally:
+            self.lock.release()
+        used = set()
+        for person, row in zip(people, result["horoscope"]["entries"]):
+            key = local_topic(person)
+            text = cards.get(key, "")
+            if text and text not in used and len(text)<=180 and not re.search(
+                    r"[\d<>@]|https?|диагноз|лечени|инвест|кредит|доход|прибыл|болезн", text, re.I):
+                row["text"] = text
+                used.add(text)
+        return result
+
+
+
 def _horoscope(theme, people, provider=None, *, newspaper=None, reserve=None, deadline=0):
-    from newspaper_horoscope import section_title, build_messages, validate_response, fallback_entries
+    from newspaper_horoscope import section_title, validate_response, fallback_entries
 
     result = {"title":section_title(theme)}
     # Preserve the edited newspaper even when the optional second call is slow,
@@ -451,18 +522,8 @@ def _horoscope(theme, people, provider=None, *, newspaper=None, reserve=None, de
     if provider is not None and any(p["facts"] for p in people):
         seconds = min(HOROSCOPE_TIMEOUT, deadline - time.monotonic())
         if seconds >= 8 and (reserve is None or reserve() is not False):
-            record = {"type":"object","additionalProperties":False,
-                      "properties":{k:{"type":"string"} for k in ("id","text","evidence")},
-                      "required":["id","text","evidence"]}
-            schema = {"type":"object","additionalProperties":False,"required":["entries"],
-                      "properties":{"entries":{"type":"array","items":record}}}
             try:
-                reply = provider.request(CHAT_API, {
-                    "model":MODEL, "messages":build_messages(theme, people, newspaper=newspaper), "temperature":0.55,
-                    "max_tokens":5000,  # Gemini includes reasoning tokens here.
-                    "response_format":{"type":"json_schema","json_schema":{
-                        "name":"newspaper_horoscope","strict":True,"schema":schema}},
-                }, timeout=seconds)
+                reply = provider.request(CHAT_API, forecast_payload(theme, people, newspaper), timeout=seconds)
                 first = reply["choices"][0]
                 if first.get("finish_reason") not in (None,"stop"):
                     raise ValueError("horoscope_incomplete")

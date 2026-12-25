@@ -80,7 +80,7 @@ sudo test -e /etc/dopustim/app.env || sudo install -m 0600 app.env.example /etc/
 sudoedit /etc/dopustim/app.env
 ```
 
-Заполните SMTP-учётные данные и новый серверный ключ Polza.ai прямо в `/etc/dopustim/app.env`. При обновлении кода сохраняйте этот файл и `/var/lib/dopustim`.
+Укажите настройки SMTP на сервере в `/etc/dopustim/app.env`. Для магазина ключ Polza.ai не нужен. Режимы тестирования и проверок описаны в [инструкции к выпуску](ops/launch-25.md). При обновлении кода сохраняйте этот файл и `/var/lib/dopustim`.
 
 ## HTTPS
 

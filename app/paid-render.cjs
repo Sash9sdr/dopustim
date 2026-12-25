@@ -12,19 +12,19 @@ async function run(job) {
     const hook = '  window.giftStudio = {';
     if (!html.includes(hook)) throw Error('Missing print template');
     const template = html.replace(hook, `
-  window.renderSale = async ({input,photos,edited,id}) => {
+  window.renderSale = async ({input,photos,edited,id,crossword}) => {
     theme = issueSlugs.indexOf(input.edition);
     draft = {subject:input.subject,occasionType:input.occasionType};
     steps = questionnaireSteps(draft);
     const pics = [];
     for (const {jpeg,question} of photos) {
       const original = new Blob([fromBase64(jpeg)],{type:'image/jpeg'});
-      const bitmap = await createImageBitmap(original);
+      const bitmap = await createImageBitmap(original,{imageOrientation:'from-image'});
       const {width,height} = bitmap;
       bitmap.close();
       pics.push({width,height,original,question});
     }
-    const issue = await renderIssue(edited.answers,pics,()=>{},edited.horoscope);
+    const issue = await renderIssue(edited.answers,pics,()=>{},edited.horoscope,crossword);
     issue.saveId = id;
     return exportIssue(issue,input.edition);
   };

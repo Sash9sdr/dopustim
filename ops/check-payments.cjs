@@ -7,6 +7,9 @@ const {spawn} = require('node:child_process');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const {requestMail,openQuestionnaire,fillQuestionnaire} = require('./check-guest-flow.cjs');
+const style = process.env.PAYMENT_STYLE;
+if (style) assert.ok(['christmas','soviet-new-year','hogwarts'].includes(style));
+const mailFailure = process.env.TEST_NEWSPAPER_MAIL;
 const simulated = process.argv.includes('--simulate-sales');
 const out = resolve('.local-data/responsive-audit/payments',simulated?'sales-preview':'after');
 const wait = ms=>new Promise(done=>setTimeout(done,ms));
@@ -64,6 +67,7 @@ async function run(browser,origin,data,book){
       return route.continue();
     }
     if(url.origin==='https://yoomoney.ru') return route.fulfill({contentType:'text/html',body:'<p>Local payment</p>'});
+    errors.push('Unexpected request outside the local checkout');
     return route.abort();
   });
   const api=async (path,body,status=200,headers={Origin:origin})=>{
@@ -71,7 +75,8 @@ async function run(browser,origin,data,book){
     if(r.status()!==status) throw Error(path+' '+r.status()+' '+(await r.text()).slice(0,120));
     return r.json();
   };
-  await openQuestionnaire(page,origin,book);
+  if (style && !book) await page.goto(origin+'/newspaper#/issue/'+style+'/create');
+  else await openQuestionnaire(page,origin,book);
   const letter=await requestMail(page,data,email);
   await page.locator('#account-code').fill(letter.code);
   await page.locator('#account-code-form button[type=submit]').click();
@@ -85,7 +90,23 @@ async function run(browser,origin,data,book){
   }
   await page.locator('#account-accept-terms').click();
   await page.locator(selector+'-form').waitFor();
-  await fillQuestionnaire(page,book);
+  let uploads=0;
+  await fillQuestionnaire(page,book,style && !book ? async field=>{
+    if (uploads>=2) return;
+    const {illustration}=require('./check-photo-layout.cjs');
+    const file=uploads ? await illustration(page,1700,440,true) : await illustration(page,810,1440,false);
+    await field.locator('input[type=file]').setInputFiles(file);
+    await field.locator('.gift-question-photo img').waitFor();
+    uploads++;
+  } : undefined);
+  if(style && !book) assert.equal(uploads,2);
+  if(!book && simulated){
+    await page.locator('#gift-crossword-toggle').check();
+    for(const [i,answer] of ['Ёлка','Снег','Ангел'].entries()) {
+      await page.locator('.cw-clue').nth(i).fill('Вопрос '+(i+1));
+      await page.locator('.cw-answer').nth(i).fill(answer);
+    }
+  }
   const button=page.locator(book?'#book-save':'#gift-build');
   assert.match(await button.innerText(),simulated?/Перейти к оплате/:/Тестовая оплата/);
   if (simulated) {
@@ -154,12 +175,46 @@ async function run(browser,origin,data,book){
   ].join('\n'),destination,sent.offer,...sent.declaration]);
   await page.locator('.orders-list a').first().waitFor();
   if(!book) {
-    await fs.access(join(data,'newspaper-delivery-'+id+'.eml'));
+    if (!mailFailure) await fs.access(join(data,'newspaper-delivery-'+id+'.eml'));
+    await api('admin/newspaper/resend',{id,confirm:true},404);
     const order=await api('orders/'+id);
+    if(simulated) assert.equal(order.crossword.length,3);
+    if(style && simulated) {
+      assert.equal(order.theme,style);
+      assert.equal(sent.data.photos.length,2);
+      const puzzle=order.pages.find(pg=>pg.alt==='Кроссворд');
+      assert.ok(puzzle);
+      await notify();
+      const reader=await ctx.newPage();
+      await reader.goto(origin+'/newspaper?order='+id);
+      const [download]=await Promise.all([reader.waitForEvent('download'),reader.locator('#gift-download').click()]);
+      await fs.mkdir(out,{recursive:true});
+      const pdf=join(out,style+'.pdf');
+      await download.saveAs(pdf);
+      assert.equal(await fs.readFile(pdf,'base64'),order.pdf);
+      const text=execFileSync(python,['-B','-c',
+        'import sys,pypdf; print(pypdf.PdfReader(sys.argv[1]).pages[int(sys.argv[2])].extract_text())',
+        pdf,String(order.pages.indexOf(puzzle))],{encoding:'utf8'}).replace(/\s/g,'').toLowerCase().replaceAll('ё','е');
+      for(const row of order.crossword) {
+        assert.ok(text.includes(row.clue.replace(/\s/g,'').toLowerCase()));
+        assert.ok(!text.includes(row.answer.toLowerCase().replaceAll('ё','е')));
+      }
+      assert.equal((await api('orders/'+id)).pdf,order.pdf);
+      await reader.locator('#gift-read').click();
+      await reader.locator('#gift-crossword-play').click();
+      await reader.locator('#gift-crossword-dialog').waitFor();
+      await reader.locator('#gift-crossword-close').click();
+      await reader.close();
+    }
     assert.ok(JSON.stringify(order).includes('JVBER'));
   }
   await ctx.addCookies([{name:'dopustim_admin',value:'x'.repeat(43),url:origin}]);
   if(book){
+    const brief=await api('book-briefs/'+id);
+    for(const field of ['volume','character','hobbies','parents','siblings','likes','motivation']){
+      assert.ok(brief.answers[field]);
+      assert.equal(brief.answers[field],sent.data.answers[field]);
+    }
     await api('admin/book/update',{email,id,status:'ready',version:0,pdf:Buffer.from('%PDF-1.4 test').toString('base64')},400);
     await api('admin/book/update',{email,id,status:'ready',version:0,gift_url:'https://gift.example.test/book',pdf:Buffer.from('%PDF-1.4 test').toString('base64')});
     await until(p=>p.close_check==='succeeded');
@@ -168,13 +223,59 @@ async function run(browser,origin,data,book){
   await page.reload();
   await page.getByText('Чек полного расчёта оформлен').waitFor();
   await audit(page,'.payments',book?'book-ready':'gift-ready');
+  if (!book) {
+    const link=page.locator('.payments a[href="/newspaper?order='+id+'"]');
+    await link.waitFor();
+    if (mailFailure==='failed') await page.getByText('Письмо не отправилось.',{exact:false}).waitFor();
+    if (mailFailure==='uncertain') await page.getByText('Письмо может задержаться.',{exact:false}).waitFor();
+    if (mailFailure) {
+      await link.click();
+      await page.waitForURL(origin+'/newspaper?order='+id);
+      const [copy]=await Promise.all([page.waitForEvent('download'),page.locator('#gift-download').click()]);
+      assert.equal(await fs.readFile(await copy.path(),'base64'),(await api('orders/'+id)).pdf);
+    }
+  }
   await page.goto(origin+'/admin');
   await page.locator('#sales summary').click();
   await page.locator('#sales-list button').first().waitFor();
   await audit(page,'#sales','admin-'+(book?'book':'gift'));
+  if (!book && mailFailure) {
+    const attempts=async()=> (await fs.readFile(join(data,'attempts-'+id),'utf8')).trim().split('\n').length;
+    const endpoint='admin/newspaper/resend';
+    const expected=mailFailure==='temporary'?'sent':mailFailure==='uncertain'?'uncertain':'failed';
+    await until(p=>p.mail?.state===expected);
+    await page.locator('#sales-refresh').click();
+    const status=page.locator('#sales-list .sale-mail');
+    await status.getByText(({sent:'Почтовый сервер принял письмо',failed:'Письмо не отправлено',
+      uncertain:'Отправку не удалось подтвердить'})[expected]).waitFor();
+    const mail=(await api('admin/payments',{})).payments[0].mail;
+    const initial=mailFailure==='temporary'?2:mailFailure==='exhausted'?3:1;
+    assert.equal(await attempts(),initial);
+    assert.deepEqual((await sale()).mail,{state:expected});
+    const body={id,state:mail.state,updated:mail.updated,confirm:true};
+    await api(endpoint,{...body,email:'other@example.test'},400);
+    await api(endpoint,body,403,{Origin:'https://example.test'});
+    await api(endpoint,{...body,confirm:false},400);
+    page.once('dialog',d=>d.dismiss());
+    await status.getByRole('button').click();
+    assert.equal(await attempts(),initial);
+    page.once('dialog',d=>d.accept());
+    await status.getByRole('button').click();
+    await status.getByText('Чтобы отправить ещё раз',{exact:false}).waitFor();
+    await api(endpoint,body,409);
+    await notify();
+    assert.equal((await sale()).mail.state,'sent');
+    assert.equal(await attempts(),initial+1);
+    assert.equal((await api('orders')).orders.length,1);
+    assert.equal((await api('payments')).payments.length,1);
+    assert.equal((await sale()).state,'delivered');
+    const sentMail=await fs.readFile(join(data,'newspaper-delivery-'+id+'.eml'),'utf8');
+    assert.ok(sentMail.includes('To: '+email));
+    console.log('mail',mailFailure,'attempts before manual resend:',initial,'one saved order, one sale, authenticated resend OK');
+  }
   await api('admin/refund',{id,confirm:id,amount:1},409);
   page.once('dialog',d=>d.accept());
-  await page.locator('#sales-list button').first().click();
+  await page.locator('#sales-list').getByRole('button',{name:/Вернуть/}).click();
   await until(p=>p.state==='refunded'&&p.refund_check==='succeeded');
   await api('admin/refund',{id,confirm:id,amount:same.amount},409);
   const cancel=await api('payments',{...sent,id:require('node:crypto').randomUUID()});
@@ -182,6 +283,7 @@ async function run(browser,origin,data,book){
   await fs.writeFile(join(data,'cancel-'+canceledId),'');
   await api('payments/notifications',{event:'payment.canceled',object:{id:canceledId}},200,{});
   await until(async()=> (await api('payments')).payments.find(p=>p.id===cancel.id)?.state==='canceled');
+  assert.ok(!(await fs.readdir(data)).includes('outbound-attempt'));
   assert.deepEqual(errors,[]);
   console.log('passed',book?'book':'newspaper');
   await ctx.close();
@@ -196,7 +298,7 @@ async function run(browser,origin,data,book){
     assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal((await (await fetch(origin+'/api/session')).json()).checkout,simulated?'live':'local');
     browser=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chrome'});
-    for(const book of [false,true]) await run(browser,origin,data,book);
+    for(const book of style && style!=="hogwarts"?[false]:[false,true]) await run(browser,origin,data,book);
   }finally{
     await browser?.close();
     if(server.exitCode===null){server.kill();await once(server,'exit');}

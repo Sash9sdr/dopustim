@@ -151,7 +151,7 @@ const saleLabels = {
   review:'Проверяем возврат'
 };
 type Sale = {paid?:number; id:string; product:string; amount:number; created:number; state:keyof typeof saleLabels;
-  redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
+  mail?:{state:string}; redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
 
 function Payments({reload, test}: {reload:()=>void; test:boolean}) {
   const [rows, setRows] = useState<Sale[]>([]);
@@ -173,7 +173,7 @@ function Payments({reload, test}: {reload:()=>void; test:boolean}) {
         if (previous !== undefined && ready !== previous) refresh.current();
         previous = ready;
         if (!payments.some(p=>!p.needs_help && (['pending','creating','paid','refund_pending'].includes(p.state)
-            || p.state==='delivered' && p.close_check!=='succeeded' || p.refund_check==='pending'))) return;
+            || p.state==='delivered' && (p.close_check!=='succeeded' || p.mail?.state==='sending') || p.refund_check==='pending'))) return;
       } catch {
         if (controller.signal.aborted) return;
         setFailed(true);
@@ -195,6 +195,12 @@ function Payments({reload, test}: {reload:()=>void; test:boolean}) {
       {p.paid && ['paid','processing'].includes(p.state) && <small>{p.product==='book'
         ? 'Срок выдачи до '+new Date((p.paid+5*86400)*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})
         : 'Срок выдачи до '+new Date((p.paid+86400)*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' мск'}</small>}
+      {p.product==='newspaper' && p.state==='delivered' && <>
+        {p.mail && p.mail.state!=='sent' && <small>{p.mail.state==='failed'
+          ? 'Письмо не отправилось. Газета уже здесь, повторно платить не нужно.'
+          : 'Письмо может задержаться. Газету уже можно открыть и скачать.'}</small>}
+        <a className="quiet-link open-newspaper" href={'/newspaper?order='+p.id}>Открыть газету и скачать PDF →</a>
+      </>}
       {p.needs_help && <a className="quiet-link" href="/contacts">Связаться с нами по заказу {p.id.slice(0,8)}</a>}
       {p.redirect && !p.needs_help && <a className="quiet-link" href={p.redirect}>Продолжить оплату →</a>}
       {p.refund_check==='succeeded' ? <small>Чек возврата оформлен</small>
@@ -223,6 +229,7 @@ export default function App() {
   const [orders, setOrders] = useState<CustomerOrder[] | null>(null);
   const [orderError, setOrderError] = useState('');
   const [revision, retryOrders] = useState(0);
+  const [signupWait, setSignupWait] = useState(0);
   const [resendAt, setResendAt] = useState(0);
   const [clock, setClock] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -332,14 +339,15 @@ export default function App() {
     setNote('');
     try {
       const address = email.trim().toLowerCase();
-      const result = await api<{ challenge: string }>('/login/request', { email: address, returnTo: 'account' });
+      const result = await api<{ challenge: string; signupWait?: number }>('/login/request', { email: address, returnTo: 'account' });
       const now = Date.now();
       setEmail(address);
       setChallenge(result.challenge);
+      setSignupWait(result.signupWait || 0);
       setCode('');
       setClock(now);
       setResendAt(now + 30_000);
-      if (resend) setNote('Проверьте почту через минуту.');
+      if (resend && !result.signupWait) setNote('Введите код из нового письма.');
       firstView.current = false;
       setStep('code');
     } catch (reason) {
@@ -462,7 +470,8 @@ export default function App() {
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
               <p className="form-intro" id="account-intro">
                 {isLink ? 'Подтвердите вход в личный кабинет.'
-                  : codeStep ? <>Введите код, который мы отправили на <strong>{email}</strong>.</>
+                  : codeStep && signupWait>0 ? <>Впервые здесь? Сейчас регистрация недоступна. Запросите код {signupWait===24?'через сутки':'через час'}.<br/>Уже есть кабинет? Проверьте почту <strong>{email}</strong> и введите код.</>
+                  : codeStep ? <>Проверьте почту <strong>{email}</strong>. Введите 8 цифр или откройте ссылку из письма.</>
                   : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
                   : !access ? 'Для входа нужен доступ к вашей почте.'
                   : registration && (!intake || access.paymentMode==='live') ? 'Пришлём код на почту. При первом входе создадим бесплатный кабинет.'
@@ -478,6 +487,7 @@ export default function App() {
                     name="email" autoComplete="email" inputMode="email" required maxLength={254}
                     value={email} onChange={event => setEmail(event.target.value)} disabled={busy} inputRef={field} />
                   {error && <p role="alert" className="account-error">{error}</p>}
+                  {error && <a className="quiet-link" href="/contacts" target="_blank" rel="noopener">Связаться с нами</a>}
                   <button className="account-primary" type="submit" disabled={busy}>
                     {busy ? 'Подождите…' : 'Получить код'} <ArrowRight size={18} aria-hidden />
                   </button>
@@ -502,6 +512,7 @@ export default function App() {
                       {cooldown ? `Повторить через ${cooldown} с` : 'Отправить код ещё раз'}
                     </button>}
                   </div>
+                  {codeStep && <p className="form-hint">Письма нет? Проверьте адрес и папку «Спам». <a className="underline" href="/contacts" target="_blank" rel="noopener">Связаться с нами</a></p>}
                   {codeStep && demo && <a className="quiet-link w-fit" href="/demo-mail" target="_blank" rel="noreferrer">
                     <Mail size={16} aria-hidden /> Открыть тестовую почту
                   </a>}
@@ -542,7 +553,9 @@ const messages: Record<string, string> = {
   legal_version: 'Соглашение обновилось. Прочитайте новую редакцию.',
   demo_email: 'Для тестового входа используйте адрес с окончанием .test.',
   proof: 'Код или ссылка не подошли. Проверьте письмо или запросите новый код.',
-  rate: 'Слишком много запросов. Попробуйте немного позже.',
+  login_cooldown: 'Код уже запрашивали. Подождите 30 секунд и повторите попытку.',
+  rate: 'Слишком много запросов. Проверьте последнее письмо или попробуйте через час.',
+  mail_capacity: 'Сейчас не можем отправить код. Попробуйте позже или свяжитесь с нами.',
   mail: 'Письмо не удалось отправить. Попробуйте снова чуть позже.',
   login: 'Сессия закончилась. Войдите снова.',
 };

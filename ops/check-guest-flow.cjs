@@ -43,7 +43,7 @@ async function openQuestionnaire(page, origin, book) {
   await page.locator(book ? '#open-questionnaire' : '.catalog-create').click();
 }
 
-async function fillQuestionnaire(page, book) {
+async function fillQuestionnaire(page, book, addPhoto) {
   const product = book ? 'book' : 'gift';
   const review = page.locator('#' + product + '-review');
   for (let step = 0; step < 25 && !await review.isVisible(); step++) {
@@ -54,6 +54,7 @@ async function fillQuestionnaire(page, book) {
     for (const input of await field.locator('input[type=text]:visible, textarea:visible').all()) {
       await input.fill(await input.getAttribute('inputmode') === 'numeric' ? '28' : 'Александра любит старые карты');
     }
+    if (addPhoto && await field.locator('input[type=file]').count()) await addPhoto(field);
     await page.locator('#' + product + '-next').click();
     await page.waitForTimeout(160);
   }

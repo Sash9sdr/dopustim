@@ -159,17 +159,20 @@ class Payments:
         self.lock = threading.Lock()
         self.busy = set()
         self.wake, self.stop = threading.Event(), threading.Event()
+        self.mail_thread = threading.Thread(target=self.retry_mail, name="newspaper-mail", daemon=True)
         self.thread = threading.Thread(target=self.worker, name="payment-queue", daemon=True)
         with closing(site.connect()) as db:
             db.executescript(SCHEMA)
 
     def start(self):
         self.thread.start()
+        self.mail_thread.start()
 
     def close(self):
         self.stop.set()
         self.wake.set()
         self.thread.join(3)
+        self.mail_thread.join(3)
 
     def get(self, db, identifier, owner=None):
         require(isinstance(identifier, str) and self.api["ORDER_ID"].fullmatch(identifier), "payment_missing", 404)
@@ -199,12 +202,14 @@ class Payments:
             require(all(set(item) == {"name", "content"} for item in data["files"]), "book_files", 400)
             data = {"answers": answers, "files": data["files"]}
         else:
-            require(set(data) == {"input","photos"} and isinstance(data["input"], dict)
+            require(set(data) in ({"input","photos"}, {"input","photos","crossword"}) and isinstance(data["input"], dict)
                     and isinstance(data["photos"], list) and len(data["photos"]) <= 6, "order", 400)
             info = data["input"]
             require({"subject","occasionType","answers","edition"} <= set(info) <=
                     {"subject","occasionType","answers","edition","summarySlots"} and
                     len(json.dumps(info).encode()) <= 256 * 1024, "order", 400)
+            if "crossword" in data:
+                api["checked_crossword"](data["crossword"])
             edited = api["local_edition"](info)
             for photo in data["photos"]:
                 require(isinstance(photo, dict) and set(photo) == {"question","jpeg"} and
@@ -280,7 +285,83 @@ class Payments:
           close_check,refund_check,refunded,redirect,provider_id,error,refund_id,due FROM sales
           WHERE shop=? AND mode=? {clause} ORDER BY created DESC,id DESC LIMIT ? OFFSET ?""",
           (self.shop,self.mode,*([email] if email else []),limit+1,page*limit)).fetchall()
-        return {"payments":[self.summary(row, not email) for row in rows[:limit]],"more":len(rows)>limit}
+        items = []
+        for row in rows[:limit]:
+            item = self.summary(row, not email)
+            if row["product"] == "newspaper" and row["state"] == "delivered":
+                delivery = self.mail_status(db, row)
+                if delivery:
+                    item["mail"] = delivery if not email else {"state":delivery["state"]}
+            items.append(item)
+        return {"payments":items,"more":len(rows)>limit}
+
+    @staticmethod
+    def mail_status(db, row):
+        mail = db.execute("""SELECT state,updated,next_try,manual_at FROM newspaper_mail_delivery
+                             WHERE email=? AND id=?""", (row["email"],row["id"])).fetchone()
+        if not mail:
+            return None
+        state = mail["state"]
+        if state == "sending" and mail["updated"] < now()-900:
+            # A crash during handoff cannot safely be treated as an SMTP rejection.
+            state = "uncertain"
+        return dict(state=state, updated=mail["updated"], next_try=mail["next_try"],
+                    can_resend=state in ("sent","failed","uncertain") and mail["manual_at"] <= now()-60)
+
+    def resend(self, db, body):
+        require(set(body)=={"id","state","updated","confirm"} and body["confirm"] is True,
+                "mail_confirmation",400)
+        return self.send_again(db,body["id"],body)
+
+    def send_again(self, db, identifier, manual=None):
+        # A retry cannot create a payment or change its financial state. Use the
+        # saved recipient only and claim the delivery before releasing the DB lock.
+        with self.lock:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row = self.get(db,identifier)
+                require(identifier not in self.busy and row["product"]=="newspaper"
+                        and row["state"]=="delivered" and not row["refund_started"], "mail_busy")
+                mail = self.mail_status(db,row)
+                require(mail, "mail_missing",404)
+                stamp = now()
+                if manual:
+                    require(mail["can_resend"] and manual["state"]==mail["state"]
+                            and manual["updated"]==mail["updated"], "mail_busy")
+                    db.execute("""UPDATE newspaper_mail_delivery SET attempts=0,manual_at=?
+                                  WHERE id=? AND email=?""",(stamp,identifier,row["email"]))
+                else:
+                    require(mail["state"]=="retry" and mail["next_try"]<=stamp, "mail_busy")
+                db.execute("""UPDATE newspaper_mail_delivery SET state='sending',updated=?,next_try=0
+                              WHERE id=? AND email=?""",(stamp,identifier,row["email"]))
+            self.busy.add(identifier)
+        try:
+            self.api["deliver_newspaper"](self.site,db,row["email"],identifier,paid=True)
+            return self.mail_status(db,row)
+        finally:
+            with self.lock:
+                self.busy.discard(identifier)
+
+    def retry_mail(self):
+        with closing(self.site.connect()) as db:
+            while not self.stop.is_set():
+                try:
+                    jobs = db.execute("""SELECT m.id FROM newspaper_mail_delivery m JOIN sales s
+                                      ON s.id=m.id AND s.email=m.email
+                                      WHERE m.state='retry' AND m.next_try<=? AND s.shop=? AND s.mode=?
+                                      AND s.state='delivered' AND s.product='newspaper' AND s.refund_started IS NULL
+                                      ORDER BY m.next_try LIMIT 10""",(now(),self.shop,self.mode)).fetchall()
+                    for job in jobs:
+                        if self.stop.is_set():
+                            return
+                        try:
+                            self.send_again(db,job["id"])
+                        except PaymentError:
+                            pass  # Concurrent refund, delivery or reconciliation.
+                except sqlite3.Error:
+                    db.rollback()
+                    print("Mail queue unavailable", file=sys.stderr, flush=True)
+                self.stop.wait(2)
 
     def accepted_offer(self, db, email, identifier):
         row = self.get(db, identifier, email)
@@ -306,11 +387,13 @@ class Payments:
         self.wake.set()
 
     def verified(self, row, obj):
+        require(isinstance(obj, dict) and isinstance(obj.get("metadata"), dict)
+                and isinstance(obj.get("recipient"), dict))
         require(isinstance(obj.get("id"), str) and ID.fullmatch(obj["id"]) and
                 (not row["provider_id"] or row["provider_id"] == obj["id"]) and
                 obj.get("amount") == money(row) and obj.get("test") is (self.mode != "live") and
-                (obj.get("metadata") or {}).get("order_id") == row["id"] and
-                str((obj.get("recipient") or {}).get("account_id")) == self.shop)
+                obj["metadata"].get("order_id") == row["id"] and
+                str(obj["recipient"].get("account_id")) == self.shop)
         status = obj.get("status")
         require(status in ("pending","succeeded","canceled"))
         if status == "succeeded":
@@ -378,15 +461,16 @@ class Payments:
         result = render(dict(data, id=identifier, html=self.api["site_templates"]()[2].decode()))
         oid, title, theme, content = self.api["validate_snapshot"](result)
         require(oid == identifier and theme == data["input"]["edition"]
+                and result.get("crossword") == data.get("crossword")
                 and len(content.encode()) <= self.api["ORDER_LIMIT"])
         if not self.refresh_payment(db, row):
             return
         with db:
             db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (owner, identifier, title, theme, now(), content))
-            db.execute("INSERT INTO newspaper_mail_delivery VALUES (?,?,'sending',?)", (owner, identifier, now()))
+            db.execute("INSERT INTO newspaper_mail_delivery(email,id,state,updated) VALUES (?,?,'sending',?)", (owner, identifier, now()))
             self.change(db, row, state="delivered", delivered=now(), payload=None, due=now(),
                         error=None, attempts=0)
-        self.api["deliver_newspaper"](self.site, db, owner, identifier)
+        self.api["deliver_newspaper"](self.site, db, owner, identifier, paid=True)
 
     def book_update(self, db, email, identifier, ready, gift_url):
         # Runs in the same transaction as the editor's publication.

@@ -122,7 +122,7 @@ async function customerOrder(page, origin, data, email, book) {
 async function openAccount(page, origin, data, email) {
   await page.goto(origin + '/account');
   if (mode) {
-    await page.getByText(client ? /Вход по приглашению/ : /Вход и регистрация по почте/).waitFor();
+    await page.getByText(client ? /Вход по приглашению/ : /При первом входе создадим бесплатный кабинет/).waitFor();
     assert.deepEqual(await page.context().cookies(), []);
   }
   await page.locator('#customer-email').fill(email);
@@ -232,7 +232,7 @@ async function main() {
     const paper = await page({width: 390, height: 844});
     if (mode === '--registration') {
       await openAccount(paper, origin, data, paperEmail);
-      await paper.getByRole('link',{name:'Смотреть примеры'}).waitFor();
+      await paper.getByRole('link',{name:'Все подарки',exact:true}).waitFor();
       assert.doesNotMatch(await paper.locator('body').innerText(),/тестов|демо[- ]?режим/i);
       assert.equal((await paper.request.post(origin + '/api/orders', {
         headers: {Origin: origin}, data:{}

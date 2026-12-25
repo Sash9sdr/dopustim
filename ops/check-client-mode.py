@@ -98,13 +98,13 @@ def next_mail(smtp, before, recipient):
     return letter
 
 
-def login(client, smtp, address, *, by_link=False, new=True, product=None):
+def login(client, smtp, address, *, by_link=False, new=True, product=None, wait=0):
     before = mailbox(smtp)
     message = {"email": address, "returnTo": "account"}
     if product:
         message["requestProduct"] = product
     ticket = client.api("/api/login/request", message)
-    assert set(ticket) == {"challenge"}
+    assert ticket.pop("signupWait",0) == wait and set(ticket) == {"challenge"}
     mail = next_mail(smtp, before, address)
     body = mail.get_content()
     code = re.search(r"Код для входа: ([0-9]{8})", body)[1]
@@ -120,9 +120,9 @@ def login(client, smtp, address, *, by_link=False, new=True, product=None):
     assert client.api("/api/session")["email"] == address
 
 
-def blocked(client, address):
+def blocked(client, address, wait=0):
     ticket = client.api("/api/login/request", {"email": address})
-    assert set(ticket) == {"challenge"} and app["KEY"].fullmatch(ticket["challenge"])
+    assert ticket.pop("signupWait",0) == wait and set(ticket) == {"challenge"} and app["KEY"].fullmatch(ticket["challenge"])
     with closing(client.site.connect()) as db:
         assert not db.execute("SELECT 1 FROM challenges WHERE id=?", (ticket["challenge"],)).fetchone()
         assert not db.execute("SELECT 1 FROM sends WHERE email=?", (address,)).fetchone()
@@ -209,14 +209,14 @@ def check_public_requests(data, smtp):
         first = Browser(site)
         login(first, smtp, READER, by_link=True, product="book")
         # A burst of public signup mail does not consume access to current accounts.
-        blocked(visitor, "new-reader@example.test")
+        blocked(visitor, "new-reader@example.test", wait=1)
         visitor.headers = {"X-Real-IP": "192.0.2.3"}
         with closing(site.connect()) as db, db:
             db.executemany("INSERT INTO public_signup_sends VALUES (?,?)",
                            [("fixture-quota", now)] * app["SIGNUP_TOTAL"])
-        blocked(visitor, "another-reader@example.test")
+        blocked(visitor, "another-reader@example.test", wait=1)
         visitor.headers = {}
-        login(visitor, smtp, OTHER, new=False)
+        login(visitor, smtp, OTHER, new=False, wait=1)
         before = mailbox(smtp)
         assert first.api(requests) == empty  # Following the link has no side effects.
         assert first.api(requests, newspaper, 403) == {"error": "requests_closed"}
@@ -383,6 +383,43 @@ def check_stage(data, smtp):
     assert len(mailbox(smtp) - initial) == 2
 
 
+def check_capacity(data, smtp):
+    with storefront(data, PUBLIC, {}) as site:
+        user = Browser(site)
+        now = int(time.time())
+        with closing(site.connect()) as db, db:
+            db.execute("INSERT INTO customers VALUES(?,?)",(OTHER, now))
+            db.executemany("INSERT INTO public_signup_sends VALUES (?,?)",
+                           [("other-network",now)]*(app["SIGNUP_TOTAL"]-1))
+        login(user,smtp,READER)
+        before = mailbox(smtp)
+        blocked(user,"next@example.test",wait=1)
+        login(Browser(site),smtp,OTHER,new=False,wait=1)
+        assert len(mailbox(smtp)-before)==1
+        with closing(site.connect()) as db, db:
+            db.execute("DELETE FROM public_signup_sends")
+            db.executemany("INSERT INTO mail_budget VALUES (?, 'signup')",[(now,)]*(app["SIGNUP_DAY"]-1))
+        blocked(user,"daily@example.test",wait=24)
+        with closing(site.connect()) as db, db:
+            db.executemany("INSERT INTO mail_budget VALUES (?, 'login')",
+                           [(now,)]*(app["LOGIN_DAY"]-app["SIGNUP_DAY"]-1))
+        assert user.api("/api/login/request",{"email":OWNER},429)=={"error":"mail_capacity"}
+        site.send_ready("newspaper",READER,str(uuid4()))  # Orders have a separate reserve.
+        with closing(site.connect()) as db, db:
+            db.executemany("INSERT INTO mail_budget VALUES (?, 'order')",
+                           [(now,)]*(app["MAIL_DAY"]-app["LOGIN_DAY"]-1))
+        try:
+            site.send_ready("newspaper",READER,str(uuid4()))
+        except OSError:
+            pass
+        else:
+            raise AssertionError("Daily budget exceeded")
+        with closing(site.connect()) as db, db:
+            db.execute("UPDATE mail_budget SET reserved=reserved-86401")
+        login(Browser(site),smtp,OWNER)
+    print("SMTP capacity, protected access, reserved notifications and rollover OK")
+
+
 def check():
     with TemporaryDirectory(prefix="dopustim-client-") as directory:
         data = Path(directory)
@@ -402,6 +439,8 @@ def check():
             check_public(data, smtp)
             check_public_requests(data, smtp)
             check_stage(data, smtp)
+            with TemporaryDirectory() as isolated:
+                check_capacity(Path(isolated), smtp)
     print("Non-demo TLS email: bounded signup, new requests blocked, old requests cancellable, separate private fulfilment OK")
 
 
