@@ -307,7 +307,8 @@ class Tests(unittest.TestCase):
         self.assertIn("трамва",result["horoscope"]["entries"][1]["text"])
         library.apply(data,nt.local_edition(data),lambda:True)
         self.assertEqual(client.request.call_count,1)
-        self.assertEqual(client.request.call_args.kwargs["timeout"],nt.HOROSCOPE_TIMEOUT)
+        self.assertEqual(client.request.call_args.kwargs["timeout"],nt.PREVIEW_FORECAST_TIMEOUT)
+        self.assertLess(nt.PREVIEW_FORECAST_TIMEOUT,nt.TEXT_PIPELINE_BUDGET)
         payload=client.request.call_args.args[1]
         self.assertNotRegex(json.dumps(payload,ensure_ascii=False),"Анна|Борис|конверт|трамва")
         other=issue(people="Мария\nСвета",hobbies="Мария — рисует акварелью",memory="Света пьёт чай.")

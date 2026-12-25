@@ -440,6 +440,8 @@ def horoscope_participants(body, finished):
 
 HOROSCOPE_TIMEOUT = 28.0
 TEXT_PIPELINE_BUDGET = 64.0
+# Private preview makes one request for all ten sample cards. The browser waits 75 s.
+PREVIEW_FORECAST_TIMEOUT = 60.0
 
 
 def forecast_payload(theme, people, newspaper=None):
@@ -490,7 +492,7 @@ class ForecastLibrary:
                 # A failed or ambiguous response is never retried on this request.
                 self.cache[theme] = (time.monotonic()+120, {})
                 samples = [{"id":k, "name":"Читатель", "facts":[fact]} for k,fact in _CARDS.items()]
-                reply = self.provider.request(CHAT_API, forecast_payload(theme, samples), timeout=HOROSCOPE_TIMEOUT)
+                reply = self.provider.request(CHAT_API, forecast_payload(theme, samples), timeout=PREVIEW_FORECAST_TIMEOUT)
                 first = reply["choices"][0]
                 if first.get("finish_reason") != "stop":
                     return result
