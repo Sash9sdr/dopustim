@@ -490,7 +490,7 @@ class ForecastLibrary:
                 # A failed or ambiguous response is never retried on this request.
                 self.cache[theme] = (time.monotonic()+120, {})
                 samples = [{"id":k, "name":"Читатель", "facts":[fact]} for k,fact in _CARDS.items()]
-                reply = self.provider.request(CHAT_API, forecast_payload(theme, samples), timeout=8)
+                reply = self.provider.request(CHAT_API, forecast_payload(theme, samples), timeout=HOROSCOPE_TIMEOUT)
                 first = reply["choices"][0]
                 if first.get("finish_reason") != "stop":
                     return result
