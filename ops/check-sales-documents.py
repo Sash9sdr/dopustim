@@ -47,7 +47,7 @@ with patch.dict(os.environ, settings, clear=True), patch.object(payments, 'YooKa
     os.environ['DOPUSTIM_APPROVED_OFFER'] = sha256(pages["/oferta"]).hexdigest()
     provider.return_value.call.return_value = {"account_id":"1527627", "status":"enabled", "test":False,
                                                 "fiscalization_enabled":True}
-    with patch.object(payments,'render'), patch.object(payments,'Payments') as mock:
+    with patch.object(payments,'Payments') as mock:
         assert payments.configure(site, app) == mock.return_value
         provider.return_value.call.assert_called_once_with("me")
 print("OK: 7 policies, preview and live isolated, missing and stale approvals rejected, provider mocked")

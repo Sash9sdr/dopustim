@@ -55,7 +55,8 @@ class Fake:
                 assert body["items"][0]["payment_mode"] == "full_payment"
             else:
                 assert endpoint == "refunds" and body["amount"] == original["amount"]
-                assert body["receipt"]["items"][0]["payment_mode"] == "full_payment"
+                closed = (data / ("close-" + original["metadata"]["order_id"])).exists()
+                assert body["receipt"]["items"][0]["payment_mode"] == ("full_payment" if closed else "full_prepayment")
             return dict(id=pid,status="succeeded",payment_id=original["id"],amount=original["amount"],
                         receipt_registration="succeeded")
         pid = endpoint.split("/")[1]
@@ -91,6 +92,32 @@ if failure:
         site.send_ready_local(product, address, identifier)
 
     site.send_ready = simulate_delivery
+
+    # Recreate an already published newspaper solely to exercise legacy mail retries.
+    import base64
+    import json
+    from threading import Thread
+
+    def legacy_delivery():
+        with closing(site.connect()) as db:
+            while not site.payments.stop.wait(0.1):
+                for marker in data.glob("legacy-*"):
+                    identifier = marker.name[7:]
+                    row = site.payments.get(db,identifier)
+                    assert row["product"] == "newspaper" and row["state"] == "processing"
+                    stamp = int(time.time())
+                    payload = dict(pages=[dict(alt="Тест",text="Тест",jpeg="/9j/2Q==")],
+                                   pdf=base64.b64encode(b"%PDF-1.4 test").decode())
+                    with db:
+                        db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",
+                                   (row["email"], identifier, "Тест", "christmas", stamp, json.dumps(payload)))
+                        db.execute("INSERT INTO newspaper_mail_delivery(email,id,state,updated) VALUES (?,?,'sending',?)",
+                                   (row["email"], identifier, stamp))
+                        site.payments.change(db,row,state="delivered",delivered=stamp,payload=None,due=stamp)
+                    app["deliver_newspaper"](site, db, row["email"], identifier, paid=True)
+                    site.payments.wake.set()
+                    return
+    Thread(target=legacy_delivery,daemon=True).start()
 site.payments.start()
 print(site.origin,flush=True)
 site.serve_forever()

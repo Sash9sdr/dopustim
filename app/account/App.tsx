@@ -151,7 +151,7 @@ const saleLabels = {
   review:'Проверяем возврат'
 };
 type Sale = {paid?:number; id:string; product:string; amount:number; created:number; state:keyof typeof saleLabels;
-  mail?:{state:string}; redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
+  gift?:string; mail?:{state:string}; redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
 
 function Payments({reload, test}: {reload:()=>void; test:boolean}) {
   const [rows, setRows] = useState<Sale[]>([]);
@@ -190,8 +190,10 @@ function Payments({reload, test}: {reload:()=>void; test:boolean}) {
     <h2>{test ? 'Тестовые платежи' : 'Платежи'}</h2>
     {rows.map(p=><article key={p.id}>
       <strong>{p.product==='book'?'Книга':'Газета'} · {p.amount.toLocaleString('ru-RU')} ₽</strong>
-      <span>{new Date(p.created*1000).toLocaleDateString('ru-RU')} · {saleLabels[p.state]}</span>
+      <span>{new Date(p.created*1000).toLocaleDateString('ru-RU')} · {p.state==='processing' && p.product==='newspaper' ? 'Оплачено, газета у редактора' : saleLabels[p.state]}</span>
       <small>Заказ {p.id} · <a className="underline" href={'/api/payments/offer/'+p.id} target="_blank" rel="noopener">Условия заказа</a></small>
+      {p.product==='newspaper' && p.paid && ['paid','processing'].includes(p.state) &&
+        <small>Спасибо! В течение 24 часов после оплаты пришлём PDF и подарочную ссылку на вашу почту.</small>}
       {p.paid && ['paid','processing'].includes(p.state) && <small>{p.product==='book'
         ? 'Срок выдачи до '+new Date((p.paid+5*86400)*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})
         : 'Срок выдачи до '+new Date((p.paid+86400)*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' мск'}</small>}
@@ -200,6 +202,7 @@ function Payments({reload, test}: {reload:()=>void; test:boolean}) {
           ? 'Письмо не отправилось. Газета уже здесь, повторно платить не нужно.'
           : 'Письмо может задержаться. Газету уже можно открыть и скачать.'}</small>}
         <a className="quiet-link open-newspaper" href={'/newspaper?order='+p.id}>Открыть газету и скачать PDF →</a>
+        {p.gift && <a className="quiet-link" href={p.gift} target="_blank" rel="noopener noreferrer">Подарочная ссылка без входа ↗</a>}
       </>}
       {p.needs_help && <a className="quiet-link" href="/contacts">Связаться с нами по заказу {p.id.slice(0,8)}</a>}
       {p.redirect && !p.needs_help && <a className="quiet-link" href={p.redirect}>Продолжить оплату →</a>}

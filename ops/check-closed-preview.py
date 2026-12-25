@@ -64,7 +64,7 @@ def check():
                 def check_closed(user):
                     for endpoint in ("orders", "book-briefs", "voice/transcribe", "photo-generations/" + uuid4().hex,
                                      "text-edit"):
-                        assert api(user, origin, "/api/" + endpoint, {}, 403) == {"error": "intake_closed"}
+                        assert api(user, origin, "/api/" + endpoint, {}, 403) ["error"] in ("intake_closed","view_access_required")
 
                 check_closed(visitor)
                 raw = api(visitor, origin, "/api/login/request", {"email": unknown})
@@ -95,20 +95,12 @@ def check():
             assert demo.synthetic_checkout and demo.polza is None and demo.videos.provider is None
             assert demo.database.name == "demo.sqlite3"
     with TemporaryDirectory(prefix="creative-preview-") as data, patch.dict(os.environ, DOPUSTIM_CREATIVE_PREVIEW="1"):
-        # Never construct a real provider or use an external mailbox in the test.
-        with patch.dict(app["SiteServer"].__init__.__globals__, Polza=lambda key: object()):
-            for host, testers in (("PUBLIC_STOREFRONT_ORIGIN", unknown),
-                                  ("PRIVATE_PREVIEW_ORIGIN", ""),
-                                  ("PRIVATE_PREVIEW_ORIGIN", "*@example.test")):
-                with patch.dict(os.environ, DOPUSTIM_PREVIEW_EMAILS=testers), IsolatedSite(
-                        0, Path(data), app[host], False) as server:
-                    assert not server.creative_preview and not server.intake_enabled
-                    assert server.polza is None and server.videos.provider is None
-            with patch.dict(os.environ, DOPUSTIM_PREVIEW_EMAILS=unknown), IsolatedSite(
-                    0, Path(data), app["PRIVATE_PREVIEW_ORIGIN"], False) as server:
-                assert server.database.name == "preview.sqlite3"
-                assert server.creative_preview and server.intake_enabled and not server.synthetic_checkout
-                assert server.videos.provider is server.polza and server.polza is not None
+        # A stale preview config must not reactivate media, transcription or forecasts.
+        for host in ("PUBLIC_STOREFRONT_ORIGIN","PRIVATE_PREVIEW_ORIGIN"):
+            with patch.dict(os.environ, DOPUSTIM_PREVIEW_EMAILS=unknown, DOPUSTIM_HOROSCOPE_POLZA="1"), IsolatedSite(
+                    0, Path(data), app[host], False) as server:
+                assert not server.creative_preview and not server.intake_enabled
+                assert server.polza is None and server.videos.provider is None
                 server.host_header = "127.0.0.1:" + str(server.server_port)
                 server.origin = origin = "http://" + server.host_header
                 server.secure = False
@@ -117,32 +109,16 @@ def check():
                 try:
                     client = build_opener(HTTPCookieProcessor(CookieJar()))
                     state = api(client, origin, "/api/session")
-                    assert state == {"email": None, "demo": False, "creativePreview": True}
+                    assert not state.get("creativePreview")
                     for path in ("/privacy", "/consent", "/newspaper", "/book"):
                         with client.open(origin + path, timeout=5) as response:
-                            assert "Polza.ai" in response.read().decode(), path
-                            assert "microphone=(self)" in response.headers["Permissions-Policy"]
-                    for endpoint in ("orders", "book-briefs", "text-edit", "voice/transcribe"):
-                        assert api(client, origin, "/api/" + endpoint, {}, 401) == {"error": "login"}
-                    with closing(server.connect()) as db, db:
-                        db.execute("INSERT INTO customers VALUES (?,?)", (known, now))
-                    api(client, origin, "/api/login/request", {"email": known})
-                    assert letters.empty()  # An existing record cannot bypass the allowlist.
-                    ticket = api(client, origin, "/api/login/request", {"email": unknown})
-                    address, code = letters.get(timeout=3)
-                    assert address == unknown
-                    assert api(client, origin, "/api/login/verify", {**ticket, "code": code}) == {"email": unknown}
-                    assert api(client, origin, "/api/session")["email"] == unknown
-                    assert api(client, origin, "/api/text-edit", {}, 403) == {"error": "terms_required"}
-                    state = api(client, origin, "/api/legal")
-                    assert api(client, origin, "/api/legal", {"action": "terms", "version": state["terms"],
-                                                               "scope": state["scope"]})["accepted"]
-                    server.preview_accounts.clear()
-                    assert api(client, origin, "/api/text-edit", {}, 401) == {"error": "login"}
+                            assert "Polza.ai" not in response.read().decode(), path
+                            assert "microphone=()" in response.headers["Permissions-Policy"]
+                    for endpoint in ("orders", "book-briefs", "text-edit", "voice/transcribe","photo-generations/dummy"):
+                        assert api(client, origin, "/api/" + endpoint, {}, 403) ["error"] in ("intake_closed","view_access_required")
                 finally:
                     server.shutdown()
                     runner.join()
-    print("Creative preview: new account by code, private tools enabled, authentication required")
     print("Closed preview: archive preserved, intake rejected, old signup denied, real AI disabled")
 
 

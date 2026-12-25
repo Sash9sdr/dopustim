@@ -10,19 +10,25 @@ const {requestMail,openQuestionnaire,fillQuestionnaire} = require('./check-guest
 const style = process.env.PAYMENT_STYLE;
 if (style) assert.ok(['christmas','soviet-new-year','hogwarts'].includes(style));
 const mailFailure = process.env.TEST_NEWSPAPER_MAIL;
+const publish = process.env.TEST_PAPER_PUBLISH==='1';
 const simulated = process.argv.includes('--simulate-sales');
 const out = resolve('.local-data/responsive-audit/payments',simulated?'sales-preview':'after');
 const wait = ms=>new Promise(done=>setTimeout(done,ms));
 async function audit(page,selector,name) {
-  if (!process.env.PAYMENT_AUDIT) return;
+  if (!process.env.PAYMENT_AUDIT || process.env.PAYMENT_AUDIT==='reader' && name!=='paper-reader') return;
   const {WIDTHS,lintState} = await import('../tools/ui-audit/lint-state.mjs');
   await fs.mkdir(out,{recursive:true});
   const scope=page.locator(selector);
   await scope.waitFor();
   const cdp=await page.context().newCDPSession(page);
-  for (const width of new Set([...WIDTHS,479,481,599,601,679,682,639,640,641,719,721,959,961])) {
+  const sizes=new Set([...WIDTHS,479,481,549,550,551,565,566,567,599,601,679,682,639,640,641,719,721,959,961]);
+  for (const width of sizes) {
     const height=width===320?568:width<600?844:1024;
     await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,screenWidth:width,screenHeight:height,mobile:false,deviceScaleFactor:1});
+    if (name==='paper-reader') {
+      await page.waitForFunction(w=>innerWidth===w && document.querySelector('#host > div')?.offsetWidth<=w,width);
+      await page.waitForTimeout(440);
+    }
     if ([320,390,768,1440,3840].includes(width)) {
       await scope.evaluate(e=>(e.querySelector('.checkout-note')||e).scrollIntoView({block:'center',behavior:'instant'}));
     }
@@ -31,6 +37,9 @@ async function audit(page,selector,name) {
       if(document.documentElement.scrollWidth>innerWidth+1) errors.push('overflow');
       const controls=[...e.querySelectorAll('button,a,p,h2,span,strong,summary,small')].filter(el=>el.offsetWidth);
       for(const el of controls){
+        // The flipbook exposes a clipped 1px transcript solely for screen readers.
+        const transcript=el.closest('#host figure')?.parentElement;
+        if (transcript?.offsetWidth===1 && getComputedStyle(transcript).clip==='rect(0px, 0px, 0px, 0px)') continue;
         const r=el.getBoundingClientRect();
         if(r.left < -2||r.right>innerWidth+2||el.scrollWidth>el.clientWidth+3 && el.clientWidth) errors.push(el.outerHTML.slice(0,80));
       }
@@ -90,11 +99,13 @@ async function run(browser,origin,data,book){
   }
   await page.locator('#account-accept-terms').click();
   await page.locator(selector+'-form').waitFor();
+  const originals=[];
   let uploads=0;
   await fillQuestionnaire(page,book,style && !book ? async field=>{
     if (uploads>=2) return;
     const {illustration}=require('./check-photo-layout.cjs');
     const file=uploads ? await illustration(page,1700,440,true) : await illustration(page,810,1440,false);
+    originals.push(file.buffer);
     await field.locator('input[type=file]').setInputFiles(file);
     await field.locator('.gift-question-photo img').waitFor();
     uploads++;
@@ -157,7 +168,7 @@ async function run(browser,origin,data,book){
     for(let i=0;i<100;i++){if(await fn(await sale()))return;await wait(300);}
     throw Error('timeout '+JSON.stringify(await sale()));
   }
-  await until(p=>book?p.state==='processing':p.close_check==='succeeded');
+  await until(p=>p.state==='processing');
   assert.equal((await sale()).first_check,'succeeded');
   const destination = join(data,id+'.zip');
   const python = process.env.PYTHON || '.venv/bin/python';
@@ -173,42 +184,152 @@ async function run(browser,origin,data,book){
     'assert "не подтверждена" not in z.read("Подтверждения.txt").decode()',
     'assert all(b"example.test" not in z.read(f) for f in z.namelist())',
   ].join('\n'),destination,sent.offer,...sent.declaration]);
-  await page.locator('.orders-list a').first().waitFor();
+  if(book) await page.locator('.orders-list a').first().waitFor();
   if(!book) {
-    if (!mailFailure) await fs.access(join(data,'newspaper-delivery-'+id+'.eml'));
-    await api('admin/newspaper/resend',{id,confirm:true},404);
-    const order=await api('orders/'+id);
-    if(simulated) assert.equal(order.crossword.length,3);
-    if(style && simulated) {
-      assert.equal(order.theme,style);
-      assert.equal(sent.data.photos.length,2);
-      const puzzle=order.pages.find(pg=>pg.alt==='Кроссворд');
-      assert.ok(puzzle);
-      await notify();
-      const reader=await ctx.newPage();
-      await reader.goto(origin+'/newspaper?order='+id);
-      const [download]=await Promise.all([reader.waitForEvent('download'),reader.locator('#gift-download').click()]);
-      await fs.mkdir(out,{recursive:true});
-      const pdf=join(out,style+'.pdf');
-      await download.saveAs(pdf);
-      assert.equal(await fs.readFile(pdf,'base64'),order.pdf);
-      const text=execFileSync(python,['-B','-c',
-        'import sys,pypdf; print(pypdf.PdfReader(sys.argv[1]).pages[int(sys.argv[2])].extract_text())',
-        pdf,String(order.pages.indexOf(puzzle))],{encoding:'utf8'}).replace(/\s/g,'').toLowerCase().replaceAll('ё','е');
-      for(const row of order.crossword) {
-        assert.ok(text.includes(row.clue.replace(/\s/g,'').toLowerCase()));
-        assert.ok(!text.includes(row.answer.toLowerCase().replaceAll('ё','е')));
-      }
-      assert.equal((await api('orders/'+id)).pdf,order.pdf);
-      await reader.locator('#gift-read').click();
-      await reader.locator('#gift-crossword-play').click();
-      await reader.locator('#gift-crossword-dialog').waitFor();
-      await reader.locator('#gift-crossword-close').click();
-      await reader.close();
+    await notify();
+    assert.equal((await api('orders')).orders.length,0);
+    await api('orders/'+id,undefined,404);
+    assert.equal((await sale()).close_check,null);
+    assert.equal((await sale()).delivered,null);
+    assert.equal((await sale()).mail,undefined);
+    assert(!(await fs.readdir(data)).some(f=>f.startsWith('newspaper-delivery-')||f.startsWith('close-')));
+    for (const endpoint of ['newspapers','newspaper/brief','newspaper/source','newspaper/publish','newspaper/revoke','newspaper/resend']) {
+      await api('admin/'+endpoint,{id,position:0},404);
     }
-    assert.ok(JSON.stringify(order).includes('JVBER'));
+    await page.reload();
+    await page.getByText('Спасибо! В течение 24 часов',{exact:false}).waitFor();
+    await page.getByText('газета у редактора',{exact:false}).waitFor();
+    assert.equal(await page.locator('.open-newspaper').count(),0);
+    const deadline=new Date(((await sale()).paid+86400)*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+    assert.ok((await page.locator('.payments').innerText()).includes(deadline));
+    await audit(page,'.payments','gift-processing');
   }
   await ctx.addCookies([{name:'dopustim_admin',value:'x'.repeat(43),url:origin}]);
+  if(!book) {
+    const briefPath='admin/newspaper/brief';
+    const queue=await api('admin/newspapers',{query:id});
+    assert.equal(queue.items.length,1);
+    assert.equal(queue.items[0].email,email);
+    await api(briefPath,{id},403,{Origin:'https://example.test'});
+    await api(briefPath,{id:require('node:crypto').randomUUID()},404);
+    await api('admin/newspaper/source',{id,position:-1},404);
+    const brief=await api(briefPath,{id});
+    assert.deepEqual(brief.input,sent.data.input);
+    assert.deepEqual(brief.pairs,sent.data.pairs||[]);
+    if(simulated) assert.equal(brief.pairs[0].answer,'Ёлка');
+    assert.equal(brief.photos.length,originals.length);
+    await page.goto(origin+'/admin');
+    await page.locator('#stats-newspapers h3').waitFor();
+    await page.locator('#nav-papers').click();
+    await page.locator('#paper-query').fill('nobody@example.test');
+    await page.locator('#paper-search button').first().click();
+    await page.locator('#paper-empty').waitFor();
+    await page.locator('#paper-reset').click();
+    await page.locator('#paper-list button').first().waitFor();
+    await audit(page,'#paper-queue','paper-queue');
+    await page.locator('#paper-list button').first().click();
+    await page.locator('#paper-heading').waitFor();
+    for(const [i,raw] of originals.entries()){
+      const card=page.locator('#paper-photos figure').nth(i);
+      await card.getByText('Скачать оригинал').waitFor();
+      assert.equal(brief.photos[i].question,sent.data.photos[i].question);
+      await card.locator('img').evaluate(img=>img.decode());
+      const [copy]=await Promise.all([page.waitForEvent('download'),card.locator('button').click()]);
+      assert.deepEqual(await fs.readFile(await copy.path()),raw);
+    }
+    const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#paper-detail').getByText('Скачать анкету',{exact:false}).click()]);
+    const txt=await fs.readFile(await download.path(),'utf8');
+    for (const value of Object.values(brief.input.answers)) assert.ok(txt.includes(value));
+    for (const pair of brief.pairs) assert.ok(txt.includes(pair.clue)&&txt.includes(pair.answer));
+    if(process.env.PAYMENT_AUDIT) {
+      for(const width of [1440,390]) {
+        await page.setViewportSize({width,height:844});
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await page.waitForFunction(w=>window.innerWidth===w && document.documentElement.scrollWidth===w,width);
+        const snapshot=await page.screenshot({path:join(out,'paper-full-'+width+'.png'),fullPage:true});
+        assert.equal(snapshot.readUInt32BE(16),width);
+      }
+    }
+    await audit(page,'#paper-detail','paper-detail');
+    if (publish) {
+      const fixture=await ctx.newPage();
+      await fixture.setContent('<style>@page{size:A4;margin:0}section{break-before:page;height:90vh;padding:1cm;font:42px Georgia;color:#372416;background:#f9f1dc}</style>'+
+        [1,2,3,4].map(n=>'<section>Подарочная газета · '+n+'<hr>Зимние истории</section>').join(''));
+      const pdf=await fixture.pdf({preferCSSPageSize:true,printBackground:true});
+      await fixture.close();
+      const upload=page.locator('#paper-pdf');
+      await upload.setInputFiles({name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('x')});
+      await page.getByText('Не удалось открыть PDF',{exact:false}).waitFor();
+      await upload.setInputFiles({name:'newspaper.pdf',mimeType:'application/pdf',buffer:pdf});
+      const send=page.locator('#paper-send');
+      await send.waitFor();
+      await page.locator('#paper-preview button').last().click();
+      await page.getByText('2 / 4',{exact:true}).waitFor();
+      await audit(page,'#paper-publish','paper-publish');
+      page.once('dialog',d=>d.dismiss());
+      await send.click();
+      assert.equal((await sale()).state,'processing');
+      await api('admin/newspaper/publish',{id,confirm:true,pdf:'invalid',pages:[]},400);
+      await api('admin/newspaper/publish',{id,confirm:true,email:'other@example.test'},400);
+      page.once('dialog',d=>d.accept());
+      const response=page.waitForResponse(r=>r.url().endsWith('/api/admin/newspaper/publish'));
+      await send.click();
+      const result=await response;
+      assert.equal(result.status(),200,await result.text());
+      const posted=result.request().postDataJSON();
+      await api('admin/newspaper/publish',posted,404);
+      await page.getByText('Газета выдана').waitFor();
+      await until(p=>p.close_check==='succeeded');
+      const issue=await api('orders/'+id);
+      assert.equal(issue.pdf,pdf.toString('base64'));
+      assert.equal(issue.pages.length,4);
+      const gift=(await sale()).gift;
+      assert.ok(gift.startsWith(origin+'/gift#'));
+      const token=new URL(gift).hash.slice(1);
+      const guest=await browser.newContext({viewport:{width:390,height:844}});
+      const visitor=await guest.newPage();
+      visitor.on('pageerror',err=>errors.push(err.message));
+      await guest.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+      const pageResponse=visitor.waitForResponse(r=>r.url().endsWith('/api/gift'));
+      await visitor.goto(gift);
+      const guestIssue=await (await pageResponse).json();
+      assert.deepEqual(Object.keys(guestIssue),['pages']);
+      assert.deepEqual(guestIssue.pages,issue.pages.map(({jpeg,alt})=>({jpeg,alt})));
+      assert.notEqual((await guest.request.get(origin+'/api/orders/'+id)).status(),200);
+      await api('gift',{token:id},404);
+      await api('gift',{token:token.slice(0,-1)+(token.endsWith('f')?'0':'f')},404);
+      await visitor.locator('#forward:enabled').waitFor({timeout:8000});
+      await visitor.waitForTimeout(650);
+      const number=await visitor.locator('#number').innerText();
+      await visitor.locator('#forward').click();
+      await visitor.waitForFunction(old=>document.getElementById('number').innerText!==old,number,{timeout:5000});
+      await visitor.locator('#zoom').click();
+      await visitor.locator('#pages img').first().waitFor();
+      await visitor.locator('#zoom').click();
+      await visitor.waitForTimeout(650);
+      await audit(visitor,'main','paper-reader');
+      await guest.close();
+      if(!mailFailure){
+        execFileSync(python,['-c',[
+          'from email import policy, message_from_binary_file',
+          'import sys, hashlib',
+          'msg=message_from_binary_file(open(sys.argv[1],"rb"),policy=policy.default)',
+          'files=list(msg.iter_attachments())',
+          'assert len(files)==1 and hashlib.sha256(files[0].get_payload(decode=True)).hexdigest()==sys.argv[2]',
+          'assert sys.argv[3] in msg.get_body(("plain",)).get_content() and sys.argv[3] in msg.get_body(("html",)).get_content()',
+          'assert msg["To"]==sys.argv[4]'
+        ].join('\n'),join(data,'newspaper-delivery-'+id+'.eml'),require('node:crypto').createHash('sha256').update(pdf).digest('hex'),gift,email]);
+      }
+      console.log('verified guest reader and publish',style,mailFailure||'including PDF attachment');
+      await page.goto(origin+'/account');
+    } else await page.locator('#paper-back').click();
+    if (mailFailure && !publish) {
+      // Only the offline fixture seeds a historical delivery for retry regression.
+      await fs.writeFile(join(data,'legacy-'+id),'');
+      await until(p=>p.close_check==='succeeded');
+      await page.goto(origin+'/account');
+    }
+  }
   if(book){
     const brief=await api('book-briefs/'+id);
     for(const field of ['volume','character','hobbies','parents','siblings','likes','motivation']){
@@ -219,20 +340,22 @@ async function run(browser,origin,data,book){
     await api('admin/book/update',{email,id,status:'ready',version:0,gift_url:'https://gift.example.test/book',pdf:Buffer.from('%PDF-1.4 test').toString('base64')});
     await until(p=>p.close_check==='succeeded');
   }
-  await notify();
-  await page.reload();
-  await page.getByText('Чек полного расчёта оформлен').waitFor();
-  await audit(page,'.payments',book?'book-ready':'gift-ready');
-  if (!book) {
-    const link=page.locator('.payments a[href="/newspaper?order='+id+'"]');
-    await link.waitFor();
-    if (mailFailure==='failed') await page.getByText('Письмо не отправилось.',{exact:false}).waitFor();
-    if (mailFailure==='uncertain') await page.getByText('Письмо может задержаться.',{exact:false}).waitFor();
-    if (mailFailure) {
-      await link.click();
-      await page.waitForURL(origin+'/newspaper?order='+id);
-      const [copy]=await Promise.all([page.waitForEvent('download'),page.locator('#gift-download').click()]);
-      assert.equal(await fs.readFile(await copy.path(),'base64'),(await api('orders/'+id)).pdf);
+  if(book || mailFailure || publish) {
+    await notify();
+    await page.reload();
+    await page.getByText('Чек полного расчёта оформлен').waitFor();
+    await audit(page,'.payments',book?'book-ready':'gift-ready');
+    if (!book) {
+      const link=page.locator('.payments a[href="/newspaper?order='+id+'"]');
+      await link.waitFor();
+      if (mailFailure==='failed') await page.getByText('Письмо не отправилось.',{exact:false}).waitFor();
+      if (mailFailure==='uncertain') await page.getByText('Письмо может задержаться.',{exact:false}).waitFor();
+      if (mailFailure || publish) {
+        await link.click();
+        await page.waitForURL(origin+'/newspaper?order='+id);
+        const [copy]=await Promise.all([page.waitForEvent('download'),page.locator('#gift-download').click()]);
+        assert.equal(await fs.readFile(await copy.path(),'base64'),(await api('orders/'+id)).pdf);
+      }
     }
   }
   await page.goto(origin+'/admin');
@@ -257,10 +380,10 @@ async function run(browser,origin,data,book){
     await api(endpoint,body,403,{Origin:'https://example.test'});
     await api(endpoint,{...body,confirm:false},400);
     page.once('dialog',d=>d.dismiss());
-    await status.getByRole('button').click();
+    await status.getByRole('button',{name:'Отправить письмо ещё раз'}).click();
     assert.equal(await attempts(),initial);
     page.once('dialog',d=>d.accept());
-    await status.getByRole('button').click();
+    await status.getByRole('button',{name:'Отправить письмо ещё раз'}).click();
     await status.getByText('Чтобы отправить ещё раз',{exact:false}).waitFor();
     await api(endpoint,body,409);
     await notify();
@@ -273,11 +396,47 @@ async function run(browser,origin,data,book){
     assert.ok(sentMail.includes('To: '+email));
     console.log('mail',mailFailure,'attempts before manual resend:',initial,'one saved order, one sale, authenticated resend OK');
   }
+  if(publish && !book){
+    const token=new URL((await sale()).gift).hash.slice(1);
+    page.once('dialog',d=>d.accept());
+    await page.getByRole('button',{name:'Отключить подарочную ссылку'}).click();
+    await page.getByRole('button',{name:'Отключить подарочную ссылку'}).waitFor({state:'hidden'});
+    await api('gift',{token},404);
+    assert.ok((await api('orders/'+id)).pdf);
+  }
   await api('admin/refund',{id,confirm:id,amount:1},409);
   page.once('dialog',d=>d.accept());
-  await page.locator('#sales-list').getByRole('button',{name:/Вернуть/}).click();
+  await page.locator('#sales-list article').filter({hasText:id}).getByRole('button',{name:/Вернуть/}).click();
   await until(p=>p.state==='refunded'&&p.refund_check==='succeeded');
   await api('admin/refund',{id,confirm:id,amount:same.amount},409);
+  if(!book){
+    assert.equal((await api('admin/newspapers',{})).items.length,0);
+    await api('admin/newspaper/brief',{id},404);
+  }
+  if (!book && !mailFailure) {
+    // No issue created for an unpaid order. Check that participant slots and original spellings survive.
+    const extra={...sent,id:require('node:crypto').randomUUID(),data:{input:{
+      subject:'group',occasionType:'new-year',edition:'christmas',summarySlots:{hobbies:[1]},
+      answers:{occasion:'Новый год',people:'Анна\nАнна',name:'Вымышленная семья',hobbies:'Анна — акварель',
+               wish:'<img src=x onerror=alert(1)>',sender:'Редакция'}},photos:[]}};
+    await api('payments',{...extra,data:{...extra.data,photos:[{format:'png',content:'JVBERg==',question:'name'}]}},400);
+    if(sent.data.pairs) await api('payments',{...extra,data:{...sent.data,pairs:[...sent.data.pairs].reverse()}},400);
+    const queued=await api('payments',extra);
+    const nextPid=new URL(queued.redirect).pathname.slice(1);
+    await api('admin/newspaper/brief',{id:extra.id},404);
+    await fs.writeFile(join(data,'payok-'+nextPid),'');
+    await api('payments/notifications',{event:'payment.succeeded',object:{id:nextPid}},200,{});
+    await until(async()=> (await api('payments')).payments.find(p=>p.id===extra.id)?.state==='processing');
+    const second=await api('admin/newspaper/brief',{id:extra.id});
+    assert.deepEqual(second.input,extra.data.input);
+    assert.deepEqual(second.photos,[]);
+    assert.deepEqual(second.pairs,[]);
+    await page.locator('#nav-papers').click();
+    await page.locator('#paper-list button').filter({hasText:extra.id}).click();
+    await page.getByText('Анна — акварель',{exact:true}).waitFor();
+    assert.equal(await page.locator('#paper-photos img').count(),0);
+    assert.ok((await page.locator('#paper-detail').innerText()).includes(extra.data.input.answers.wish));
+  }
   const cancel=await api('payments',{...sent,id:require('node:crypto').randomUUID()});
   const canceledId=new URL(cancel.redirect).pathname.slice(1);
   await fs.writeFile(join(data,'cancel-'+canceledId),'');

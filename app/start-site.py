@@ -34,8 +34,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from zoneinfo import ZoneInfo
 from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
-from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, Polza, VideoError, VideoQueue
-from newspaper_text import TextEditError, ForecastLibrary, local_edition
+from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, VideoError, VideoQueue
+from newspaper_text import TextEditError, local_edition
 
 
 SITE = Path(__file__).with_name("newspaper-archive.html")
@@ -198,6 +198,10 @@ CREATE TABLE IF NOT EXISTS newspaper_mail_delivery (
     PRIMARY KEY (email,id),
     FOREIGN KEY (email,id) REFERENCES orders(email,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS newspaper_gifts (
+    email TEXT NOT NULL, id TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (email,id), FOREIGN KEY (email,id) REFERENCES orders(email,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS book_briefs (
     email TEXT NOT NULL REFERENCES customers(email), id TEXT NOT NULL, hero TEXT NOT NULL,
     created INTEGER NOT NULL, answers TEXT NOT NULL, PRIMARY KEY (email,id)
@@ -325,7 +329,7 @@ def book_upload(value, limit, error):
     return content
 
 
-def book_source_files(files):
+def book_source_files(files, *, limit=BOOK_SOURCE_LIMIT):
     if not isinstance(files, list) or len(files) > BOOK_SOURCE_COUNT:
         raise RequestError(400, "book_files")
     prepared = []
@@ -337,7 +341,7 @@ def book_source_files(files):
             name.encode("utf-8")
         except UnicodeError:
             raise RequestError(400, "book_files") from None
-        content = book_upload(entry.get("content"), BOOK_SOURCE_LIMIT, "book_files")
+        content = book_upload(entry.get("content"), limit, "book_files")
         mime = next((kind for kind, signature in BOOK_SOURCE_TYPES.items() if content.startswith(signature)), None)
         if mime is None and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
             mime = "image/webp"
@@ -356,6 +360,22 @@ def book_source_files(files):
             raise RequestError(400, "book_files")
         prepared.append((name, mime, content))
     return prepared
+
+
+def paper_source(photo, index):
+    if not isinstance(photo, dict) or not isinstance(photo.get("question"), str) or len(photo["question"]) > 60:
+        raise RequestError(400, "paper_photo")
+    if set(photo) == {"question", "jpeg"}:  # Older checkout clients sent only a JPEG preview.
+        suffix, content = "jpg", photo["jpeg"]
+    elif set(photo) == {"question", "format", "content"} and photo["format"] in ("jpeg","jpg","png","webp"):
+        suffix, content = photo["format"], photo["content"]
+    else:
+        raise RequestError(400, "paper_photo")
+    try:
+        return book_source_files([dict(name=f"photo-{index+1}.{suffix}", content=content)],
+                                 limit=25*1024*1024)[0]
+    except RequestError:
+        raise RequestError(400, "paper_photo") from None
 
 
 def scan_book_sources(socket_path, files):
@@ -471,6 +491,7 @@ def site_templates(selling=False, *, creative=False):
     customer, page = extract_template(page, b"customer-account-template")
     marker = b"<!-- customer-account-body -->"
     customer = customer.replace(marker, marker + draft_tools)
+    _, page = extract_template(page, b"gift-reader-template")
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
@@ -920,11 +941,9 @@ class SiteServer(ThreadingHTTPServer):
                                   if self.public_site and STOREFRONT_ACCESS is not None else None)
         public_open = self.public_site and not client_settings
         self.public_registration = public_open and os.environ.get("DOPUSTIM_PUBLIC_REGISTRATION", "1") == "1"
-        self.creative_preview = (
-            self.preview_host and not client_site and bool(self.preview_accounts) and
-            os.environ.get("DOPUSTIM_CREATIVE_PREVIEW") == "1" and
-            bool(os.environ.get("POLZA_API_KEY", "").strip())
-        )
+        # Manual production. Never read old provider credentials, even on the preview host.
+        self.polza = None
+        self.creative_preview = False
         self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
         # Keep customer records, passkeys, login challenges and queued AI jobs isolated.
         self.database = data / ("demo.sqlite3" if demo else "client.sqlite3" if client_site else
@@ -957,9 +976,6 @@ class SiteServer(ThreadingHTTPServer):
             db.execute("CREATE INDEX IF NOT EXISTS mail_due ON newspaper_mail_delivery(state,next_try)")
             db.execute("INSERT OR IGNORE INTO settings VALUES ('login_key',?)", (secrets.token_hex(32),))
             self.login_key = bytes.fromhex(db.execute("SELECT value FROM settings WHERE name='login_key'").fetchone()[0])
-        self.polza = Polza(os.environ["POLZA_API_KEY"].strip()) if self.creative_preview else None
-        self.forecasts = (ForecastLibrary(self.polza) if self.creative_preview
-                          and os.getenv("DOPUSTIM_HOROSCOPE_POLZA") == "1" else None)
         self.mail_lock = threading.Lock()
         self.next_mail = 0.
         self.login_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="login")
@@ -1045,10 +1061,7 @@ class SiteServer(ThreadingHTTPServer):
 
     def prepare_edition(self, body, *, reserve=None, reserve_horoscope=None):
         # Keep the entire manuscript local, including private preview.
-        result = local_edition(body, demo=self.demo)
-        if self.forecasts is not None:
-            return self.forecasts.apply(body, result, reserve_horoscope)
-        return result
+        return local_edition(body, demo=self.demo)
 
     def server_close(self):
         if self.payments:
@@ -1112,8 +1125,20 @@ class SiteServer(ThreadingHTTPServer):
         finally:
             smtp.close()
 
+    def gift_url(self, identifier):
+        # The fragment stays out of HTTP request URLs and referrers.
+        return f"{self.origin}/gift#{identifier}.{self.proof('newspaper-gift-v1',identifier)}"
+
     def send_ready(self, product, address, identifier):
-        # Only an authenticated deep link. No gift token, file, name or questionnaire.
+        pdf = gift_url = None
+        if product == "newspaper":
+            with closing(self.connect()) as db:
+                row = db.execute("""SELECT g.revoked,g.expires,o.content FROM newspaper_gifts g
+                    JOIN orders o USING(email,id) WHERE g.email=? AND g.id=?""",(address,identifier)).fetchone()
+                if row and row["expires"] > int(time.time()):
+                    pdf = base64.b64decode(json.loads(row["content"])["pdf"])
+                    if not row["revoked"]:
+                        gift_url = self.gift_url(identifier)
         item = {"newspaper": "газета", "book": "книга"}[product]
         subject = f"Ваша подарочная {item} готова"
         message = EmailMessage()
@@ -1124,12 +1149,21 @@ class SiteServer(ThreadingHTTPServer):
         message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
         order_url = f"{self.origin}/{product}?order={identifier}"
         hint = "Войдите с этой почтой, чтобы открыть заказ и скачать PDF."
-        message.set_content(f"{subject}.\n\nЛичный кабинет: {order_url}\n{hint}\n")
+        extra = html_extra = ""
+        if pdf:
+            hint = "Оригинал PDF для печати во вложении. В кабинете есть ещё одна копия."
+        if gift_url:
+            warning = "Перешлите получателю только подарочную ссылку. Её откроет любой, у кого она есть."
+            extra = f"Подарочная газета: {gift_url}\n{warning}\n\n"
+            html_extra = f'<p><a href="{escape(gift_url,quote=True)}">Листать подарочную газету</a></p><p>{warning}</p>'
+        message.set_content(f"{subject}.\n\n{extra}Личный кабинет: {order_url}\n{hint}\n")
         message.add_alternative(f"""<html lang="ru"><body>
-          <h1>{subject}</h1>
+          <h1>{subject}</h1>{html_extra}
           <p><a href="{escape(order_url, quote=True)}">Открыть заказ в личном кабинете</a></p>
           <p>{hint}</p>
         </body></html>""", subtype="html")
+        if pdf:
+            message.add_attachment(pdf,maintype="application",subtype="pdf",filename="newspaper.pdf")
         if self.demo:
             (self.inbox.parent / f"{product}-delivery-{identifier}.eml").write_bytes(message.as_bytes())
         else:
@@ -1744,6 +1778,12 @@ class Handler(BaseHTTPRequestHandler):
         counts = {"newspapers": {"saved": 0}, "books": dict.fromkeys(BOOK_STATUSES, 0)}
         for row in rows:
             counts[row["product"]][row["status"]] = row["count"]
+        if self.server.payments:
+            sales = self.server.payments
+            counts["newspapers"]["processing"] = db.execute(
+                """SELECT count(*) FROM sales WHERE shop=? AND mode=? AND product='newspaper'
+                   AND state='processing' AND paid>=? AND paid<?""", (sales.shop,sales.mode,start,end)
+            ).fetchone()[0]
         self.send_json(counts)
 
     def admin_book_dashboard(self, db, body):
@@ -1868,7 +1908,9 @@ class Handler(BaseHTTPRequestHandler):
                    f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:")
             markup = site_templates()[3 if active else 4].replace(b"ADMIN_NONCE", nonce.encode())
             if active and self.server.payments:
+                csp = csp.replace("script-src ", "script-src 'strict-dynamic' ") + "; worker-src 'self'; font-src blob: data:"
                 markup = markup.replace(b'id="sales" hidden', b'id="sales"')
+                markup = markup.replace(b'id="nav-papers" hidden', b'id="nav-papers"')
             if not active:
                 mode = b"login" if keys.has_key(db) else b"setup" if keys.can_bootstrap(db, self.account(db)) else b"locked"
                 markup = markup.replace(b"ADMIN_ACCESS_MODE", mode)
@@ -1896,6 +1938,37 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
+        if self.server.payments and method == "POST" and path == "/api/admin/newspaper/publish":
+            with self.upload_slot():
+                self.send_json(self.payment_action(self.server.payments.publish_paper, db,
+                                                   self.body(ORDER_LIMIT), self.reserve_order_space))
+            return
+        if self.server.payments and method == "POST" and path == "/api/admin/newspaper/revoke":
+            self.send_json(self.payment_action(self.server.payments.revoke_gift,db,self.body()))
+            return
+        if self.server.payments and method == "POST" and path in (
+                "/api/admin/newspapers", "/api/admin/newspaper/brief", "/api/admin/newspaper/source"):
+            body = self.body()
+            sales = self.server.payments
+            if path == "/api/admin/newspapers":
+                self.send_json(self.payment_action(sales.paper_queue, db, body))
+                return
+            with self.upload_slot():
+                row, data = self.payment_action(sales.paper_materials, db, body)
+                if path.endswith("/source"):
+                    i = body.get("position")
+                    if type(i) is not int or not 0 <= i < len(data["photos"]):
+                        raise RequestError(404, "admin_record")
+                    name, mime, content = paper_source(data["photos"][i], i)
+                    scan_book_sources(self.server.clamd_socket, [(name,mime,content)])
+                    self.reply_book_file(content, mime, name)
+                    return
+                photos = [dict(question=f["question"], position=i, format=f.get("format","jpg"))
+                          for i,f in enumerate(data["photos"])]
+                self.send_json(dict(id=row["id"], email=row["email"], paid=row["paid"],
+                                    input=data["input"], photos=photos,
+                                    pairs=data.get("pairs", data.get("crossword", []))))
+            return
         if self.server.payments and method == "POST" and path == "/api/admin/newspaper/resend":
             self.send_json(self.payment_action(self.server.payments.resend, db, self.body()))
             return
@@ -2162,6 +2235,34 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path in ("/books", "/books/"):
             self.reply(200, self.storefront_page(site_templates()[1], "/books"), "text/html; charset=utf-8")
+            return
+        if method == "GET" and path == "/gift":
+            nonce = secrets.token_urlsafe(24)
+            markup = extract_template(SITE.read_bytes(),b"gift-reader-template")[0]
+            self.reply(200, full_page(markup,b"<!-- gift-reader-body -->").replace(b"GIFT_NONCE",nonce.encode()),
+                       "text/html; charset=utf-8", headers=(("X-Robots-Tag","noindex, nofollow, noarchive"),
+                       ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+                        f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self' data: blob:")))
+            return
+        if method == "POST" and path == "/api/gift":
+            if self.headers.get("Origin") != self.server.origin:
+                raise RequestError(403,"origin")
+            token = self.body().get("token")
+            if not isinstance(token,str) or not re.fullmatch(r"[a-f0-9-]{36}\.[a-f0-9]{64}",token):
+                raise RequestError(404,"missing")
+            identifier, signature = token.split(".")
+            if not hmac.compare_digest(self.server.proof("newspaper-gift-v1",identifier),signature):
+                raise RequestError(404,"missing")
+            with closing(self.server.connect()) as db, self.upload_slot():
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sales'").fetchone():
+                    raise RequestError(404,"missing")
+                row = db.execute("""SELECT o.content FROM newspaper_gifts g JOIN orders o USING(email,id)
+                    JOIN sales s USING(email,id) WHERE g.id=? AND g.revoked=0 AND g.expires>?
+                    AND s.state='delivered' AND s.refund_started IS NULL""",(identifier,int(time.time()))).fetchone()
+                if not row:
+                    raise RequestError(404,"missing")
+                pages = json.loads(row["content"])["pages"]
+                self.send_json({"pages":[dict(jpeg=page["jpeg"],alt=page["alt"]) for page in pages]})
             return
         if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
             headers = (("X-Robots-Tag", "noindex, nofollow"),) if "order" in parse_qs(url.query, keep_blank_values=True) else ()

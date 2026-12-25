@@ -74,10 +74,16 @@ def main():
                 assert url == "fixture"
                 return (data / "test.mp4").read_bytes()
 
-        app["SiteServer"].__init__.__globals__["Polza"] = lambda _: LocalVideo()
+        # Legacy interactive reader remains testable only with a local synthetic adapter.
+        from newspaper_video import VideoQueue
+        app["SiteServer"].__init__.__globals__["VideoQueue"] = lambda connect,_,limit: VideoQueue(connect,LocalVideo(),limit)
 
     class FixtureServer(app["SiteServer"]):
         synthetic_checkout = not creative  # Offline fixture only, no production override.
+
+        def __init__(self,*args,**kwargs):
+            super().__init__(*args,**kwargs)
+            self.creative_preview=creative
 
         def prepare_edition(self, body, *, reserve, reserve_horoscope):
             if creative:

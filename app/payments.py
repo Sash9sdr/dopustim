@@ -5,15 +5,14 @@ from hashlib import sha256
 from http.client import HTTPSConnection, HTTPException
 import json
 import os
-from pathlib import Path
 import re
-import shutil
 import sqlite3
-import subprocess
 import sys
 import threading
 import time
 from urllib.parse import urlsplit
+
+from newspaper_text import questionnaire_input, EDITORIAL_VOICES, QUESTION_LIMITS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sales (
@@ -99,24 +98,6 @@ class YooKassa:
                 raise PaymentError() from None
 
 
-def renderer():
-    executable = shutil.which(os.environ.get("DOPUSTIM_NODE", "node"))
-    require(executable, "render_unavailable", 503)
-    return [executable, str(Path(__file__).with_name("paid-render.cjs"))]
-
-
-def render(data=None):
-    # No SMTP, API keys, inherited auth agents or remote content in the renderer.
-    env = {k: os.environ[k] for k in ("PATH", "NODE_PATH", "PLAYWRIGHT_BROWSERS_PATH",
-                                      "DOPUSTIM_CHROMIUM", "TMPDIR", "HOME") if k in os.environ}
-    try:
-        job = subprocess.run(renderer(), input=json.dumps(data, ensure_ascii=False).encode(),
-                             capture_output=True, timeout=100, env=env, check=True)
-        return json.loads(job.stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        raise PaymentError("render_unavailable") from None
-
-
 def configure(site, api):
     mode = os.getenv("DOPUSTIM_PAYMENT_MODE", "off")
     if mode == "off" or site.demo:
@@ -148,7 +129,6 @@ def configure(site, api):
                 and merchant.get("status") == "enabled", "wrong_store")
         require(merchant.get("fiscalization_enabled") or (merchant.get("fiscalization") or {}).get("enabled"),
                 "receipts_disabled")
-        render()
     return Payments(site, api, mode, shop, vat, subjects, provider, enabled)
 
 
@@ -202,27 +182,38 @@ class Payments:
             require(all(set(item) == {"name", "content"} for item in data["files"]), "book_files", 400)
             data = {"answers": answers, "files": data["files"]}
         else:
-            require(set(data) in ({"input","photos"}, {"input","photos","crossword"}) and isinstance(data["input"], dict)
+            require({"input","photos"} <= data.keys() <= {"input","photos","crossword","pairs"} and isinstance(data["input"], dict)
                     and isinstance(data["photos"], list) and len(data["photos"]) <= 6, "order", 400)
             info = data["input"]
             require({"subject","occasionType","answers","edition"} <= set(info) <=
                     {"subject","occasionType","answers","edition","summarySlots"} and
                     len(json.dumps(info).encode()) <= 256 * 1024, "order", 400)
+            require(isinstance(info["edition"], str) and info["edition"] in EDITORIAL_VOICES, "order", 400)
+            questionnaire_input(info)  # Validate the manuscript without generating any copy.
+            slots = info.get("summarySlots", {})
+            require(isinstance(slots, dict) and slots.keys() <= {"hobbies","milestones","sayings","habits"},
+                    "order", 400)
+            for key, positions in slots.items():
+                require(key in info["answers"] and isinstance(positions, list) and len(positions) <= 10
+                        and all(type(i) is int and 0 <= i < len(info["answers"].get("people","").splitlines())
+                                for i in positions) and positions == sorted(set(positions)), "order", 400)
             if "crossword" in data:
                 api["checked_crossword"](data["crossword"])
-            edited = api["local_edition"](info)
-            for photo in data["photos"]:
-                require(isinstance(photo, dict) and set(photo) == {"question","jpeg"} and
-                        isinstance(photo["question"], str) and len(photo["question"]) <= 60, "order", 400)
-                api["image_or_pdf"](photo["jpeg"], b"\xff\xd8\xff", 6 * 1024 * 1024)
-            data = {**data, "edited":edited}
+            if "pairs" in data:
+                require("crossword" in data and api["make_crossword"](data["pairs"]) == data["crossword"],
+                        "crossword_input", 400)
+            require(all(isinstance(f,dict) and isinstance(f.get("question"),str)
+                        and f["question"] in QUESTION_LIMITS for f in data["photos"]), "paper_photo", 400)
+            files = [api["paper_source"](photo, index) for index, photo in enumerate(data["photos"])]
+            require(sum(len(file[2]) for file in files) <= 60*1024*1024, "paper_size", 400)
+            api["scan_book_sources"](self.site.clamd_socket, files)
         return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",",":"))
 
     def checkout(self, handler, db, email):
         require(self.enabled, "intake_closed", 403)
         declaration = handler.require_declaration(db, email)
         with handler.upload_slot():
-            body = handler.body(40 * 1024 * 1024)
+            body = handler.body(82 * 1024 * 1024)
             require(body.get("owner") == email, "account_changed")
             try:
                 json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
@@ -248,9 +239,10 @@ class Payments:
                     require(not db.execute("SELECT 1 FROM orders WHERE email=? AND id=? UNION ALL "
                                            "SELECT 1 FROM book_briefs WHERE email=? AND id=?",
                                            (email, identifier, email, identifier)).fetchone(), "payment_conflict")
-                    count, reserved = db.execute("""SELECT count(*), coalesce(sum(length(CAST(payload AS BLOB))),0)
+                    count, pending, reserved = db.execute("""SELECT count(*), count(*) FILTER (WHERE state!='processing'),
+                        coalesce(sum(length(CAST(payload AS BLOB))),0)
                         FROM sales WHERE email=? AND payload IS NOT NULL""", (email,)).fetchone()
-                    require(count < 3, "pending_limit", 429)
+                    require(pending < 3, "pending_limit", 429)
                     handler.reserve_order_space(db, email, reserved + len(payload.encode()), pending=count)
                     db.execute("INSERT OR IGNORE INTO sale_offers VALUES (?,?)", (version, offer))
                     handler.bind_declaration(db, email, product, identifier)
@@ -289,6 +281,10 @@ class Payments:
         for row in rows[:limit]:
             item = self.summary(row, not email)
             if row["product"] == "newspaper" and row["state"] == "delivered":
+                gift = db.execute("SELECT expires,revoked FROM newspaper_gifts WHERE email=? AND id=?",
+                                  (row["email"],row["id"])).fetchone()
+                if gift and not gift["revoked"] and gift["expires"] > now():
+                    item["gift"] = self.site.gift_url(row["id"])
                 delivery = self.mail_status(db, row)
                 if delivery:
                     item["mail"] = delivery if not email else {"state":delivery["state"]}
@@ -446,6 +442,11 @@ class Payments:
         return True
 
     def fulfil(self, db, row):
+        # Keep the original questionnaire, files and puzzle in the private sale.
+        # Only an actual delivery can create a customer order and a final receipt.
+        if row["product"] == "newspaper":
+            self.change(db, row, state="processing", due=None, attempts=0, error=None)
+            return
         data = json.loads(row["payload"])
         owner, identifier = row["email"], row["id"]
         if row["product"] == "book":
@@ -458,19 +459,77 @@ class Payments:
                                ((owner, identifier, i, *file) for i, file in enumerate(files)))
                 self.change(db, row, state="processing", payload=None, due=None, attempts=0, error=None)
             return
-        result = render(dict(data, id=identifier, html=self.api["site_templates"]()[2].decode()))
-        oid, title, theme, content = self.api["validate_snapshot"](result)
-        require(oid == identifier and theme == data["input"]["edition"]
-                and result.get("crossword") == data.get("crossword")
-                and len(content.encode()) <= self.api["ORDER_LIMIT"])
-        if not self.refresh_payment(db, row):
-            return
+
+    def paper_queue(self, db, body):
+        page, query = body.get("page", 0), body.get("query", "")
+        require(type(page) is int and 0 <= page <= 10000 and isinstance(query,str)
+                and len(query) <= 254, "admin_query", 400)
+        rows = db.execute("""SELECT id,email,paid FROM sales WHERE shop=? AND mode=?
+            AND product='newspaper' AND state='processing' AND payload IS NOT NULL
+            AND (instr(email,?) OR instr(id,?)) ORDER BY paid,id LIMIT 21 OFFSET ?""",
+            (self.shop,self.mode,query.strip().lower(),query.strip().lower(),page*20)).fetchall()
+        return dict(items=[dict(r) for r in rows[:20]], more=len(rows)>20)
+
+    def paper_materials(self, db, body):
+        row = self.get(db, body.get("id"))
+        require(row["product"] == "newspaper" and row["state"] == "processing"
+                and row["payload"] and not row["refund_started"], "admin_record", 404)
+        return row, json.loads(row["payload"])
+
+    def publish_paper(self, db, body, reserve):
+        require(set(body) == {"id","pdf","pages","confirm"} and body["confirm"] is True, "order", 400)
+        identifier = body["id"]
+        row, data = self.paper_materials(db, body)
+        require(row["first_check"] == "succeeded", "payment_blocked")
+        info = data["input"]
+        title = str(info["answers"].get("name") or "").strip()[:160] or "Подарочная газета"
+        snapshot = dict(id=identifier, title=title, theme=info["edition"], pdf=body["pdf"], pages=body["pages"])
+        if data.get("crossword"):
+            snapshot["crossword"] = data["crossword"]
+        del data
+        _, title, theme, content = self.api["validate_snapshot"](snapshot)
+        size = len(content.encode())
+        require(size <= self.api["ORDER_LIMIT"], "order", 400)
+        pdf = self.api["book_upload"](body["pdf"], 12*1024*1024, "book_pdf")
+        require(re.match(rb"%PDF-[12]\.\d", pdf) and pdf.rstrip().endswith(b"%%EOF"), "book_pdf", 400)
+        self.api["scan_book_sources"](self.site.clamd_socket, [("newspaper.pdf","application/pdf",pdf)])
+        with self.lock:
+            require(identifier not in self.busy, "payment_busy")
+            self.busy.add(identifier)
+        try:
+            row = self.get(db,identifier)
+            require(row["state"]=="processing" and not row["refund_started"], "payment_blocked")
+            require(self.refresh_payment(db,row), "payment_blocked")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row = self.get(db,identifier)
+                require(row["state"]=="processing" and row["payload"] and not row["refund_started"]
+                        and row["first_check"]=="succeeded", "payment_blocked")
+                owner, stamp = row["email"], now()
+                reserve(db,owner,size)
+                db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",(owner,identifier,title,theme,stamp,content))
+                db.execute("INSERT INTO newspaper_mail_delivery(email,id,state,updated) VALUES (?,?,'sending',?)",
+                           (owner,identifier,stamp))
+                # Start the 365 days at midnight following delivery, Moscow time.
+                expires = ((stamp+10800)//86400+366)*86400-10800
+                db.execute("INSERT INTO newspaper_gifts(email,id,expires) VALUES (?,?,?)",(owner,identifier,expires))
+                db.execute("""UPDATE sales SET state='delivered',delivered=?,payload=NULL,due=?,error=NULL,
+                              attempts=0 WHERE id=?""",(stamp,stamp,identifier))
+            self.api["deliver_newspaper"](self.site,db,owner,identifier,paid=True)
+            return self.mail_status(db,row)
+        finally:
+            with self.lock:
+                self.busy.discard(identifier)
+            self.wake.set()
+
+    def revoke_gift(self, db, body):
+        require(set(body)=={"id","confirm"} and body["confirm"] is True, "admin_query",400)
         with db:
-            db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (owner, identifier, title, theme, now(), content))
-            db.execute("INSERT INTO newspaper_mail_delivery(email,id,state,updated) VALUES (?,?,'sending',?)", (owner, identifier, now()))
-            self.change(db, row, state="delivered", delivered=now(), payload=None, due=now(),
-                        error=None, attempts=0)
-        self.api["deliver_newspaper"](self.site, db, owner, identifier, paid=True)
+            db.execute("BEGIN IMMEDIATE")
+            row = self.get(db, body["id"])
+            require(db.execute("UPDATE newspaper_gifts SET revoked=1 WHERE email=? AND id=?",
+                               (row["email"],row["id"])).rowcount, "admin_record",404)
+        return {}
 
     def book_update(self, db, email, identifier, ready, gift_url):
         # Runs in the same transaction as the editor's publication.
@@ -573,7 +632,7 @@ class Payments:
             attempts = row["attempts"] + 1
             manual = (code in ("payment_mismatch","manual_reconciliation") or
                       (code.startswith("provider_4") and code != "provider_429") or
-                      (code in ("internal","render_unavailable") and attempts >= 4))
+                      (code == "internal" and attempts >= 4))
             self.change(db,row,error=code,attempts=attempts,
                         due=None if manual else now()+min(600, 5*2**min(7,attempts)))
         finally:
