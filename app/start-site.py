@@ -53,8 +53,8 @@ PRIVATE_PREVIEW_ORIGIN = "https://preview.dopustim-story.ru"
 # Temporary access for the main domain. Store only a salted verifier of a random
 # access code. Rotating it invalidates issued cookies. Set to None to reopen.
 STOREFRONT_ACCESS = (
-    "6582c7558714d9e265592cddd3e51aff",
-    "b8d7194291a8f25778349216c4f4fa30f51d6683f72ec6ca22d7b93b7c6dc820",
+    "801c7f57c55b7f205dcfc977f5dc96ca",
+    "2a23a49778135b5b27682f88d6858fe616ec7d8f4b28b73d4228aea992800d7c",
 )
 ACCESS_COOKIE = "__Host-dopustim_view"
 ACCESS_LIFETIME = 12 * 60 * 60
