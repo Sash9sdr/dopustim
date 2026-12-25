@@ -15,7 +15,7 @@ const simulated = process.argv.includes('--simulate-sales');
 const out = resolve('.local-data/responsive-audit/payments',simulated?'sales-preview':'after');
 const wait = ms=>new Promise(done=>setTimeout(done,ms));
 async function audit(page,selector,name) {
-  if (!process.env.PAYMENT_AUDIT || process.env.PAYMENT_AUDIT==='reader' && name!=='paper-reader') return;
+  if (!process.env.PAYMENT_AUDIT || process.env.PAYMENT_AUDIT!=='1' && process.env.PAYMENT_AUDIT!==name) return;
   const {WIDTHS,lintState} = await import('../tools/ui-audit/lint-state.mjs');
   await fs.mkdir(out,{recursive:true});
   const scope=page.locator(selector);
@@ -30,7 +30,7 @@ async function audit(page,selector,name) {
       await page.waitForTimeout(440);
     }
     if ([320,390,768,1440,3840].includes(width)) {
-      await scope.evaluate(e=>(e.querySelector('.checkout-note')||e).scrollIntoView({block:'center',behavior:'instant'}));
+      await scope.evaluate(e=>(e.querySelector('.checkout-note,.sale-mail')||e).scrollIntoView({block:'center',behavior:'instant'}));
     }
     const issues=await scope.evaluate(e=>{
       const errors=[];
