@@ -179,10 +179,11 @@ async function scenario(browser, origin, data, book) {
   } finally { await context.close(); }
 }
 
-async function withDemo(run, {adminEmail = '', newspaperProviderFixture = false} = {}) {
+async function withDemo(run, {adminEmail = '', newspaperProviderFixture = false, creativeFixture = false} = {}) {
   const data = await mkdtemp(join(tmpdir(),'dopustim-guest-'));
   const host = adminEmail ? 'localhost' : '127.0.0.1';
-  const server = spawn(process.env.PYTHON || '.venv/bin/python',newspaperProviderFixture ? ['-Bu','ops/fixture-newspaper-provider.py',data] : ['-Bu','-c',[
+  const server = spawn(process.env.PYTHON || '.venv/bin/python',newspaperProviderFixture || creativeFixture
+    ? ['-Bu','ops/fixture-newspaper-provider.py',data,creativeFixture?'creative':'text'] : ['-Bu','-c',[
     'import runpy,sys,pathlib','sys.path.insert(0,"app")',
     'app=runpy.run_path("app/start-site.py")',
     'host=sys.argv[2]',

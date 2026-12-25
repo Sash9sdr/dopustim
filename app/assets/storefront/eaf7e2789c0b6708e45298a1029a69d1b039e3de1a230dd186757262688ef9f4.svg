@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 158">
+<defs>
+ <pattern id="roof" width="7" height="6" patternUnits="userSpaceOnUse" patternTransform="skewX(-31)">
+  <path d="M1 0v6M3 0v6M5 0v6" stroke="#493324" stroke-width="1.25"/>
+ </pattern>
+ <pattern id="dark" width="5" height="4" patternUnits="userSpaceOnUse" patternTransform="skewX(29)">
+  <path d="M1 0v4M3 0v4" stroke="#39291d" stroke-width="1.4"/>
+ </pattern>
+ <pattern id="brick" width="18" height="9" patternUnits="userSpaceOnUse"><path d="M0 0h18M0 4h18M3 0v4m9 0v5" stroke="#4d3526" stroke-width=".7"/></pattern>
+ <path id="fir" d="M0 1v-86l-2 15-3 6 3-2-4 9 5-4-10 14 7-4-7 10 5-3-8 12 9-5-7 9 4-1-11 12 13-7-8 11 8-3-11 11 15-5L0 0l1-12 15 7-7-9 10 5L8-23l10 5-13-17 10 7-11-17 8 4-9-13 6 4-5-11 3 2-5-14Z"/>
+ <path id="glint" d="M0-10 1.5-2 8 0 1.5 1.4 0 10-1.6 1.4-8 0-1.6-2Z"/>
+ <linearGradient id="fade" x2="0" y2="1"><stop offset=".68" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient>
+ <mask id="cut"><path fill="url(#fade)" d="M0 0h480v158H0z"/></mask>
+</defs>
+<g mask="url(#cut)" stroke="#443225" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" fill="none">
+ <path d="M95 77q26-7 36-4 18-14 40-12 4-6 28-7m-77 24 36-6 26-4m-144 38 62-14 31 1m283-9-50-12h-37m51-7-21-5-58-4m-112-15 17-3 13-9 26-6m97 47-24-3-32 1" stroke-width=".9"/>
+ <g fill="#4e3929" stroke="none">
+  <use href="#fir" transform="translate(85 144) scale(.8)"/><use href="#fir" transform="translate(98 148) scale(.5)"/><use href="#fir" transform="translate(64 138) scale(.44)"/>
+  <use href="#fir" transform="translate(396 151) scale(1.05)"/><use href="#fir" transform="translate(418 153) scale(.68)"/><use href="#fir" transform="translate(433 143) scale(.4)"/>
+ </g>
+ <path d="M0 125q43-6 91-3l36-23h47l-22 56H51m244-45 44-23 42 17 42 14 55 6" fill="#efe2c6"/>
+ <path d="m18 131 80-10 28-20h51l-50 37H56m274-33 10-16 60 25 61 11-126 22" fill="url(#roof)"/>
+ <path d="m9 133 102-8 25-18m229-2 28 12 66 12M28 140l80-10m265-3 69 9m-72-6 52 11"/>
+ <path d="M94 133 142 82l180-4 63 58-273 18Z" fill="#f3e7d0"/>
+ <path d="M94 133 142 82l180-4 63 58-273 18Z" fill="url(#roof)"/>
+ <path d="m105 121 98-5m-89-5 80-4m-68-10 75-1m85-3 38-1m-45 13h63m-62 9 72 3m-245 16 243-8m-239 15 265-7m-234-52 179-4" stroke-width="2"/>
+ <path d="m308 99 2-59 22 2 3 64-14-6Z" fill="#eadcc3"/>
+ <path d="m308 99 2-59 22 2 3 64-14-6Z" fill="url(#brick)"/>
+ <path d="m329 40 11-3 2 63-7 6Zm-24 0v-7l30 1v8Zm30 2v-8l9-4v7Z" fill="#463124"/>
+ <path d="m306 33 8-4 30 1m-34 16h22m-23 3h22m-13-25c-13-7 24-7 3-16m7 16c13-8-4-10 9-19" stroke-width="1"/>
+ <path d="M169 144V84l70-51 63 66v52Z" fill="#ebdcc0"/>
+ <path d="M174 148V91l63-54 57 66v52Z" fill="url(#dark)"/>
+ <path d="M179 148V94l59-49 51 54v52Z" fill="#f5e9d1"/>
+ <path d="m147 107 92-82 74 77-7 4-67-67-84 71Z" fill="#493225"/>
+ <path d="m143 105 93-83 5-1 75 78m-166 15 88-71 65 67m-138-5v31m125-41v42m-107-30 20-1m-23 6h24m68-11h16m-100-12h95m-89-7h76m-66-7h62m-58-6h45m-32-7h20m-54 62h87m-94 5h107m-114 6h117m-121 7h123" stroke-width="1.3"/>
+ <path d="M208 118V90a27 27 0 0 1 54 0v28Z" fill="#f2e2bf" stroke-width="2.4"/>
+ <path d="M214 117V90a21 21 0 0 1 42 0v27Z" fill="#493022"/>
+ <path d="M215 91h40m-20-20v17m-14-11 9 12m19-12-10 12" stroke="#eac796"/>
+ <path d="M221 117l5-13-2-10 7 3q4-3 9 0l6-4-2 12 5 12" fill="#452f24" stroke="#faecc9" stroke-width="1.25"/>
+ <g fill="#f7db96"><circle cx="230" cy="103" r="3.3"/><circle cx="240" cy="103" r="3.3"/></g>
+ <path d="m234 106 1 3 2-3m-7 5 2 2 2-2m3 1 2 2 2-2" stroke="#eddab3" stroke-width="1"/>
+ <path d="M201 118h68v5h-68z" fill="#38281b"/>
+ <path d="M40 77q69 13 141-30m-25-10 4 52m-14-45 25-5m-21 1 1 6m14-9 1 6M343 52q60 43 114 44" stroke-width="1.3"/>
+ <path d="m99 33q11 0 14 6 3-11 14-13m46-11q8 1 12 7 1-7 8-10m76 11q5-1 7 3 1-6 7-8" stroke-width="2"/>
+ <g fill="#8a6133" stroke="none"><use href="#glint" transform="translate(203 39) scale(.85)"/><use href="#glint" transform="translate(361 40)"/><use href="#glint" transform="translate(76 56) scale(.49)"/><use href="#glint" transform="translate(291 48) scale(.45)"/></g>
+</g></svg>

@@ -51,10 +51,37 @@ def main():
                       NEWSPAPER_SMTP_HOST="localhost.invalid", NEWSPAPER_SMTP_FROM="qa@example.test")
     app = runpy.run_path(str(ROOT / "app" / "start-site.py"))
 
+    creative = sys.argv[2:] == ["creative"]
+    origin = "http://127.0.0.1"
+    if creative:
+        for name in ("DOPUSTIM_CLIENT_ACCESS", "DOPUSTIM_CLIENT_EMAILS"):
+            os.environ.pop(name, None)
+        os.environ.update(DOPUSTIM_PAYMENT_MODE="off", POLZA_API_KEY="fixture-not-a-key",
+                          DOPUSTIM_PREVIEW_EMAILS="creative@example.test", DOPUSTIM_HOROSCOPE_POLZA="0",
+                          DOPUSTIM_CREATIVE_PREVIEW="1", NEWSPAPER_DAILY_VIDEOS="1")
+        origin = app["PRIVATE_PREVIEW_ORIGIN"]
+
+        class LocalVideo:
+            def submit(self, jpeg):
+                assert jpeg.startswith("/9j/")
+                return "local-clip"
+
+            def status(self, task):
+                assert task == "local-clip"
+                return {"status": "completed", "data": {"url": "fixture"}}
+
+            def download(self, url):
+                assert url == "fixture"
+                return (data / "test.mp4").read_bytes()
+
+        app["SiteServer"].__init__.__globals__["Polza"] = lambda _: LocalVideo()
+
     class FixtureServer(app["SiteServer"]):
-        synthetic_checkout = True  # Offline fixture only, no production override.
+        synthetic_checkout = not creative  # Offline fixture only, no production override.
 
         def prepare_edition(self, body, *, reserve, reserve_horoscope):
+            if creative:
+                return super().prepare_edition(body, reserve=reserve, reserve_horoscope=reserve_horoscope)
             # Exercise the provider adapter exclusively within this offline fixture.
             return nt.edit_answers(SyntheticProvider(), body, reserve=reserve, reserve_horoscope=reserve_horoscope)
 
@@ -72,7 +99,8 @@ def main():
         def send_ready(self, product, address, identifier):
             assert product == "newspaper" and address.endswith("@example.test")
 
-    with FixtureServer(0, data, "http://127.0.0.1", False) as server:
+    with FixtureServer(0, data, origin, False) as server:
+        server.secure = False
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.host_header = f"127.0.0.1:{server.server_port}"
         print(server.origin, flush=True)
