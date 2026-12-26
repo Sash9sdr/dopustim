@@ -48,6 +48,21 @@ STOREFRONT_NAME = re.compile(r"[a-f0-9]{64}\.(" + "|".join(STOREFRONT_MIME) + ")
 STOREFRONT_PREFIX = "/assets/storefront/"
 STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT_NAME.pattern.encode() + rb")(?![A-Za-z0-9_.-])")
 PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
+# Only these public catalogue pages belong in search. Never derive URLs from
+# request headers, customer links, the order database or the template list.
+SEARCH_PAGES = {"/": 0, "/books": 1, "/newspaper": 2}
+SEARCH_ALIASES = {"/books/": "/books", "/newspaper/": "/newspaper", "/newspaper-archive.html": "/newspaper"}
+SITEMAP = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    + "".join(f"  <url><loc>{PUBLIC_STOREFRONT_ORIGIN}{path}</loc></url>\n" for path in SEARCH_PAGES)
+    + "</urlset>\n"
+).encode()
+ROBOTS = f"User-agent: *\nDisallow: /api/\n\nSitemap: {PUBLIC_STOREFRONT_ORIGIN}/sitemap.xml\n".encode()
+SEARCH_VERIFICATION = (
+    b'<meta name="google-site-verification" content="cRo8lFFtC2v6wRhL6MgpvAXVF0_HR7uovtXJIM53axA" />\n'
+    b'<meta name="yandex-verification" content="9e4011534aa54ea2" />\n'
+)
 PRIVATE_PREVIEW_ORIGIN = "https://preview.dopustim-story.ru"
 VIEW_CREDENTIAL = "dopustim-view-pass"
 ACCESS_COOKIE = "__Host-dopustim_view"
@@ -2668,9 +2683,11 @@ class Handler(BaseHTTPRequestHandler):
         except PaymentError as error:
             raise RequestError(error.status, error.code) from None
 
-    def storefront_page(self, markup, canonical_path):
+    def storefront_page(self, markup, canonical_path, *, indexable=False):
         if self.server.public_site:
             tag = f'<link rel="canonical" href="{PUBLIC_STOREFRONT_ORIGIN}{canonical_path}">\n'.encode()
+            if canonical_path == "/" and indexable:
+                tag += SEARCH_VERIFICATION
             if not self.server.checkout_open:
                 markup = markup.replace(b'<html lang="ru">', b'<html lang="ru" data-showcase>', 1)
             return markup.replace(b"</head>", tag + b"</head>", 1)
@@ -2737,6 +2754,15 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(421, "host")
         url = urlsplit(self.path)
         path = url.path
+        public = self.server.public_site and self.server.storefront_access is None
+        if method in ("GET", "HEAD") and path == "/robots.txt":
+            self.reply(200, ROBOTS if public else b"User-agent: *\nDisallow: /\n", "text/plain; charset=utf-8")
+            return
+        if method in ("GET", "HEAD") and path == "/sitemap.xml":
+            if not public:
+                raise RequestError(404, "missing")
+            self.reply(200, SITEMAP, "application/xml; charset=utf-8")
+            return
         # Server-to-server wakeup only. Never grant a browser ticket or trust a
         # payment status here. Payments.sync re-reads the merchant API.
         sales = self.server.payments
@@ -2755,6 +2781,14 @@ class Handler(BaseHTTPRequestHandler):
         if method in ("GET", "HEAD") and path.startswith(STOREFRONT_PREFIX):
             self.storefront_asset(path[len(STOREFRONT_PREFIX):])
             return
+        canonical = SEARCH_ALIASES.get(path, path)
+        if method in ("GET", "HEAD") and canonical in SEARCH_PAGES:
+            indexable = public and "order" not in parse_qs(url.query, keep_blank_values=True)
+            headers = () if indexable else (("X-Robots-Tag", "noindex, nofollow"),)
+            page = site_templates(creative=self.server.creative_preview)[SEARCH_PAGES[canonical]]
+            self.reply(200, self.storefront_page(page, canonical, indexable=indexable),
+                       "text/html; charset=utf-8", headers=headers)
+            return
         if method == "HEAD":
             raise RequestError(405, "method")
         if method == "GET" and (legal_path := path.removesuffix("/")) in LEGAL_TITLES:
@@ -2763,12 +2797,6 @@ class Handler(BaseHTTPRequestHandler):
                 ("Content-Security-Policy",
                  "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
             ))
-            return
-        if method == "GET" and path == "/":
-            self.reply(200, self.storefront_page(site_templates()[0], "/"), "text/html; charset=utf-8")
-            return
-        if method == "GET" and path in ("/books", "/books/"):
-            self.reply(200, self.storefront_page(site_templates()[1], "/books"), "text/html; charset=utf-8")
             return
         if method == "GET" and path == "/book-gift":
             nonce = secrets.token_urlsafe(24)
@@ -2812,11 +2840,6 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(404,"missing")
                 pages = json.loads(row["content"])["pages"]
                 self.send_json({"pages":[dict(jpeg=page["jpeg"],alt=page["alt"]) for page in pages]})
-            return
-        if method == "GET" and path in ("/newspaper", "/newspaper/", "/newspaper-archive.html"):
-            headers = (("X-Robots-Tag", "noindex, nofollow"),) if "order" in parse_qs(url.query, keep_blank_values=True) else ()
-            paper = site_templates(creative=self.server.creative_preview)[2]
-            self.reply(200, self.storefront_page(paper, "/newspaper"), "text/html; charset=utf-8", headers=headers)
             return
         if method == "GET" and path in ("/book", "/book/"):
             query = parse_qs(url.query, keep_blank_values=True)
