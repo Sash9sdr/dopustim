@@ -362,6 +362,7 @@ def check_stage(data, smtp):
         before = mailbox(smtp)
         book = {"id": str(uuid4()), "owner": READER,
                 "answers": {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Иван", "role": "teacher",
+                            "appearance": "Тёмные волосы и очки", "age": "38",
                             "country": "Россия", "city": "Пермь", "character": "Любит карты", "hobbies": "Читает",
                             "strength": "Внимательность", "weakness": "Спешка", "house": "Когтевран",
                             "motherSkip": "yes", "fatherSkip": "yes", "sisterSkip": "yes", "brotherSkip": "yes"}}

@@ -46,7 +46,7 @@ function seed(data, fixture) {
     'with sqlite3.connect(sys.argv[1]) as db:',
     '    db.execute("INSERT INTO settings VALUES (?,?)", ("admin_setup", f["setup"] + ":" + str(int(time.time()) + 600)))',
     '    for email, identifier, hero, created in f["books"]:',
-    '        db.execute("INSERT INTO book_briefs VALUES (?,?,?,?,?)", (email, identifier, hero, created, json.dumps({"recipient":"self", "hero":hero, "character":"Тестовая анкета","age":"28","magic":"Свет звёзд"})))',
+    '        db.execute("INSERT INTO book_briefs VALUES (?,?,?,?,?)", (email, identifier, hero, created, json.dumps({"recipient":"self", "hero":hero, "character":"Тестовая анкета","age":"28","appearance":"Рыжая коса","magic":"Свет звёзд"})))',
     '    for email, identifier, hero, created in f["papers"]:',
     '        content = {"pdf": f["pdf"], "pages": [{"text":"Тестовая газетная полоса", "jpeg":f["jpeg"]}]}',
     '        db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (email, identifier, hero, "christmas", created, json.dumps(content)))',
@@ -171,6 +171,7 @@ withDemo(async (browser, origin, data) => {
     // Existing orders use the original questionnaire and must remain readable.
     await admin.locator('#answers').getByText(/Свет звёзд/).waitFor();
     assert.match(await admin.locator('#answers').innerText(),/28/);
+    assert.match(await admin.locator('#answers').innerText(),/Рыжая коса/);
     if(sweep) { await admin.locator('#book-editor').waitFor(); await sweep.capture(admin,'admin-book-editor'); }
     assert.deepEqual(await download(admin,admin.getByRole('button',{name:'Скачать Материалы.pdf'})),pdf);
 
@@ -215,6 +216,7 @@ withDemo(async (browser, origin, data) => {
     await saved.click();
     await reader.locator('#book-saved-answers').getByText(/Свет звёзд/).waitFor();
     assert.match(await reader.locator('#book-saved-answers').innerText(),/28/);
+    assert.match(await reader.locator('#book-saved-answers').innerText(),/Рыжая коса/);
     assert.deepEqual(await download(reader,reader.locator('#book-customer-pdf')),pdf);
     assert.equal(await reader.getByRole('link',{name:'Открыть подарочную ссылку',exact:true}).getAttribute('href'),giftLink);
     const forbidden = await other.request.get(origin+'/api/book-briefs/'+bookId+'/pdf');

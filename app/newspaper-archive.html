@@ -1021,8 +1021,8 @@ button:disabled{opacity:.42}#status{text-align:center;margin:auto;max-width:28em
   };
   const bookSections = {volume:'Книга и герой',character:'Портрет героя',mother:'Семья и близкие',house:'Школа магии'};
   const bookFields = {
-    volume:'Книга', recipient:'Для кого книга', surname:'Фамилия', hero:'Имя героя', role:'Роль',
-    city:'Город', country:'Страна', character:'Характер', hobbies:'Увлечения',
+    volume:'Книга', recipient:'Для кого книга', surname:'Фамилия', hero:'Имя героя', role:'Роль', age:'Возраст',
+    city:'Город', country:'Страна', appearance:'Внешность', character:'Характер', hobbies:'Увлечения',
     strength:'Сильная сторона', weakness:'Слабая сторона',
     mother:'Мама', father:'Папа', sister:'Сестра', brother:'Брат', house:'Факультет'
   };
@@ -1031,7 +1031,11 @@ button:disabled{opacity:.42}#status{text-align:center;margin:auto;max-width:28em
   function bookRows({answers,volume}) {
     const current = Object.hasOwn(answers,'role');
     const sections = current ? bookSections : legacySections;
-    return Object.entries(current ? bookFields : legacyFields).map(([key,label]) => {
+    return Object.entries(current ? bookFields : legacyFields).filter(([key]) => {
+      if (!current) return true;
+      if (key === 'age') return answers.role === 'teacher' && Boolean(answers.age);
+      return key !== 'appearance' || Object.hasOwn(answers,key);
+    }).map(([key,label]) => {
       let section = sections[key];
       if (!current && key === 'house') section += ' · ' + volume;
       let value = answers[key];
@@ -13711,8 +13715,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   const family = [
     ['mother','Мама'], ['father','Папа'], ['sister','Сестра'], ['brother','Брат'],
   ];
-  const steps = [
+  const allSteps = [
     {key:'photos', label:'Фотографии', title:'Как выглядит герой?', hint:'Фотографии помогут передать черты героя на иллюстрациях. Этот шаг можно пропустить.'},
+    {key:'appearance', label:'Внешность', title:'Как изобразить героя в книге?', hint:'Опишите волосы, глаза и одежду героя, даже если вы добавили фото.', limit:600},
     {key:'recipient', label:'Получатель', title:'Для кого эта книга?', hint:'Можно заказать историю о себе или о близком человеке.', choices:[
       {value:'self', label:'Для себя'}, {value:'gift', label:'В подарок'},
     ]},
@@ -13720,6 +13725,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     {key:'role', label:'Роль', title:'Кем будет герой в Хогвартсе?', hint:'Как герой окажется в школе магии — за партой или у доски?', choices:[
       {value:'student',label:'Ученик'}, {value:'teacher',label:'Преподаватель'},
     ]},
+    {key:'age', label:'Возраст', title:'Сколько лет преподавателю?', hint:'Укажите число полных лет.', limit:3},
     {key:'location', label:'Место жительства', title:'Где живёт герой?', hint:'Для начала истории достаточно города и страны. Точный адрес не нужен.'},
     {key:'character', label:'Характер', title:'Какой у героя характер?', hint:'Вспомните, как герой ведёт себя с друзьями или в незнакомой компании.', limit:1800},
     {key:'hobbies', label:'Увлечения', title:'Чем увлекается герой?', hint:'За каким занятием он забывает о времени?', limit:900},
@@ -13729,8 +13735,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     {key:'house', label:'Факультет', title:'Какой факультет выбрать?', hint:'Выберите один из четырёх факультетов или доверьте решение автору.', choices:
       ['Гриффиндор','Когтевран','Пуффендуй','Слизерин','Пусть выберет автор'].map(label => ({value:label,label}))},
   ];
+  const stepsFor = data => allSteps.filter(item=>item.key !== 'age' || data.role === 'teacher');
   const fields = [
-    ...steps.filter(item=>item.limit || item.choices),
+    ...allSteps.filter(item=>item.limit || item.choices),
     {key:'surname',limit:90}, {key:'city',limit:100}, {key:'country',limit:100},
     ...family.flatMap(([key])=>[{key,limit:120},{key:key+'Skip',limit:3}]),
   ];
@@ -13742,6 +13749,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
 
   let answers = {};
+  let steps = stepsFor(answers);
+  const validAge = value => /^[1-9][0-9]{0,2}$/.test(value);
+  function syncRole() {
+    if (answers.role !== 'teacher') delete answers.age;
+    steps = stepsFor(answers);
+  }
   let step = 0;
   let screen = 'form';
   let visibleOrder = '';
@@ -13760,6 +13773,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function problem(item) {
     const value = answers[item.key]?.trim() || '';
     switch (item.key) {
+      case 'appearance': return value ? '' : 'Опишите внешность героя хотя бы в нескольких словах.';
+      case 'age': return validAge(value) ? '' : 'Укажите возраст целым числом от 1 до 999.';
       case 'hero': return value.length < 2 ? 'Укажите имя героя — хотя бы два символа.' : '';
       case 'location': return !answers.city?.trim() ? 'Укажите город.' : !answers.country?.trim() ? 'Укажите страну.' : '';
       case 'photos': return reselectFiles ? 'Выберите фотографии заново или пропустите этот шаг.' : sourceStatus.textContent;
@@ -13805,9 +13820,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (typeof value !== 'string') continue;
         if (item.choices && !item.choices.some(choice => choice.value === value)) continue;
         if (item.key.endsWith('Skip') && value !== 'yes') continue;
+        if (item.key === 'age') {
+          if (typeof draft.hasFiles === 'boolean' && validAge(value.trim())) answers.age = value.trim();
+          continue;
+        }
         answers[item.key] = value.slice(0,item.limit);
       }
       for (const [key] of family) if (answers[key+'Skip']) answers[key] = '';
+      syncRole();
       const legacy = typeof draft.hasFiles !== 'boolean';
       reselectFiles = draft.hasFiles === true;
       id = typeof draft.id === 'string' && answers.role ? draft.id : '';
@@ -13817,7 +13837,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       if (firstMissing >= 0) step = Math.min(step, firstMissing);
       if (legacy) step = 0;
       if (!legacy && draft.view === 'review' && firstMissing < 0) screen = 'review';
-      editing = draft.view === 'review' && reselectFiles && steps[step]?.key === 'photos';
+      editing = !legacy && draft.view === 'review' && firstMissing >= 0;
     } catch {
       storageAvailable = false;
     }
@@ -13826,6 +13846,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function setAnswer(key, value) {
     if (answers[key] !== value) id = '';
     answers[key] = value;
+    if (key === 'role') syncRole();
     node('error').textContent = '';
     field.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
     if (key === 'hero' || key === 'surname') caption(fullName(answers));
@@ -13837,11 +13858,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     const skip = item.key==='photos' && !selected.length;
     next.disabled = (item.key==='family' && Boolean(missingRelative())) ||
       (item.key==='photos' && Boolean(sourceStatus.textContent));
-    next.textContent = skip ? 'Пропустить' : editing || step === steps.length - 1 ? 'К проверке' : 'Далее';
+    const missingOther = editing && steps.some(other=>other !== item && problem(other));
+    const done = step === steps.length - 1 || (editing && !missingOther);
+    back.textContent = editing && !missingOther && !problem(item) ? '← К проверке' : '← Назад';
+    next.textContent = skip ? 'Пропустить' : done ? 'К проверке' : 'Далее';
   }
 
   function track(current) {
     const active = steps;
+    if (current < active.length) node('step').textContent = 'Вопрос ' + (current + 1) + ' из ' + active.length;
     node('list').replaceChildren(...active.map((item, index) => {
       const row = document.createElement('li');
       row.textContent = item.label;
@@ -13965,6 +13990,23 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         textField('hero','Имя','Например, Марина').wrap);
       return;
     }
+    if (item.key === 'age') {
+      const input = document.createElement('input');
+      input.id = 'book-age';
+      input.type = 'text';
+      input.inputMode = 'numeric';
+      input.enterKeyHint = 'next';
+      input.autocomplete = 'off';
+      input.name = 'age';
+      input.required = true;
+      input.placeholder = 'Например, 36';
+      input.value = answers.age || '';
+      input.setAttribute('aria-labelledby','book-heading');
+      input.setAttribute('aria-describedby','book-hint book-error');
+      input.addEventListener('input',()=>setAnswer('age',input.value));
+      field.append(input);
+      return;
+    }
     if (item.key === 'location') {
       field.append(textField('city','Город','Например, Пермь').wrap,
         textField('country','Страна','Например, Россия').wrap);
@@ -14017,6 +14059,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     counter();
     tools.append(count);
     field.append(storyUI.answer(input,tools));
+    if (item.key === 'appearance') {
+      input.required = true;
+      input.placeholder = 'Например, тёмные кудри, веснушки и круглые очки';
+    }
   }
 
   field.addEventListener('keydown',event=>{
@@ -14036,7 +14082,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     show('form',question,false);
     question.textContent = item.title;
     node('topic').textContent = item.label;
-    node('step').textContent = 'Вопрос ' + (step + 1) + ' из ' + active.length;
     node('hint').textContent = item.hint;
     node('error').textContent = '';
     if (field.contains(node('photos'))) field.after(node('photos'));
@@ -14045,7 +14090,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     track(step);
     updateAction(item);
     back.hidden = !step && !editing;
-    back.textContent = editing ? '← К проверке' : '← Назад';
     caption(fullName(answers));
     saveDraft();
     if (focus) {
@@ -14066,7 +14110,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   };
   function renderAnswers(target, data, allowEdit = false) {
     const current = allowEdit || data.role;
-    const items = current ? steps.filter(item=>allowEdit || item.key!=='photos')
+    const items = current ? stepsFor(data).filter(item=>allowEdit || (item.key !== 'photos' &&
+        (!['appearance','age'].includes(item.key) || Object.hasOwn(data,item.key))))
       : [steps.find(item=>item.key==='recipient'),...Object.entries(legacyLabels).filter(([key])=>data[key]).map(([key,label])=>({key,label}))];
     const rows = items.map(item => {
       const row = document.createElement('div');
@@ -14297,6 +14342,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       node('source-files').value = '';
       showFiles([]);
       answers = {};
+      syncRole();
       step = 0;
       id = '';
       saveDraft();
@@ -14396,7 +14442,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   });
   back.addEventListener('click', () => {
     if (editing && !steps.some(item => problem(item))) return review();
-    if (editing) editing = false;
+    if (editing && steps[step].key !== 'age') editing = false;
     step = Math.max(0,step - 1);
     renderStep({motion:-1});
   });

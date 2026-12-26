@@ -44,9 +44,12 @@ withDemo(async (browser, origin, data) => {
     await page.locator('#account-accept-terms').waitFor();
     assert.equal(await page.locator('#account-autosave').isChecked(), false);
   };
-  const skipBookPhoto = async () => {
+  const completeBookPortrait = async () => {
     await page.locator('#book-field #book-source-files').waitFor({state:'attached'});
     assert.equal(await page.locator('#book-next').innerText(),'Пропустить');
+    await page.locator('#book-next').click();
+    await page.locator('#book-field textarea#book-answer').fill('Короткие кудри, белый шарф');
+    assert.notEqual(await page.locator('#book-next').innerText(),'Пропустить');
     await page.locator('#book-next').click();
     await page.locator('#book-field input[name=recipient]').first().waitFor();
   };
@@ -71,7 +74,7 @@ withDemo(async (browser, origin, data) => {
     await layout(page,'terms','#account-dialog');
     await require('./legal-test-helper.cjs').checkMaterials(page);
     await page.locator('#account-accept-terms').click();
-    await skipBookPhoto();
+    await completeBookPortrait();
     await page.locator('#book-field input[type=radio]').first().locator('..').click();
     await page.locator('#book-next').click();
     await page.locator('#book-field #book-answer').first().fill('Вымышленный тест');
@@ -105,7 +108,7 @@ withDemo(async (browser, origin, data) => {
     await page.locator('.account-settings summary').click();
     await change(true);
     await page.goto(origin+'/book');
-    await skipBookPhoto();
+    await completeBookPortrait();
     await page.locator('#book-field input[type=radio]').first().locator('..').click();
     await page.waitForFunction(()=>Object.keys(localStorage).some(name=>name.includes(':book:')));
     const firstBook = (await local()).keys.find(name=>name.includes(':book:'));
@@ -115,7 +118,7 @@ withDemo(async (browser, origin, data) => {
     await page.locator('#account-autosave').check();
     await require('./legal-test-helper.cjs').checkMaterials(page);
     await page.locator('#account-accept-terms').click();
-    await skipBookPhoto();
+    await completeBookPortrait();
     assert.equal(await page.locator('#book-field input[type=radio]:checked').count(),0);
     await page.locator('#book-field input[type=radio]').last().locator('..').click();
     await page.waitForFunction(()=>Object.keys(localStorage).filter(name=>name.includes(':book:')).length===2);

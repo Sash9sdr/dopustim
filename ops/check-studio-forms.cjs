@@ -120,6 +120,7 @@ async function flow(browser,origin,data,product){
   const pick=async val=>field.locator('input[value="'+val+'"]').locator('..').click();
   const look=(key,focus)=>inspect(p,product,key,focus);
   const fill=async value=>field.locator('textarea,input[type=text]').first().fill(value);
+  const portrait='Рыжие кудри, зелёные глаза и круглые очки в тонкой оправе.';
   let added=false;
   try{
     if(book && !baseline){
@@ -127,6 +128,26 @@ async function flow(browser,origin,data,product){
       assert.match(await get('step').innerText(),/Вопрос 1 из /);
       await look('photos');
       await next(); // Photos are optional, including on the gift path.
+      assert.equal(await get('step').innerText(),'Вопрос 2 из 12');
+      assert.equal(await get('topic').innerText(),'Внешность');
+      assert.equal(await get('answer').getAttribute('maxlength'),'600');
+      assert.doesNotMatch(await get('next').innerText(),/Пропустить/);
+      await look('appearance-empty');
+      for(const value of ['','   ']){
+        await get('answer').fill(value);
+        if(await get('next').isEnabled()){
+          await next();
+          await get('error').waitFor();
+        }
+        assert.equal(await get('topic').innerText(),'Внешность');
+      }
+      await look('appearance-required','#book-error');
+      await get('answer').fill('Ш'.repeat(601));
+      assert.equal((await get('answer').inputValue()).length,600);
+      await look('appearance-long');
+      await get('answer').fill(portrait);
+      await look('appearance');
+      await next();
     }
     await look('start');
     await next();
@@ -145,6 +166,22 @@ async function flow(browser,origin,data,product){
       await pick('teacher');
       await look('role');
       await next();
+      assert.equal(await get('step').innerText(),'Вопрос 6 из 13');
+      const age=get('age');
+      assert.equal(await get('topic').innerText(),'Возраст');
+      assert.equal(await age.getAttribute('inputmode'),'numeric');
+      await look('teacher-age-empty');
+      await age.fill('0');
+      if(await get('next').isEnabled()){
+        await next();
+        await get('error').waitFor();
+      }
+      assert.ok(await age.isVisible());
+      await look('teacher-age-invalid','#book-error');
+      await age.fill('37');
+      await look('teacher-age');
+      await next();
+      assert.equal(await get('step').innerText(),'Вопрос 7 из 13');
       await get('city').fill('Киров');
       await get('country').fill('Россия');
       await look('location');
@@ -268,10 +305,41 @@ async function flow(browser,origin,data,product){
     }
     const editKey=book?'Имя героя':'Обложка';
     if(book && !baseline){
-      const summary=await get('review-answers').innerText();
-      for(const answer of ['Мирослава','Лесная','Киров','Россия','Лада','Мира','Пусть выберет автор'])assert.ok(summary.includes(answer),answer);
+      const rows=get('review-answers');
+      const summary=await rows.innerText();
+      for(const answer of ['Мирослава','Лесная','Киров','Россия','Лада','Мира','Пусть выберет автор',portrait,'37'])assert.ok(summary.includes(answer),answer);
       assert.match(summary,/преподаватель/iu);
-      assert.doesNotMatch(summary,/возраст/iu);
+      assert.match(summary,/возраст/iu);
+      const editRole=()=>rows.getByRole('button',{name:'Изменить: Роль',exact:true}).click();
+      await editRole();
+      await pick('student');
+      await next();
+      await get('review').waitFor();
+      assert.doesNotMatch(await rows.innerText(),/возраст|37|преподаватель/iu);
+      assert.ok((await rows.innerText()).includes(portrait));
+      assert.ok(await p.evaluate(()=>{
+        const key=window.giftDrafts.prefix+'book:chamber-of-secrets';
+        const draft=JSON.parse(localStorage.getItem(key));
+        return draft.answers.role==='student' && !Object.hasOwn(draft.answers,'age');
+      }));
+      await look('student-review');
+      await editRole();
+      await pick('teacher');
+      await next();
+      assert.equal(await get('age').inputValue(),'');
+      await get('age').fill('42');
+      await next();
+      await get('review').waitFor();
+      assert.match(await rows.innerText(),/42/);
+      await rows.getByRole('button',{name:'Изменить: Внешность',exact:true}).click();
+      await calm(p);
+      assert.equal(await get('answer').inputValue(),portrait);
+      await get('answer').fill('Круглые очки и коса.');
+      await next();
+      await get('review').waitFor();
+      assert.match(await rows.innerText(),/Круглые очки и коса/);
+      assert.ok(!(await rows.innerText()).includes(portrait));
+      await look('teacher-review');
       assert.equal(await get('review').locator('input[type=file]').count(),0);
       await get('review-answers').getByRole('button',{name:'Изменить: '+editKey,exact:true}).click();
       await calm(p);
@@ -322,6 +390,8 @@ async function flow(browser,origin,data,product){
         await next();
         await get('review').waitFor();
         assert.match(await get('review-answers').innerText(),/Лада/);
+        assert.match(await get('review-answers').innerText(),/Круглые очки и коса/);
+        assert.match(await get('review-answers').innerText(),/42/);
         added=true;
       }
     }else{
@@ -417,6 +487,11 @@ async function physical(browser,origin,data,product){
       await id('source-files').waitFor({state:'attached'});
       await id('next').tap();
       await calm(p);
+      assert.ok(await id('answer').isVisible());
+      assert.doesNotMatch(await id('next').innerText(),/Пропустить/);
+      await id('answer').fill('Смуглый, в очках.');
+      await id('next').tap();
+      await calm(p);
     }
     await id('field').locator('label').first().tap();
     await id('next').tap();
@@ -450,6 +525,8 @@ async function physical(browser,origin,data,product){
     if(modern){
       await id('field').locator('[value=student]').locator('..').tap();
       await advance();
+      assert.equal(await id('step').innerText(),'Вопрос 6 из 12');
+      assert.equal(await id('age').count(),0);
       await id('city').fill('Пермь');
       await id('country').fill('Россия');
       await advance();
@@ -477,6 +554,8 @@ async function physical(browser,origin,data,product){
       await id('field').locator('input[value="Гриффиндор"]').locator('..').tap();
       await advance();
       await id('review').waitFor();
+      assert.doesNotMatch(await id('review-answers').innerText(),/возраст/iu);
+      assert.match(await id('review-answers').innerText(),/Смуглый, в очках/);
       await id('terms-detail').locator('summary').tap();
       await id('terms-detail').locator('a[href="/oferta"]').waitFor();
     }

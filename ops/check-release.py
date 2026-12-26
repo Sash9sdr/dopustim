@@ -171,19 +171,21 @@ def check_books(origin, data):
     login(second, origin, data, "another-reader@example.test", "account")
 
     answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "surname": "Звёздная",
-               "role": "student", "city": "Пермь", "country": "Россия", "character": "Любит карты",
+               "role": "student", "appearance": "Светлая коса", "city": "Пермь", "country": "Россия", "character": "Любит карты",
                "hobbies": "Рисует", "strength": "Находчивость", "weakness": "Нетерпеливость",
                "mother": "Ира", "fatherSkip": "yes", "sisterSkip": "yes", "brother": "Макс", "house": "Когтевран"}
     photo = base64.b64encode(BOOK_JPEG).decode()
     payload = {"id": str(uuid4()), "owner": owner, "answers": answers,
                "files": [{"name": "Фото героя.jpg", "content": photo}]}
     saved_path = library + "/" + payload["id"]
-    for invalid in [{"age": "24"}, {"passport": "unexpected"}, {"surname": "А"*91}, {"volume": "missing"},
+    for invalid in [{"age": "24"}, {"age": ""}, {"appearance": None}, {"appearance": "   "},
+                    {"appearance": "Я"*601}, {"role": "teacher"},
+                    *({"role": "teacher", "age": age} for age in ("", " ", "0", "03", "-1", "3.5", "1234", "4 года", 4, None)), {"passport": "unexpected"}, {"surname": "А"*91}, {"volume": "missing"},
                     {"role": "pupil"}, {"city": " "}, {"country": "Я"*101}, {"hobbies": None}, {"strength": "Я"*901},
                     {"weakness": "a\x00b"}, {"mother": "Я"*121}, {"mother": ""}, {"motherSkip": "yes"},
                     {"father": "Иван"}, {"sisterSkip": "no"}, {"brother": ""}, {"house": ""}]:
         assert api(first, origin, library, {**payload, "answers": {**answers, **invalid}}, 400) == {"error": "book_answers"}
-    for omitted in ("volume", "recipient", "hero", "role", "city", "country", "hobbies", "character", "strength",
+    for omitted in ("volume", "recipient", "hero", "appearance", "role", "city", "country", "hobbies", "character", "strength",
                     "weakness", "house", "mother", "fatherSkip", "sisterSkip", "brother"):
         incomplete = {key: value for key, value in answers.items() if key != omitted}
         assert api(first, origin, library, {**payload, "answers": incomplete}, 400) == {"error": "book_answers"}
@@ -203,11 +205,16 @@ def check_books(origin, data):
     stored = api(first, origin, saved_path)["answers"]
     assert all(stored[key] == value for key, value in answers.items())
     assert listed["hero"] == "Александра Звёздная"
-    other = {**answers, "role": "teacher", "recipient": "self", "mother": "", "motherSkip": "yes",
+    assert "age" not in stored
+    other = {**answers, "role": "teacher", "age": "36", "appearance": "Я"*600,
+             "recipient": "self", "mother": "", "motherSkip": "yes",
              "brother": "", "brotherSkip": "yes", "house": "Пусть выберет автор"}
     del other["surname"]
-    saved = api(first, origin, library, {"owner": owner, "id": str(uuid4()), "answers": other})
+    second_payload = {"owner": owner, "id": str(uuid4()), "answers": other}
+    saved = api(first, origin, library, second_payload)
+    assert api(first, origin, library, second_payload) == saved
     teacher = api(first, origin, library + "/" + saved["id"])
+    assert teacher["answers"]["age"] == "36" and teacher["answers"]["appearance"] == other["appearance"]
     assert teacher["hero"] == "Александра" and teacher["answers"]["role"] == "teacher"
     assert all(teacher["answers"][key + "Skip"] == "yes" for key in ("mother", "father", "sister", "brother"))
     return first, payload["id"]

@@ -7,8 +7,18 @@ const {withDemo,requestMail,openQuestionnaire}=require('./check-guest-flow.cjs')
 const {acceptTermsIfNeeded}=require('./legal-test-helper.cjs');
 const {enrollAdmin}=require('./check-mail-flow.cjs');
 const adminEmail='owner@example.test';
-const folder='.local-data/responsive-audit/book-brief/role-and-family';
+const folder='.local-data/responsive-audit/book-brief/age-and-appearance';
 const hostile='<img src=x onerror="window.injection=1">';
+const appearance='Веснушки, синие очки и коса. '+hostile;
+const studentAppearance='Тёмные волосы, длинное пальто';
+function verifyPortrait(text,teacher) {
+  assert.equal(text.includes(appearance),teacher);
+  assert.equal(text.includes(studentAppearance),!teacher);
+  if (teacher) {
+    assert.match(text,/Возраст/i);
+    assert.ok(text.includes('37'));
+  } else assert.doesNotMatch(text,/возраст|731/i);
+}
 const widths=[320,360,375,390,414,430,479,480,481,599,600,601,679,680,681,719,720,721,768,834,959,960,961,1024,1280,1440,1920,2560,3840];
 async function sweep(page,name) {
   for (const width of widths) {
@@ -35,10 +45,16 @@ async function submit(browser,origin,data,full) {
   const role=full?'teacher':'student', recipient=full?'gift':'self';
   const relatives=['mother','father','sister','brother'];
   const choice=value=>field.locator('input[type=radio][value="'+value+'"]').locator('..').click();
+  const offset=full?2:1;
+  const draft=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(window.giftDrafts.prefix+'book:chamber-of-secrets')).answers);
+  const edit=name=>review.getByRole('button',{name:'Изменить: '+name,exact:true}).click();
   const advance=async (number)=>{
-    assert.equal(await page.locator('#book-step').innerText(),'Вопрос '+number+' из 11');
+    const total=full && number>=5?13:12;
+    assert.equal(await page.locator('#book-step').innerText(),'Вопрос '+number+' из '+total);
     await next.click();
   };
+  const age=field.locator('#book-age');
+  const portrait=field.locator('textarea#book-answer');
   if (!full) {
     // A previous-version draft may have reached review without ever selecting photos.
     await page.evaluate(hero=>{
@@ -61,9 +77,18 @@ async function submit(browser,origin,data,full) {
   assert.equal(await field.locator('#book-source-files').count(),1);
   if (full) await attach();
   await advance(1);
+  assert.equal(await portrait.getAttribute('maxlength'),'600');
+  assert.notEqual(await next.innerText(),'Пропустить');
+  for (const invalid of ['', '   ']) {
+    await portrait.fill(invalid);
+    if (await next.isEnabled()) await next.click();
+    assert.ok(await portrait.isVisible());
+  }
+  await portrait.fill(full?appearance:studentAppearance);
+  await advance(2);
   if (!full) assert.ok(await field.locator('input[value=self]').isChecked());
   await choice(recipient);
-  await advance(2);
+  await advance(3);
   assert.equal(await field.locator('[inputmode=numeric]').count(),0);
   assert.doesNotMatch(await field.innerText(),/возраст/i);
   if (!full) assert.equal(await field.locator('#book-answer').inputValue(),hero);
@@ -74,13 +99,27 @@ async function submit(browser,origin,data,full) {
     assert.match(await page.locator('#book-error').innerText(),/имя/i);
   }
   await field.locator('#book-answer').fill(hero);
-  await advance(3);
+  await advance(4);
   assert.equal(await field.locator('input[type=radio]').count(),2);
   await choice(role);
-  await advance(4);
+  await advance(5);
+  if (full) {
+    assert.equal(await age.getAttribute('inputmode'),'numeric');
+    assert.equal(await age.inputValue(),'');
+    for (const invalid of ['', '0']) {
+      await age.fill(invalid);
+      if (await next.isEnabled()) await next.click();
+      assert.ok(await age.isVisible());
+    }
+    await age.fill('37');
+    await advance(6);
+  } else {
+    assert.equal(await age.count(),0);
+    assert.equal(Object.hasOwn(await draft(),'age'),false);
+  }
   await field.locator('#book-city').fill('Пермь');
   await field.locator('#book-country').fill('Россия');
-  await advance(5);
+  await advance(5+offset);
   const texts=['Любит решать загадки', full?'Я'.repeat(900):'Акварель','Любознательность','Торопится'];
   for (const [i,text] of texts.entries()) {
     const input=field.locator('textarea').first();
@@ -88,11 +127,11 @@ async function submit(browser,origin,data,full) {
     await input.fill(text);
     if(i===1 && full){
       await page.locator('#book-back').click();
-      await advance(6);
+      await advance(6+offset);
       assert.equal(await input.inputValue(),text);
       await sweep(page,'interests');
     }
-    await advance(i+6);
+    await advance(i+6+offset);
   }
   assert.equal(await next.isDisabled(),true);
   if (full) {
@@ -110,10 +149,10 @@ async function submit(browser,origin,data,full) {
     await field.locator('#book-family-skip').check();
     for(const key of relatives) assert.equal(await field.locator('#book-'+key+'-skip').isChecked(),true);
   }
-  await advance(10);
+  await advance(10+offset);
   const house=full?'Когтевран':'Пусть выберет автор';
   await choice(house);
-  await advance(11);
+  await advance(11+offset);
   await review.waitFor();
   assert.equal(await review.locator('#book-source-files').count(),0);
   if (full) {
@@ -125,31 +164,64 @@ async function submit(browser,origin,data,full) {
     // A refresh retains answers, but never silently loses selected source material.
     await page.reload();
     await field.locator('#book-source-files').waitFor({state:'attached'});
-    assert.equal(await page.locator('#book-step').innerText(),'Вопрос 1 из 11');
+    assert.equal(await page.locator('#book-step').innerText(),'Вопрос 1 из 13');
     assert.ok(await page.locator('#book-photo-reminder').isVisible());
     assert.equal(await field.locator('#book-source-list li').count(),0);
     assert.equal(await review.isVisible(),false);
     await attach();
     await next.click();
     await review.waitFor();
-    await page.locator('button[aria-label="Изменить: Характер"]').click();
+    await edit('Внешность');
+    assert.equal(await portrait.inputValue(),appearance);
+    await next.click();
+    await edit('Возраст');
+    assert.equal(await age.inputValue(),'37');
+    await next.click();
+    await edit('Характер');
     await field.locator('textarea').first().fill('Смелый исследователь');
     await next.click();
     await review.waitFor();
     await sweep(page,'review');
+  } else {
+    // Change the role twice from review. A hidden age must never survive autosave.
+    await edit('Роль');
+    await choice('teacher');
+    await next.click();
+    assert.equal(await age.inputValue(),'');
+    await age.fill('731');
+    await next.click();
+    await review.waitFor();
+    assert.match(await review.innerText(),/731/);
+    assert.equal((await draft()).age,'731');
+    await edit('Роль');
+    await choice('student');
+    assert.equal(Object.hasOwn(await draft(),'age'),false);
+    await next.click();
+    await review.waitFor();
+    await page.reload();
+    await review.waitFor();
+    assert.equal(Object.hasOwn(await draft(),'age'),false);
   }
-  assert.doesNotMatch(await review.innerText(),/возраст/i);
+  verifyPortrait(await review.innerText(),full);
   assert.equal(await review.locator('dd img[src=x]').count(),0);
   assert.equal(await page.evaluate(()=>window.injection),undefined);
-  await page.locator('#book-save').click();
+  const [submitted]=await Promise.all([
+    page.waitForRequest(req=>req.url()===origin+'/api/book-briefs' && req.method()==='POST'),
+    page.locator('#book-save').click(),
+  ]);
+  const sent=submitted.postDataJSON().answers;
+  assert.equal(sent.appearance,full?appearance:studentAppearance);
+  assert.equal(Object.hasOwn(sent,'age'),full);
+  if (full) assert.equal(sent.age,'37');
   await page.locator('#book-saved-title').waitFor();
   const id=new URL(page.url()).searchParams.get('order');
   assert.ok(id);
   const url=origin+'/api/book-briefs/'+id;
   const brief=await (await page.request.get(url)).json();
-  const expected={recipient,hero,surname,role,volume:'chamber-of-secrets',city:'Пермь',country:'Россия',house,
+  const expected={appearance:full?appearance:studentAppearance,recipient,hero,surname,role,volume:'chamber-of-secrets',city:'Пермь',country:'Россия',house,
     character:full?'Смелый исследователь':texts[0],hobbies:texts[1],strength:texts[2],weakness:texts[3],
     mother:full?hostile:'',father:'',sister:full?'Вега':'',brother:full?'Сириус':''};
+  if(full) expected.age='37';
   for (const key of relatives) expected[key+'Skip']=expected[key]?'':'yes';
   assert.deepEqual(brief.answers,expected);
   assert.equal(brief.hero,full?'Север Лис':hero);
@@ -158,7 +230,8 @@ async function submit(browser,origin,data,full) {
   const rendered=await page.locator('#book-saved-answers').innerText();
   assert.ok(rendered.includes(house) && rendered.includes('Пермь'));
   assert.equal(rendered.includes(hostile),full);
-  assert.doesNotMatch(rendered,/Возраст/);
+  verifyPortrait(rendered,full);
+  assert.equal(await page.evaluate(()=>window.injection),undefined);
   return {page,email,id,url,hero,photo};
 }
 withDemo(async (browser,origin,data)=>{
@@ -196,7 +269,8 @@ withDemo(async (browser,origin,data)=>{
     assert.ok(text.includes(order===first?'Преподаватель':'Ученик'));
     assert.ok(text.includes('Не указывать'));
     assert.ok(text.includes('Торопится') && text.includes('Любознательность'));
-    assert.doesNotMatch(text,/Возраст/);
+    verifyPortrait(text,order===first);
+    assert.equal(await admin.evaluate(()=>window.injection),undefined);
     const [download]=await Promise.all([admin.waitForEvent('download'),admin.locator('#export-brief').click()]);
     const exported=await fs.readFile(await download.path(),'utf8');
     for (const value of [order.id,'Тайная комната',order.hero,order===first?'Преподаватель':'Ученик',
@@ -204,7 +278,7 @@ withDemo(async (browser,origin,data)=>{
       assert.ok(exported.includes(value),value);
     }
     assert.equal(exported.includes(hostile),order===first);
-    assert.doesNotMatch(exported,/Возраст/);
+    verifyPortrait(exported,order===first);
     if (order===first) {
       const [copy]=await Promise.all([admin.waitForEvent('download'),
         admin.getByRole('button',{name:'Скачать '+order.photo.name}).click()]);
@@ -213,5 +287,5 @@ withDemo(async (browser,origin,data)=>{
     assert.equal(await answers.locator('img').count(),0);
     if(order===first) await sweep(admin,'admin');
   }
-  console.log('Two isolated orders, roles, explicit family omissions, photo re-selection, original download, autosave, editing, WebAuthn admin, escaped markup and '+widths.length+' widths OK');
+  console.log('Two isolated orders, appearance, conditional age and role changes, draft cleanup, admin export, explicit family omissions, photo re-selection, original download, autosave, editing, WebAuthn admin, escaped markup and '+widths.length+' widths OK');
 },{adminEmail}).catch(e=>{console.error(e);process.exitCode=1;});

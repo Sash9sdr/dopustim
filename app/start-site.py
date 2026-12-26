@@ -77,7 +77,7 @@ LEGAL_TITLES = {
 BOOK_RELATIVES = ("mother", "father", "sister", "brother")
 BOOK_LIMITS = {
     "recipient": 4, "surname": 90, "hero": 90, "role": 7, "city": 100, "country": 100,
-    "character": 1800, "hobbies": 900, "strength": 900, "weakness": 900, "house": 32,
+    "appearance": 600, "character": 1800, "hobbies": 900, "strength": 900, "weakness": 900, "house": 32,
     **{key: 120 for key in BOOK_RELATIVES},
     **{key + "Skip": 3 for key in BOOK_RELATIVES},
 }
@@ -300,7 +300,7 @@ def validate_book_brief(body):
     if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier) or not isinstance(answers, dict):
         raise RequestError(400, "book_answers")
 
-    if answers.keys() - BOOK_LIMITS.keys() - {"volume"}:
+    if answers.keys() - BOOK_LIMITS.keys() - {"volume", "age"}:
         raise RequestError(400, "book_answers")
     selected = answers.get("volume")
     if not isinstance(selected, str) or selected not in BOOK_VOLUMES:
@@ -319,9 +319,17 @@ def validate_book_brief(body):
             raise RequestError(400, "book_answers") from None
         prepared[key] = value
 
+    if prepared["role"] == "teacher":
+        age = answers.get("age")
+        if not isinstance(age, str) or not re.fullmatch(r"[1-9][0-9]{0,2}", age.strip()):
+            raise RequestError(400, "book_answers")
+        prepared["age"] = age.strip()
+    elif "age" in answers:
+        raise RequestError(400, "book_answers")
+
     if (prepared["recipient"] not in ("self", "gift") or len(prepared["hero"]) < 2
             or prepared["role"] not in ("student", "teacher") or prepared["house"] not in BOOK_HOUSES
-            or not all(prepared[key] for key in ("city", "country", "character", "hobbies", "strength", "weakness"))):
+            or not all(prepared[key] for key in ("appearance", "city", "country", "character", "hobbies", "strength", "weakness"))):
         raise RequestError(400, "book_answers")
     for key in BOOK_RELATIVES:
         # A checked omission is an explicit choice, never an implicit empty answer.

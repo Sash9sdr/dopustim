@@ -127,7 +127,9 @@ async function run(browser,origin,data){
     const encoded=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=360;c.height=240;const g=c.getContext('2d');g.fillStyle='#efe6d5';g.fillRect(0,0,360,240);g.fillStyle='#711f37';g.beginPath();g.arc(180,120,58,0,Math.PI*2);g.fill();return c.toDataURL('image/jpeg',.72).split(',')[1];});
     await field.locator('input[type=file]').first().setInputFiles({name:'demo-card.jpg',mimeType:'image/jpeg',buffer:Buffer.from(encoded,'base64')});await field.locator('.gift-question-photo img').waitFor();await inspect(p,'gift-photo-attached',scope,true);photoAdded=true;
    }
-   const choice=field.locator('input[type=radio]').first();if(await choice.count())await choice.locator('..').click();
+   const choice=product==='book' && await field.getAttribute('data-question')==='role'
+    ? field.locator('input[name=role][value=teacher]') : field.locator('input[type=radio]').first();
+   if(await choice.count())await choice.locator('..').click();
    for(const input of await field.locator('input[type=text]:visible,textarea:visible').all()){
     await input.fill(await input.getAttribute('inputmode')==='numeric'?'28':fixtures.answer);
    }
@@ -169,7 +171,9 @@ async function targeted(browser,origin,data){
   await field.locator('#book-source-files').setInputFiles(await require('./check-photo-layout.cjs').illustration(p,360,240,false));
   await check('attachment',320,'#book-source-files','content-overflow');
  });
- await check('answer-label',768,'#book-review-answers > div:nth-of-type(8) > dt','text-overlap');
+ const label='#book-review-answers > div:nth-of-type(9) > dt';
+ assert.equal(await p.locator(label).innerText(),'Увлечения');
+ await check('answer-label',768,label,'text-overlap');
  await fs.writeFile(path.join(OUT,'focused.json'),JSON.stringify(rows,null,2));console.log('FOCUSED',JSON.stringify(rows.map(r=>({id:r.id,flags:r.relevant.length,rect:r.rect}))));
  if(phase.includes('after')&&rows.some(r=>r.relevant.length))throw Error('Targeted Renderlint findings remain');
  }finally{await ctx.close();}

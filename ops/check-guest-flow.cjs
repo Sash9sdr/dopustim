@@ -55,9 +55,10 @@ async function revealBookTerms(review) {
   assert.equal(await links.isVisible(), true);
 }
 
-async function fillQuestionnaire(page, book, addPhoto) {
+const bookAppearance = 'Кудрявые волосы, зелёный шарф';
+async function fillQuestionnaire(page, book, addPhoto, role = 'student') {
   const bookValues = {
-    'book-answer':'Александра', 'book-surname':'Котова', 'book-city':'Пермь', 'book-country':'Россия',
+    'book-age':'37', 'book-answer':'Александра', 'book-surname':'Котова', 'book-city':'Пермь', 'book-country':'Россия',
     'book-mother':'София', 'book-father':'Никита', 'book-sister':'Ирина', 'book-brother':'Лев',
   };
   const product = book ? 'book' : 'gift';
@@ -65,11 +66,12 @@ async function fillQuestionnaire(page, book, addPhoto) {
   for (let step = 0; step < 25 && !await review.isVisible(); step++) {
     const field = page.locator('#' + product + '-field');
     await field.waitFor();
-    const choice = field.locator('input[type=radio]').first();
+    const question = book && await field.getAttribute('data-question');
+    const choice = question === 'role' ? field.locator('input[name=role][value="'+role+'"]') : field.locator('input[type=radio]').first();
     if (await choice.count()) await choice.locator('..').click();
     for (const input of await field.locator('input[type=text]:visible, textarea:visible').all()) {
       const value = book && await input.evaluate(el => el.tagName === 'INPUT') ? bookValues[await input.getAttribute('id')] : '';
-      await input.fill(value || 'Александра любит старые карты');
+      await input.fill(question === 'appearance' ? bookAppearance : value || 'Александра любит старые карты');
     }
     if (addPhoto && await field.locator('input[type=file]').count()) await addPhoto(field);
     await page.locator('#' + product + '-next').click();
@@ -132,6 +134,7 @@ async function scenario(browser, origin, data, book) {
       assert.match(answers,/Александра/);
       assert.match(answers,/Котова/);
       assert.match(answers,/Пермь/);
+      assert.ok(answers.includes(bookAppearance));
       assert.doesNotMatch(answers,/Возраст/);
       await context.clearCookies();
       await page.reload();
@@ -157,7 +160,13 @@ async function scenario(browser, origin, data, book) {
         assert.ok(response.ok());
         await route.abort();
       });
-      await page.locator('#gift-build').click();
+      // Rendering the PDF can take longer than the UI timeout. Start the
+      // feedback check only after the simulated connection loss.
+      await Promise.all([
+        page.waitForEvent('requestfailed',{predicate:req=>req.url()===origin+'/api/orders' && req.method()==='POST',timeout:90000}),
+        page.locator('#gift-build').click(),
+      ]);
+      assert.ok(dropped);
       await page.getByText(/Сохранение не подтверждено/).waitFor();
       await page.reload();
       await page.locator('#gift-build').click();
@@ -229,7 +238,7 @@ async function withDemo(run, {adminEmail = '', newspaperProviderFixture = false,
     await rm(data,{recursive:true,force:true});
   }
 }
-module.exports = { withDemo, requestMail, openQuestionnaire, fillQuestionnaire, revealBookTerms };
+module.exports = { bookAppearance, withDemo, requestMail, openQuestionnaire, fillQuestionnaire, revealBookTerms };
 if (require.main === module) withDemo(async (browser,origin,data)=>{
   await scenario(browser,origin,data,true);
   await scenario(browser,origin,data,false);

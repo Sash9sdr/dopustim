@@ -6,7 +6,7 @@ const {once} = require('node:events');
 const {spawn} = require('node:child_process');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const {requestMail,openQuestionnaire,fillQuestionnaire,revealBookTerms} = require('./check-guest-flow.cjs');
+const {bookAppearance,requestMail,openQuestionnaire,fillQuestionnaire,revealBookTerms} = require('./check-guest-flow.cjs');
 const style = process.env.PAYMENT_STYLE;
 if (style) assert.ok(['christmas','soviet-new-year','hogwarts'].includes(style));
 const mailFailure = process.env.TEST_NEWSPAPER_MAIL;
@@ -116,7 +116,7 @@ async function run(browser,origin,data,book){
     await field.locator('input[type=file]').setInputFiles(file);
     await field.locator('.gift-question-photo img').waitFor();
     uploads++;
-  } : undefined);
+  } : undefined, 'teacher');
   if(book) assert.equal(uploads,1);
   else if(style) assert.equal(uploads,2);
   if(!book && simulated){
@@ -154,7 +154,13 @@ async function run(browser,origin,data,book){
   assert.equal((await api('payments',{...sent,declaration:['old',sent.declaration[1]]},409)).error,'legal_version');
   assert.equal((await api('payments',{...sent,declaration:[sent.declaration[0],'old']},409)).error,'legal_version');
   if (book) {
-    for (const changes of [{age:'28'},{role:''},{city:''},{mother:''},{sisterSkip:'yes'}]) {
+    assert.equal(sent.data.answers.role,'teacher');
+    assert.equal(sent.data.answers.age,'37');
+    assert.equal(sent.data.answers.appearance,bookAppearance);
+    for (const changes of [{age:undefined},{age:''},{age:'0'},{age:'3.5'},{age:'1000'},{age:37},
+                           {role:'student'},{role:'student',age:''},
+                           {appearance:undefined},{appearance:'   '},{appearance:'я'.repeat(601)},
+                           {role:''},{city:''},{mother:''},{sisterSkip:'yes'}]) {
       const bad={...sent,data:{...sent.data,answers:{...sent.data.answers,...changes}}};
       assert.equal((await api('payments',bad,400)).error,'book_answers');
     }
@@ -367,12 +373,11 @@ async function run(browser,origin,data,book){
   }
   if(book){
     const brief=await api('book-briefs/'+id);
-    for(const key of ['volume','recipient','surname','hero','role','country','city','character','hobbies',
+    for(const key of ['volume','appearance','recipient','surname','hero','role','age','country','city','character','hobbies',
                        'strength','weakness','mother','father','sister','brother','house']){
       assert.ok(brief.answers[key],key);
       assert.equal(brief.answers[key],sent.data.answers[key],key);
     }
-    assert.equal(Object.hasOwn(sent.data.answers,'age'),false);
     assert.equal(brief.answers.city,'Пермь');
     assert.equal(brief.answers.mother,'София');
     const order=await api('admin/brief',{email,id});
@@ -395,7 +400,8 @@ async function run(browser,origin,data,book){
       await editor.locator('#book-id').filter({hasText:id}).waitFor();
       const answers=await editor.locator('#answers').innerText();
       for(const value of ['Александра','Котова','Пермь','София','Ирина']) assert.ok(answers.includes(value),value);
-      assert.doesNotMatch(answers,/Возраст/);
+      assert.match(answers,/Возраст/);
+      assert.ok(answers.includes('37') && answers.includes(bookAppearance));
       await editor.locator('#book-ready-file').setInputFiles({name:'gift.pdf',mimeType:'application/pdf',buffer:pdf});
       await editor.locator('#publish-book').click();
       await editor.locator('main[aria-busy]').waitFor({state:'hidden'});
