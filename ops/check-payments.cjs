@@ -113,11 +113,17 @@ async function run(browser,origin,data,book){
   } : undefined);
   if(style && !book) assert.equal(uploads,2);
   if(!book && simulated){
+    const puzzle=page.locator('#gift-crossword-summary');
+    assert.match(await puzzle.innerText(),/Пропущено/);
+    await puzzle.getByRole('button',{name:'Изменить: Кроссворд'}).click();
     await page.locator('#gift-crossword-toggle').check();
     for(const [i,answer] of ['Ёлка','Снег','Ангел'].entries()) {
       await page.locator('.cw-clue').nth(i).fill('Вопрос '+(i+1));
       await page.locator('.cw-answer').nth(i).fill(answer);
     }
+    await page.locator('#gift-next').click();
+    await puzzle.waitFor();
+    assert.match(await puzzle.innerText(),/Ёлка/);
   }
   const button=page.locator(book?'#book-save':'#gift-build');
   assert.match(await button.innerText(),simulated?/Перейти к оплате/:/Тестовая оплата/);
@@ -217,6 +223,7 @@ async function run(browser,origin,data,book){
     const brief=await api(briefPath,{id});
     assert.deepEqual(brief.input,sent.data.input);
     assert.deepEqual(brief.pairs,sent.data.pairs||[]);
+    assert.equal(Object.hasOwn(brief.input.answers,'crossword'),false);
     if(simulated) assert.equal(brief.pairs[0].answer,'Ёлка');
     assert.equal(brief.photos.length,originals.length);
     await page.goto(origin+'/admin');

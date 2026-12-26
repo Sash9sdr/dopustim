@@ -228,7 +228,26 @@ async function flow(browser,origin,data,product){
         added=true;
       }
     }else{
+      const summary=get('crossword-summary');
+      const edit=()=>summary.getByRole('button',{name:'Изменить: Кроссворд'}).click();
+      if(!baseline){
+        assert.match(await summary.innerText(),/Пропущено/);
+        await edit();
+        await get('crossword-skip').waitFor();
+        assert.equal(await get('crossword-skip').isChecked(),true);
+        assert.equal(await get('step').innerText(),'Вопрос 15 из 15');
+        await look('crossword-choice');
+        await get('back').click();
+        assert.equal(await get('topic').innerText(),'Подпись');
+        await next();
+      }
       await get('crossword-toggle').check();
+      if(!baseline){
+        await next();
+        await get('crossword-status').filter({hasText:'Проверьте ответы'}).waitFor();
+        assert.equal(await p.evaluate(()=>document.activeElement.id),'gift-crossword-status');
+        await look('crossword-error','#gift-crossword-status');
+      }
       for(const [i,answer] of ['Ёлка','Снег','Ангел'].entries()){
         await p.locator('.cw-clue').nth(i).fill('Вопрос '+(i+1));
         await p.locator('.cw-answer').nth(i).fill(answer);
@@ -238,6 +257,42 @@ async function flow(browser,origin,data,product){
       await get('crossword-test').click();
       await get('crossword-status').filter({hasText:'Сетка готова'}).waitFor();
       await look('puzzle','#gift-crossword-rows');
+      if(!baseline){
+        await get('crossword-skip').check();
+        await next();
+        await summary.waitFor();
+        assert.match(await summary.innerText(),/Пропущено/);
+        await edit();
+        await get('crossword-toggle').check();
+        assert.equal(await p.locator('.cw-answer').first().inputValue(),'Ёлка');
+        await next();
+        await summary.waitFor();
+        assert.match(await summary.innerText(),/Вопрос 3 — Ангел/);
+        // Before the dedicated step, an unchecked review draft stopped on the signature.
+        // Old drafts could also contain enabled but unplaceable word lists.
+        await p.evaluate(()=>{
+          const key=window.giftDrafts.prefix+'paper:hogwarts';
+          const old=JSON.parse(localStorage.getItem(key));
+          old.step--;
+          old.pairs.forEach((pair,i)=>{pair.answer=['ёжик','дом','сыр'][i];});
+          localStorage.setItem(key,JSON.stringify(old));
+        });
+        await p.reload();
+        await summary.waitFor();
+        assert.match(await summary.innerText(),/ёжик/);
+        await get('build').click();
+        await get('crossword-status').filter({hasText:'Все слова не поместились'}).waitFor();
+        assert.equal(await p.evaluate(()=>document.activeElement.id),'gift-crossword-status');
+        const clues=p.locator('.cw-clue'), answers=p.locator('.cw-answer');
+        assert.equal(await clues.count(),3);
+        await clues.first().press('Enter');
+        assert.ok(await answers.first().evaluate(input=>document.activeElement===input));
+        for(const [i,answer] of ['Ёлка','Снег','Ангел'].entries()) await answers.nth(i).fill(answer);
+        await next();
+        await summary.waitFor();
+        assert.match(await summary.innerText(),/Вопрос 1 — Ёлка/);
+        await look('crossword-summary','#gift-crossword-summary');
+      }
     }
     await look('checkout','#'+product+'-order-price');
     if(added) console.log('book file removal verified');

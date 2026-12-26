@@ -27,6 +27,7 @@ async function stepThrough(p) {
     const field=p.locator('#gift-field');
     await field.waitFor();
     await p.waitForFunction(()=>!document.querySelector('.gift-question-outgoing'));
+    if (puzzles && await p.locator('#gift-crossword-toggle').isVisible()) return;
     const choice=field.locator('input[type=radio][value=group],input[type=radio][value=new-year]');
     if (await choice.count()) {
       await choice.locator('..').click();
@@ -71,7 +72,7 @@ async function scenario(browser,origin,data,theme) {
     await stepThrough(p);
     if(puzzles) {
       await p.locator('#gift-crossword-toggle').check();
-      await p.locator('#gift-crossword-toggle').uncheck();
+      await p.locator('#gift-crossword-skip').check();
       assert.ok(await p.locator('#gift-crossword-edit').isHidden());
       await p.locator('#gift-crossword-toggle').check();
       await p.locator('#gift-crossword-add').click();
@@ -89,9 +90,12 @@ async function scenario(browser,origin,data,theme) {
       await p.locator('#gift-crossword-test').click();
       await p.getByText('Сетка готова.',{exact:false}).waitFor();
       await p.reload();
-      await p.locator('#gift-review').waitFor();
+      await p.locator('#gift-crossword-edit').waitFor();
       assert.equal(await p.locator('.cw-answer').first().inputValue(),'Ёл-ка');
       assert.equal(await p.locator('.cw-clue').last().inputValue(),pairs.at(-1)[0]);
+      await p.locator('#gift-next').click();
+      await p.locator('#gift-review').waitFor();
+      assert.ok((await p.locator('#gift-crossword-summary').innerText()).includes(pairs.at(-1)[0]));
       for(const width of widths) {
         await p.setViewportSize({width,height:height(width)});
         assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

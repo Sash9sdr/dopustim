@@ -3705,24 +3705,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   .home-action svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
   .home-action:focus-visible {outline-offset:5px}
   .signature {position:relative;isolation:isolate;perspective:1200px;pointer-events:none}
-  .gift-ribbon {
-    --drift:-6%;position:absolute;z-index:-1;inset:1% auto auto -23%;width:162%;height:111%;
-    overflow:visible;transform-origin:49% 62%;pointer-events:none;
-  }
-  @media (prefers-reduced-motion:no-preference) {
-    .gift-ribbon {
-      transform:translate(calc(var(--travel,0) * var(--drift)),calc(var(--travel,0) * 5%))
-                rotate(calc(var(--travel,0) * -5deg));
-    }
-    .ribbon-light {transform:translateX(calc(var(--travel,0) * -105%))}
-  }
+  .satin {position:absolute;display:block;pointer-events:none;filter:drop-shadow(0 5px 4px #7f290d20)}
+  .gift-ribbon {z-index:-1;left:-47%;top:-13%;width:calc(50vw + 84%);height:134%}
+  .ribbon-fallback {position:absolute;z-index:-1;inset:1% auto auto -23%;width:162%;height:111%;overflow:visible}
+  .gift-ribbon.painted + .ribbon-fallback {display:none}
   .hero-editions {width:97%;aspect-ratio:1.08;margin-left:auto;position:relative}
   .hero-editions img {display:block;position:absolute;height:auto;transform:rotate(var(--lean));box-shadow:2px 3px 5px #3f231834,6px 12px 19px -5px #3f231830,16px 31px 40px -17px #35170855}
   .hero-book {width:54%;top:0;right:6%;--lean:10deg;border-radius:2% 4% 4% 2%}
   .hero-newspaper {width:53%;bottom:0;left:5%;--lean:-10deg;border-radius:1px 3px 4px 1px}
 
   .home-section-title {font-size:clamp(2.45rem,4.5vw,4.125rem);text-align:center;line-height:1.1;margin-bottom:clamp(24px,3.8vw,52px)}
-  .home-steps {background:#faf0e3;padding-block:clamp(44px,6vw,88px)}
+  #main-content {--vellum:#faf0e3;isolation:isolate;background:var(--vellum)}
+  .home-intro::after {
+    content:"";position:absolute;inset:auto 0 0;height:6%;z-index:-1;pointer-events:none;
+    background:linear-gradient(transparent,var(--vellum));
+  }
+  .home-steps {padding-block:clamp(44px,6vw,88px) clamp(72px,8vw,130px)}
   .home-steps .wrap {max-width:1120px}
   .home-steps ol {margin:0;padding:0;list-style:none;counter-reset:step}
   .gift-step {
@@ -3788,7 +3786,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .hero-actions {margin-top:22px}
     .home-action {min-height:50px;font-size:1rem}
     .signature {width:min(96%,42svh,442px)}
-    .gift-ribbon {--drift:13%;width:182%;left:-39%}
+    .gift-ribbon {left:calc(50% - 50vw);width:100vw}
+    .ribbon-fallback {width:182%;left:-39%}
     .home-intro {background:radial-gradient(ellipse 74% 40% at 53% 82%,#edcfabb8,transparent),linear-gradient(#fbf9f5 39%,#faeddd)}
     .home-steps ol {max-width:520px;margin:auto}
     .gift-step {grid-template-columns:minmax(0,1fr);gap:22px;text-align:center;padding-block:30px}
@@ -3814,18 +3813,31 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
 </style>
 <!-- home-motion-bundle:start -->
-<script defer src="/assets/storefront/c16d8c85b1a051509931ae5933f0008115f18c2eb0b4711a73450536049d7054.js"></script>
+<script defer src="/assets/storefront/7bf77dfc08a2641c519a1cc802aab09d896b88eb5947fa95119a006d2cf1e4ed.js"></script>
 <!-- home-motion-bundle:end -->
 <style id="gift-catalogue">
-#gifts {--stage:clamp(192px,min(22vw,30svh),310px);padding-block:clamp(44px,6vw,92px);max-width:1120px}
+/* The same warm paper continues up behind the last step. */
+.gift-setting {position:relative;--muted:#594338;--line:#883f2729}
+.gift-setting::before {
+  content:"";position:absolute;inset:calc(-1 * clamp(280px,32vw,460px)) 0 0;z-index:-1;pointer-events:none;
+  background:
+    linear-gradient(var(--vellum),transparent 25%,transparent 73%,var(--paper)),
+    radial-gradient(ellipse 52% 42% at 50% 34%,#ffedcd 0%,transparent 99%),
+    radial-gradient(ellipse 58% 64% at 97% 47%,#efb99875,transparent),
+    radial-gradient(ellipse 60% 48% at 0% 40%,#efc387a6,transparent),
+    linear-gradient(130deg,#f7dfbf,#f8e6d3 65%,#f3d9b8);
+}
+.section-ribbon {width:100%;height:clamp(103px,12vw,198px);top:0;transform:translateY(-50%)}
+#gifts {--stage:clamp(192px,min(22vw,30svh),310px);padding-block:clamp(68px,7vw,118px) clamp(44px,6vw,92px);max-width:1120px}
 #showcase-note {margin:0 auto 2em;text-align:center;color:var(--muted);max-width:34em;text-wrap:balance}
 .gift-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(36px,6vw,100px)}
 .showpiece {display:grid;grid-template-rows:auto 1fr;min-width:0}
 .gift-preview {
   display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0;padding:24px;
-  background:linear-gradient(130deg,#f3efe9,#e7dfd1);border-radius:24px;
+  background:radial-gradient(ellipse at 48% 24%,#fff0cf,#ecc58f 90%);border-radius:24px;
+  box-shadow:inset 0 1px 1px #fff5ddc9,inset 0 0 0 1px #a9633315,0 12px 30px -23px #78350c80;
 }
-.showpiece:nth-child(even) .gift-preview {background:linear-gradient(130deg,#f4eeeb,#e9d8d1)}
+.showpiece:nth-child(even) .gift-preview {background:radial-gradient(ellipse at 48% 24%,#ffe8cb,#e9b095 92%)}
 .gift-art {display:grid;place-items:center;isolation:isolate;width:100%;height:var(--stage);pointer-events:none}
 :is(.paper-showcase,.book-showcase) {
   --fan-push:68%;--angle:11deg;
@@ -3861,7 +3873,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   .gift-action {padding:10px 16px;gap:8px;font-size:.94rem;min-height:46px}
 }
 @media (max-width:759px) {
-  #gifts {--stage:clamp(78px,27vw,140px);--space:clamp(16px,5vw,24px);max-width:490px;padding-block:clamp(25px,5svh,48px)}
+  #gifts {--stage:clamp(78px,27vw,140px);--space:clamp(16px,5vw,24px);max-width:490px;padding-block:62px clamp(25px,5svh,48px)}
   #gifts-title {margin-bottom:var(--space)}
   .gift-options {grid-template-columns:1fr;gap:calc(var(--space)*1.6)}
   .gift-preview {flex-direction:row;gap:6px;padding:10px 12px;border-radius:18px;justify-content:space-between}
@@ -4111,9 +4123,10 @@ html:has(.sample-view[open]) {overflow:hidden}
       <div class="signature" aria-hidden="true">
         <div class="hero-editions">
           <img class="hero-book" src="/assets/storefront/aa4f56ac88a603410bedd1707323181953d4a82578df82cfb4be01f383516996.webp" width="780" height="1170" alt="" fetchpriority="high">
-          <img class="hero-newspaper" src="/assets/storefront/48b37da5b7545f253a87c7d10cb40214a1572c6f7e68d1fb407167ff5d453850.webp" width="1191" height="1684" alt="" fetchpriority="high">
+          <img class="hero-newspaper" src="/assets/storefront/f6550f64cd0df2143f8824e67b324945cdd75ab176d5a91fea5a90b91b2f194c.webp" width="1191" height="1684" alt="" fetchpriority="high">
         </div>
-        <svg class="gift-ribbon" viewBox="0 0 760 520" fill="none" preserveAspectRatio="none">
+        <canvas class="satin gift-ribbon"></canvas>
+        <svg class="ribbon-fallback" viewBox="0 0 760 520" fill="none" preserveAspectRatio="none">
           <defs>
             <linearGradient id="ribbon-edge" x1="0" x2="1" y1=".1" y2=".6">
               <stop stop-color="#ae271f"/><stop offset=".23" stop-color="#ed7c58"/>
@@ -4172,6 +4185,8 @@ html:has(.sample-view[open]) {overflow:hidden}
       </ol>
     </div>
   </section>
+  <div class="gift-setting">
+    <canvas class="satin section-ribbon" aria-hidden="true"></canvas>
   <section id="gifts" class="home-choices wrap" aria-labelledby="gifts-title" tabindex="-1">
     <h2 class="home-section-title" id="gifts-title">Выберите <em>подарок</em></h2>
   <p id="showcase-note" hidden>Продажи пока закрыты. Посмотрите примеры газет и книг.</p>
@@ -4276,6 +4291,7 @@ html:has(.sample-view[open]) {overflow:hidden}
         <a href="/oferta#refunds">Отказ и возврат</a>
       </nav>
     </div>
+  </div>
 
 <dialog class="sample-view" aria-labelledby="sample-title">
   <header class="sample-head">
@@ -6604,9 +6620,7 @@ a { text-decoration:none }
 @media (min-width:768px) {
   .gift-layout:has(.gift-review:not([hidden])) .gift-aside {position:sticky;top:98px}
 }
-  .cw-editor {margin:24px 0;padding:16px 0;border-block:1px solid var(--studio-line);color:var(--cobalt)}
-  .cw-editor>label {display:flex;align-items:center;gap:12px;font-size:20px;font-weight:bold;cursor:pointer;min-height:44px}
-  #gift-crossword-toggle {width:21px;height:21px;accent-color:var(--cobalt);flex:none}
+  .cw-editor {color:var(--cobalt)}
   .cw-row {display:flex;flex-wrap:wrap;gap:8px;align-items:end;padding-block:12px;border-bottom:1px solid var(--studio-line)}
   .cw-row label {flex:2 1 198px;min-width:0;font:600 14px/1.5 system-ui}
   .cw-row label+label {flex:1 1 122px}
@@ -7787,7 +7801,6 @@ html[data-showcase] .detail .reading-footer {justify-content:center}
 .gift-workspace[data-editor] .gift-review-answers [data-skipped] {color:var(--studio-soft);font-size:14px}
 .gift-workspace[data-editor] .gift-review-photo-heading {align-items:center;gap:4px 8px;flex-wrap:wrap}
 .gift-workspace[data-editor] .gift-review-photo-heading h2,
-.gift-workspace[data-editor] .cw-editor > label,
 .gift-workspace[data-editor] .book-source-control > strong {
   font:620 20px/1.22 var(--sans);letter-spacing:-.02em;color:var(--studio-ink)
 }
@@ -7796,27 +7809,16 @@ html[data-showcase] .detail .reading-footer {justify-content:center}
 .gift-workspace[data-editor] .gift-review-photo img {object-fit:contain;max-height:228px;background:#eeedeb}
 .gift-workspace[data-editor] .gift-review-photo figcaption {padding:8px 14px 14px;gap:4px;font-size:14px}
 .gift-workspace[data-editor] .gift-photo-print-note {font-size:13px;font-weight:450;color:#774333}
-.gift-workspace[data-editor] .cw-editor {margin:0 0 18px;padding:18px 0;border-top:0}
-.gift-workspace[data-editor] .cw-editor>label {justify-content:space-between}
-#gift-workspace[data-editor] #gift-crossword-toggle {
-  order:1;width:46px;height:28px;position:relative;margin:0;cursor:pointer
+.gift-workspace[data-editor] .gift-choices[data-kind=crossword] {
+  grid-template-columns:repeat(2,minmax(0,1fr));
 }
-@media (forced-colors:none) {
-  #gift-workspace[data-editor] #gift-crossword-toggle {
-    appearance:none;background:#d3d0ce;border:0;border-radius:99px
-  }
-  #gift-workspace[data-editor] #gift-crossword-toggle:checked {background:var(--story-berry)}
-  #gift-workspace[data-editor] #gift-crossword-toggle::after {
-    content:"";position:absolute;inset:3px auto auto 3px;border-radius:50%;width:22px;height:22px;
-    background:#fff;box-shadow:0 1px 3px #00000036
-  }
-  #gift-workspace[data-editor] #gift-crossword-toggle:checked::after {transform:translateX(18px)}
-  #gift-workspace[data-editor] #gift-crossword-toggle:focus-visible {outline:2px solid var(--story-berry);outline-offset:3px}
+#gift-workspace[data-editor] .gift-choices[data-kind=crossword] label {
+  gap:6px;padding-inline:clamp(9px,3vw,17px)
 }
-@media (prefers-reduced-motion:no-preference) {
-  #gift-workspace[data-editor] #gift-crossword-toggle::after {transition:transform var(--dur-base) var(--ease-out)}
-}
-.gift-workspace[data-editor] #gift-crossword-edit {margin-top:12px}
+.gift-workspace[data-editor] #gift-crossword-edit {margin-top:18px}
+.gift-workspace[data-editor] #gift-crossword-edit .gift-hint {font-size:14px}
+#gift-workspace[data-editor] #gift-crossword-summary {scroll-margin-top:100px}
+#gift-workspace[data-editor] .gift-review-photo-heading {margin-top:24px}
 .gift-workspace[data-editor] .cw-row {gap:10px;padding-block:18px;border-bottom:1px solid var(--studio-line)}
 .gift-workspace[data-editor] .cw-row label {
   font:520 14px/1.3 var(--sans);color:var(--studio-ink)
@@ -7826,10 +7828,10 @@ html[data-showcase] .detail .reading-footer {justify-content:center}
 #gift-workspace[data-editor] #gift-crossword-test {background:#efe8e7;border-radius:22px;padding-inline:16px}
 #gift-workspace[data-editor] #gift-crossword-status:empty {display:none}
 #gift-workspace[data-editor] #gift-crossword-status {font:520 15px/1.4 var(--sans);margin-bottom:0}
-:is(#book-workspace,#gift-workspace)[data-editor] :is(.cw-editor,.gift-review-photo-heading,.book-source-control,.checkout-note):focus {
+:is(#book-workspace,#gift-workspace)[data-editor] :is(#gift-crossword-summary,.gift-review-photo-heading,.book-source-control,.checkout-note):focus {
   outline:0
 }
-:is(#book-workspace,#gift-workspace)[data-editor] :is(.cw-editor,.gift-review-photo-heading,.book-source-control,.checkout-note):focus-visible {
+:is(#book-workspace,#gift-workspace)[data-editor] :is(#gift-crossword-summary,.gift-review-photo-heading,.book-source-control,.checkout-note):focus-visible {
   outline:2px solid #652e3675;outline-offset:6px;border-radius:3px
 }
 #book-workspace[data-editor] .book-source-control {margin:30px 0 0;gap:10px}
@@ -7949,7 +7951,6 @@ html[data-showcase] .detail .reading-footer {justify-content:center}
   .gift-workspace[data-editor] .cw-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end}
   .gift-workspace[data-editor] .cw-row label:first-child {grid-column:1/-1}
   .gift-workspace[data-editor] .cw-row button {margin-bottom:2px}
-  .gift-workspace[data-editor] .cw-editor > label {font-size:18px}
   .gift-workspace[data-editor] .gift-review-photos {grid-template-columns:minmax(0,1fr)}
   .gift-workspace[data-editor] .gift-review-photo img {max-height:240px}
   .gift-workspace[data-editor] .checkout-note .book-order-price {font-size:17px}
@@ -8117,6 +8118,21 @@ html[data-showcase] .detail .reading-footer {justify-content:center}
             <p class="gift-hint" id="gift-hint"></p>
             <p class="checkout-notice"><b>Демо.</b> Только вымышленные истории и имена. Не добавляйте фото реальных людей, контакты и документы.</p>
             <div class="gift-field" id="gift-field"></div>
+            <div class="cw-editor" id="gift-crossword-editor" hidden>
+              <div class="gift-choices" data-kind="crossword" role="radiogroup" aria-labelledby="gift-heading" aria-describedby="gift-hint">
+                <label><input id="gift-crossword-skip" type="radio" name="puzzle" value="skip"><strong>Без кроссворда</strong></label>
+                <label><input id="gift-crossword-toggle" type="radio" name="puzzle" value="add" aria-controls="gift-crossword-edit"><strong>Добавить кроссворд</strong></label>
+              </div>
+              <div id="gift-crossword-edit" hidden>
+                <p class="gift-hint">Вопрос — от 3 до 48 знаков. Ответ — от 3 до 15 русских букв. Пробелы и дефисы уберём, Ё заменим на Е. Регистр не важен.</p>
+                <div id="gift-crossword-rows"></div>
+                <div class="cw-tools">
+                  <button type="button" class="gift-link" id="gift-crossword-add">+ Добавить пару</button>
+                  <button type="button" class="gift-link" id="gift-crossword-test">Проверить сетку</button>
+                </div>
+                <p role="status" id="gift-crossword-status" tabindex="-1"></p>
+              </div>
+            </div>
             <p class="gift-error" id="gift-error" aria-live="polite"></p>
           </div>
         </div>
@@ -8135,23 +8151,12 @@ html[data-showcase] .detail .reading-footer {justify-content:center}
       <p class="gift-hint" id="gift-review-draft-note" role="status" hidden></p>
       <p class="gift-hint" id="gift-edit-mode">Пробный выпуск. Оформлять и оплачивать заказ не нужно.</p>
       <nav class="story-jump" aria-label="Перейти к разделу проверки выпуска">
-        <button type="button" class="gift-link" data-story-jump=".cw-editor">Кроссворд</button>
+        <button type="button" class="gift-link" data-story-jump="#gift-crossword-summary">Кроссворд</button>
         <button type="button" class="gift-link" data-story-jump=".gift-review-photo-heading">Фото</button>
         <button type="button" class="gift-link" data-story-jump=".checkout-note">Условия</button>
       </nav>
       <div id="gift-review-materials">
         <dl class="gift-review-answers" id="gift-review-answers"></dl>
-        <div class="cw-editor">
-          <label><input id="gift-crossword-toggle" type="checkbox">Добавить кроссворд</label>
-          <div id="gift-crossword-edit" hidden>
-            <p class="gift-hint">Придумайте от 3 до 10 вопросов с разными ответами. Вопрос до 48 знаков. Ответ от 3 до 15 русских букв. Пробелы и дефисы уберём, Ё заменим на Е. Регистр не важен.</p>
-            <div id="gift-crossword-rows"></div>
-            <div class="cw-tools"><button type="button" class="gift-link" id="gift-crossword-add">+ Добавить пару</button>
-              <button type="button" class="gift-link" id="gift-crossword-test">Проверить сетку</button></div>
-            <p class="gift-hint">В выпуске можно будет решать онлайн. В PDF останутся пустые клетки и вопросы.</p>
-            <p role="status" id="gift-crossword-status" tabindex="-1"></p>
-          </div>
-        </div>
         <div class="gift-review-photo-heading">
           <h2>Фотографии</h2>
           <button class="gift-link" id="gift-review-edit-cover" type="button">Фото обложки</button>
@@ -9335,12 +9340,14 @@ const storyUI = (() => {
     const wish = {key:'wish', label:'Пожелание', title:group?'Что бы вы пожелали этим людям?':'Что бы вы пожелали этому человеку?',
       headlines:occasion.finalHeads, photo:true, article:true};
     const sender = {key:'sender', label:'Подпись', title:'От кого будет эта газета?', hint:'Так подпишем пожелание.', max:65, short:true};
+    const puzzle = {key:'crossword', label:'Кроссворд', optional:true, title:'Добавим кроссворд?',
+      hint:'Придумайте от 3 до 10 вопросов о ваших общих историях. Этот шаг можно пропустить.'};
     const branch = group ? groupQuestions : personQuestions;
     return [...setup,...[name,...branch,wish,sender].map(item=>({
       ...item,
       max:articleLimits[item.key] ?? item.max,
       storage:JSON.stringify([draft.subject,item.key]),
-    }))];
+    })),puzzle];
   }
 
   const editions = [
@@ -9795,7 +9802,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     back.hidden = step===0 && !draft.editing;
     back.textContent = draft.editing ? '← К проверке' : '← Назад';
     updateQuestionAction(item);
-    if (item.options) renderChoices(item);
+    if (item.key==='crossword') {
+      field.append(puzzleEditor);
+      puzzleEditor.hidden=false;
+      editPuzzle();
+    } else if (item.options) renderChoices(item);
     else if (item.list) renderPeople(item);
     else if (item.summary) renderSummary(item);
     else renderTextAnswer(item);
@@ -9807,7 +9818,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
 
   function updateQuestionAction(item) {
-    const label = (step===steps.length-1 && !item.options) || draft.editing ? 'К проверке'
+    const label = item.key==='crossword' && !draft.puzzle ? 'Пропустить'
+      : (step===steps.length-1 && !item.options) || draft.editing ? 'К проверке'
       : item.optional && !printText(answerValue(item)) ? 'Пропустить' : 'Далее';
     actionLabel(label);
   }
@@ -9819,6 +9831,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function answerValue(item) {
     if (item.key==='subject') return subjectChoices.find(choice=>choice.value===draft.subject)?.label ?? '';
     if (item.key==='occasion') return occasionValue();
+    if (item.key==='crossword') return draft.puzzle
+      ? draft.pairs?.map(({clue,answer},i)=>`${i+1}. ${clue} — ${answer}`).join('\n') || 'Нужны вопросы и ответы'
+      : '';
     const value = draft.answers[item.storage] ?? '';
     if (item.summary) return summaryPeople().flatMap(({name,key})=>{
       const detail = value[key]?.trim();
@@ -10392,7 +10407,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
   function reviewEdit(index) {
     if (busy) return;
-    draft.editing = true;
+    // For the last step, Next always returns to review. Back still goes to the signature.
+    draft.editing = steps[index].key!=='crossword';
     step = index;
     renderStep(-1);
   }
@@ -10429,6 +10445,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     return node;
   }
 
+  const puzzleEditor=byId('crossword-editor'), puzzleStatus=byId('crossword-status');
   const puzzleToggle=byId('crossword-toggle'), puzzleRows=byId('crossword-rows');
   const puzzleMessages={
     crossword_count:'Нужно от 3 до 10 пар. Добавьте ещё вопрос или отключите кроссворд.',
@@ -10440,12 +10457,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   };
   function editPuzzle() {
     const rows=draft.pairs ??= Array.from({length:3},()=>({clue:'',answer:''}));
+    byId('crossword-skip').checked=!draft.puzzle;
     puzzleToggle.checked=!!draft.puzzle;
     byId('crossword-edit').hidden=!draft.puzzle;
     byId('crossword-add').disabled=rows.length>=10;
-    byId('crossword-status').textContent='';
+    puzzleStatus.textContent='';
     puzzleRows.replaceChildren(...rows.map((entry,i)=>{
       const row=puzzleNode('div','','cw-row');
+      row.setAttribute('role','group');
+      row.setAttribute('aria-label','Пара '+(i+1));
       for(const field of ['clue','answer']) {
         const label=puzzleNode('label',field==='clue'?(i+1)+'. Вопрос':'Ответ');
         const el=document.createElement('input');
@@ -10455,9 +10475,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         el.placeholder=field==='clue'?'Кто сторожит подарки?':'Кот';
         el.value=entry[field];
         el.autocomplete='off';
+        el.enterKeyHint=field==='answer' && i===rows.length-1 ? 'done' : 'next';
+        el.onkeydown=event=>{
+          if (event.key!=='Enter' || event.isComposing) return;
+          const following=field==='clue' ? row.querySelector('.cw-answer') : row.nextElementSibling?.querySelector('.cw-clue');
+          if (following) {
+            event.preventDefault();
+            following.focus();
+          }
+        };
         el.oninput=()=>{
           entry[field]=el.value;
-          byId('crossword-status').textContent='';
+          puzzleStatus.textContent='';
           storeDraft();
         };
         label.append(el);
@@ -10465,12 +10494,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
       const del=puzzleNode('button','Удалить','gift-link');
       del.setAttribute('aria-label','Удалить пару '+(i+1));
-      del.onclick=()=>{rows.splice(i,1); editPuzzle(); storeDraft();};
+      del.onclick=()=>{
+        rows.splice(i,1);
+        editPuzzle();
+        storeDraft();
+        (puzzleRows.children[i]?.querySelector('input') || byId('crossword-add')).focus();
+      };
       row.append(del);
       return row;
     }));
   }
-  puzzleToggle.onchange=()=>{draft.puzzle=puzzleToggle.checked; editPuzzle(); storeDraft();};
+  puzzleEditor.querySelector('.gift-choices').onchange=()=>{
+    draft.puzzle=puzzleToggle.checked;
+    editPuzzle();
+    updateQuestionAction(steps[step]);
+    storeDraft();
+  };
   byId('crossword-add').onclick=()=>{
     if(draft.pairs.length>=10) return;
     draft.pairs.push({answer:'',clue:''});
@@ -10479,7 +10518,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     puzzleRows.lastChild.querySelector('input').focus();
   };
   async function preparePuzzle() {
-    const status=byId('crossword-status');
+    const status=puzzleStatus;
     status.textContent='Подбираем пересечения…';
     try {
       const response=await fetch('/api/crossword',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -10493,9 +10532,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       return null;
     }
   }
-  byId('crossword-test').onclick=async()=>{
+  function revealPuzzleStatus() {
+    // An older review draft may not have visited the new step yet.
+    if (!review.hidden) {
+      const message=puzzleStatus.textContent;
+      reviewEdit(steps.findIndex(item=>item.key==='crossword'));
+      puzzleStatus.textContent=message;
+    }
+    puzzleStatus.focus({preventScroll:true});
+    puzzleStatus.scrollIntoView({block:'center',behavior:'instant'});
+  }
+  async function checkPuzzleStep() {
     setBusy(true);
-    try { await preparePuzzle(); } finally {setBusy(false);}
+    try { return await preparePuzzle(); }
+    finally { setBusy(false); }
+  }
+  byId('crossword-test').onclick=async()=>{
+    if (busy) return;
+    await checkPuzzleStep();
+    revealPuzzleStatus();
   };
 
   // Keep the solution in memory only for the life of this particular issue.
@@ -10767,7 +10822,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     };
   }
   function showReview(animate=false) {
-    editPuzzle();
     stopQuestionTransition();
     draft.editing = false;
     setView('review');
@@ -10779,6 +10833,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       const answer = document.createElement('dd');
       const edit = document.createElement('button');
       term.textContent = label;
+      if (item.key==='crossword') row.id='gift-crossword-summary';
       answer.textContent = answerValue(item) || (optional ? 'Пропущено' : 'Ответ не заполнен');
       answer.toggleAttribute('data-skipped',Boolean(optional && !answerValue(item)));
       edit.className = 'gift-link';
@@ -10846,6 +10901,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     close.disabled = value;
     build.disabled = value;
     byId('review-materials').inert = value;
+    puzzleEditor.inert = value;
     const picker = byId('question-photo');
     if (picker) picker.disabled = value ||
       selectedPhotos().length>=photoLimit && !draft.photos.some(photo=>photo.slot===steps[step]?.storage);
@@ -12185,7 +12241,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   }
 
   function issueAnswers() {
-    return Object.fromEntries(steps.filter(item=>item.key!=='subject' &&
+    return Object.fromEntries(steps.filter(item=>item.key!=='subject' && item.key!=='crossword' &&
       (!item.optional || printText(answerValue(item)))).map(item=>[item.key,answerValue(item)]));
   }
 
@@ -12348,10 +12404,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     };
   }
 
-  function advance(event) {
+  async function advance(event) {
     event.preventDefault();
     if (busy) return;
     const item = steps[step];
+    if (item.key==='crossword' && draft.puzzle && !await checkPuzzleStep()) {
+      revealPuzzleStatus();
+      return;
+    }
     if (item.options) {
       const choice = field.querySelector('input:checked');
       if (!choice) {
@@ -12607,7 +12667,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     const crossword=draft.puzzle ? await preparePuzzle() : null;
     if (draft.puzzle && !crossword) {
       setBusy(false);
-      byId('crossword-status').focus();
+      revealPuzzleStatus();
       return;
     }
     if (window.giftAccount.checkout) {
@@ -12678,7 +12738,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   async function requestIssueBuild(retry=false) {
     if (busy || review.hidden) return;
     if (window.giftAccount.formPreview) {
-      if (draft.puzzle && !await preparePuzzle()) {byId('crossword-status').focus();return;}
+      if (draft.puzzle && !await checkPuzzleStep()) {revealPuzzleStatus();return;}
       return location.assign('/#gifts');
     }
     if (generation.open) generation.close();
