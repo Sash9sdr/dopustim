@@ -42,12 +42,12 @@ withDemo(async (browser, origin) => {
   };
   const open = page.locator('.gift-preview[data-sample=newspaper]');
   const session = await page.context().newCDPSession(page);
-  async function swipe() {
+  async function swipe(from = 335, to = 35) {
     const touch = (type,x)=>session.send('Input.dispatchTouchEvent',{
-      type, touchPoints:x ? [{x,y:415}] : []
+      type, touchPoints:x == null ? [] : [{x,y:415}]
     });
-    await touch('touchStart',335);
-    for(let x=306; x>25; x-=35) await touch('touchMove',x);
+    await touch('touchStart',from);
+    for (let i=1;i<=8;i++) await touch('touchMove',Math.round(from+(to-from)*i/8));
     await touch('touchEnd');
   }
   for(const mobile of [false,true]) {
@@ -73,7 +73,13 @@ withDemo(async (browser, origin) => {
       assert.equal(await el('count').innerText(),'1 из 4');
       assert.equal(await el('reader').locator('canvas').count(),1);
       const inner = mobile?'2 из 4':'2–3 из 4';
-      await turn(mobile && style==='christmas' ? swipe : ()=>el('next').click(),inner);
+      await turn(mobile ? swipe : ()=>el('next').click(),inner);
+      if (mobile) {
+        // A rightward swipe in the body of the page must work outside the spine.
+        await turn(()=>swipe(110,280),'1 из 4');
+        assert(await el('prev').isDisabled());
+        await turn(()=>swipe(250,160),inner);
+      }
       await el('zoom').click();
       await el('image').evaluate(n=>n.decode());
       if (!mobile) {
@@ -87,6 +93,10 @@ withDemo(async (browser, origin) => {
       await turn(()=>page.keyboard.press('ArrowRight'),'4 из 4');
       assert(await el('next').isDisabled());
       await turn(()=>el('prev').click(),mobile?'3 из 4':inner);
+      if (mobile) {
+        await turn(()=>swipe(140,268),'2 из 4');
+        await turn(()=>swipe(20,315),'1 из 4');
+      }
       console.log(width,style,'cover, forward, zoom, keyboard, back');
     }
     await page.keyboard.press('Escape');
@@ -104,6 +114,10 @@ withDemo(async (browser, origin) => {
   assert.equal(await el('reader').locator('canvas').count(),0);
   await el('next').click();
   await count('2 из 4');
+  await swipe(116,268);
+  await count('1 из 4');
+  await swipe();
+  await count('2 из 4');
   await page.emulateMedia({reducedMotion:'no-preference'});
   await ready();
   await count('2 из 4');
@@ -114,6 +128,8 @@ withDemo(async (browser, origin) => {
   await el('image').evaluate(n=>n.decode());
   await el('next').click();
   await count('2 из 4');
+  await swipe(105,265);
+  await count('1 из 4');
   assert(await el('image').isVisible());
   assert.deepEqual(errors,[]);
   console.log('Lazy loading, cleanup, switch during turn, motion preferences, offline engine fallback OK');
