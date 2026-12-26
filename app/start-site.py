@@ -32,7 +32,7 @@ import time
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from zoneinfo import ZoneInfo
-from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, PasskeyError
+from admin_passkey import ADMIN_SESSION_AGE, SCHEMA as ADMIN_SCHEMA, AdminPasskeys, AdminPassword, PasskeyError
 from newspaper_video import BATCH_LIMIT, CLIP_LIMIT, IDENTIFIER, VideoError, VideoQueue
 from newspaper_text import TextEditError, local_edition
 
@@ -1181,6 +1181,7 @@ class SiteServer(ThreadingHTTPServer):
                                             ("mail_budget", "reserved", 86400),
                                             ("public_signup_sends", "sent", LOGIN_RATE_WINDOW),
                                             ("sends", "sent", LOGIN_RATE_WINDOW),
+                                            ("admin_password_codes", "expires", 0),
                                             ("challenges", "expires", 0)):
                     if db.execute(f"SELECT 1 FROM {table} WHERE {field}<=? LIMIT 1", (now - limit,)).fetchone():
                         db.execute(f"DELETE FROM {table} WHERE {field}<=?", (now - limit,))
@@ -1258,13 +1259,20 @@ class SiteServer(ThreadingHTTPServer):
         message = EmailMessage()
         message["From"] = formataddr(("Допустим,", self.sender))
         message["To"] = address
-        message["Subject"] = "Вход в «Допустим,»"
+        message["Subject"] = "Вход в «Допустим,»" if link else "Код для управления заказами «Допустим,»"
         message["Date"] = formatdate(localtime=True)
         message["Message-ID"] = make_msgid(domain=urlsplit(self.origin).hostname)
-        message.set_content(
-            f"Код для входа: {code}\n\nИли откройте одноразовую ссылку:\n{link}\n\n"
-            "Код и ссылка действуют 15 минут. Если вы не запрашивали вход, письмо можно проигнорировать."
-        )
+        if link:
+            message.set_content(
+                f"Код для входа: {code}\n\nИли откройте одноразовую ссылку:\n{link}\n\n"
+                "Код и ссылка действуют 15 минут. Если вы не запрашивали вход, письмо можно проигнорировать."
+            )
+        else:
+            message.set_content(
+                f"Код для входа в управление заказами: {code}\n\n"
+                "Введите код на сайте в том же браузере в течение 5 минут. Никому его не передавайте. "
+                "Если вы не запрашивали этот код, проверьте доступ к почте и свяжитесь с администратором."
+            )
         self.send_mail(message)
 
     def send_mail(self, message):
@@ -1792,8 +1800,9 @@ class Handler(BaseHTTPRequestHandler):
             if time.time() - message["sent"] < LOGIN_AGE:
                 messages.append(message)
         rows = "".join(
-            f'<li>{escape(m["email"])} · код <strong>{escape(m["code"])}</strong> · '
-            f'<a href="{escape(m["link"], quote=True)}">Войти по ссылке</a></li>'
+            f'<li>{escape(m["email"])} · код <strong>{escape(m["code"])}</strong>'
+            + (f' · <a href="{escape(m["link"], quote=True)}">Войти по ссылке</a>' if m["link"] else ' · Управление заказами')
+            + '</li>'
             for m in sorted(messages, key=lambda item: item["sent"], reverse=True)
         )
         page = ('<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width">'
@@ -2370,9 +2379,29 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     mode = b"setup" if keys.can_bootstrap(db, owner) else b"locked"
                 markup = markup.replace(b"ADMIN_ACCESS_MODE", mode)
+                password_mode, _ = AdminPassword(self.server).state(db)
+                markup = markup.replace(b"ADMIN_PASSWORD_MODE", password_mode.encode())
             self.reply(200, markup, "text/html; charset=utf-8", headers=(
                 ("Content-Security-Policy", csp), ("X-Robots-Tag", "noindex, nofollow"),
             ))
+            return
+        if method == "POST" and path in ("/api/admin/password/begin", "/api/admin/password/finish"):
+            if owner != keys.email:
+                raise RequestError(404, "missing")
+            passwords = AdminPassword(self.server)
+            request = self.body(4096)
+            if path.endswith("/begin"):
+                flow, code = passwords.begin(db, request, self.session_token(), self.reserve_login_mail, self.client_ip())
+                try:
+                    self.server.send_login(owner, code, None)
+                except (OSError, smtplib.SMTPException, MailDeliveryUncertain):
+                    with db:
+                        db.execute("DELETE FROM admin_password_codes WHERE token=?", (digest(flow),))
+                    raise RequestError(503, "admin_mail") from None
+                self.send_json({"flow": flow})
+            else:
+                result = passwords.finish(db, request, self.session_token(), session)
+                self.send_json({}, cookie=f"{name}={result}; Max-Age={ADMIN_SESSION_AGE}{same_site}")
             return
         if method == "POST" and path in ("/api/admin/authenticate/begin", "/api/admin/authenticate/finish",
                                           "/api/admin/register/begin", "/api/admin/register/finish"):
@@ -2392,6 +2421,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/admin/logout":
             with db:
                 self.end_admin_session(db)
+                db.execute("DELETE FROM admin_password_codes WHERE binding=?", (self.session_token(),))
             self.send_json({}, cookie=f"{name}=; Max-Age=0{same_site}")
             return
         if not active:

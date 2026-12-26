@@ -200,6 +200,33 @@ async function downloadFromLetter(page, letter, url, button, pdf) {
   assert.deepEqual(await readFile(await file.path()), pdf);
 }
 
+async function verifyOwnerMail(admin, data) {
+  // Exercise the non-demo mail transport and secure cookie in the loopback TLS fixture.
+  const setup = randomBytes(16).toString('hex');
+  const password = randomBytes(24).toString('base64url');
+  execFileSync(python, ['-B','-c', [
+    'import sqlite3,sys,time',
+    'with sqlite3.connect(sys.argv[1]) as db:',
+    '    db.execute("INSERT INTO settings VALUES (?,?)", ("admin_password_setup",sys.argv[2]+":"+str(int(time.time())+600)))'
+  ].join('\n'),join(data,'client.sqlite3'),createHash('sha256').update(setup).digest('hex')]);
+  await admin.locator('#logout').click();
+  await admin.locator('#password-setup-code').fill(setup);
+  await admin.locator('#admin-password').fill(password);
+  await admin.locator('#password-repeat').fill(password);
+  await admin.locator('#password-next').click();
+  await admin.locator('#password-code').waitFor();
+  const letter = await received(data,adminEmail,'Код для управления заказами «Допустим,»');
+  const code = /управление заказами: ([0-9]{8})/.exec(letter.text)?.[1];
+  assert.ok(code && letter.text.includes('5 минут') && !letter.text.includes('http'));
+  assert.ok(!letter.text.includes(password) && !letter.text.includes(setup));
+  await admin.locator('#password-code').fill(code);
+  await admin.locator('#password-verify').click();
+  await admin.locator('#nav-books').waitFor();
+  const cookie = (await admin.context().cookies()).find(item=>item.name==='__Host-dopustim_admin');
+  assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite==='Strict');
+  console.log('Owner password and separate one-time code over loopback TLS SMTP, secure session OK');
+}
+
 async function main() {
   const data = await mkdtemp(join(tmpdir(), 'dopustim-smtp-'));
   const app = spawn(python, ['-Bu', 'ops/smtp-fixture.py', data, mode], {stdio: ['ignore', 'pipe', 'inherit']});
@@ -270,6 +297,7 @@ async function main() {
     const bookPdf = await fixture.pdf({format: 'A4'});
     await fixture.close();
     await giveBook(admin, origin, data, bookOrder.id, bookPdf);
+    if (client) await verifyOwnerMail(admin, data);
     const bookLetter = await received(data, bookEmail, 'Ваша подарочная книга готова');
     await downloadFromLetter(reader, bookLetter, origin + '/book?order=' + bookOrder.id, '#book-customer-pdf',
       bookPdf);

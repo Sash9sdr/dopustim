@@ -92,12 +92,56 @@
   .return { min-height:44px; margin:.6rem 0 -.5rem; color:var(--accent); background:none; font-size:.94rem }
   #passkey-setup:not([hidden]) + #passkey-locked + #login-status { margin-top:.75rem }
   #passkey-login:not([hidden]) + #passkey-setup { margin-top:1.25rem; padding-top:1.25rem; border-top:1px solid #e6e2dd }
+  #password-form:not([hidden]) ~ #passkey-login p { display:none }
+  #password-form:not([hidden]) ~ #passkey-login button { margin-top:.7rem; background:transparent; color:var(--accent); border:1px solid #d5c9c4 }
+  #password-form:not([hidden]) ~ #passkey-setup { margin-top:1.25rem }
+  #password-code-form:not([hidden]) ~ :is(#passkey-login,#passkey-setup) { display:none }
+  .password-field { display:flex; align-items:center; min-width:0; margin:.45rem 0 1rem; position:relative }
+  .password-field input { padding-right:3.1rem }
+  .password-label { margin:0 }
+  #password-toggle { position:absolute; right:3px; width:44px; min-height:44px; background:none; padding:0; color:#655f59 }
+  #password-toggle[aria-pressed=false] path:last-child { display:none }
+  #password-back { background:none; color:var(--accent); min-height:44px; margin:.35rem 0 0; padding:.4rem }
+  #password-code { letter-spacing:.24em; font-variant-numeric:tabular-nums }
+  #password-form small { color:#655f59; font-size:.875rem; font-weight:400; margin:.35rem 0 0 }
+  #password-form input[aria-invalid], #password-code[aria-invalid] { border-color:#8a2728 }
+  form #login-status:not(:empty) { margin:-.5rem 0 1rem; font-size:.91rem }
   @media (prefers-reduced-motion:reduce){ button,a { transition:none; transform:none!important } }
 </style>
 <!-- admin-login-body -->
-<main data-mode="ADMIN_ACCESS_MODE">
+<main data-mode="ADMIN_ACCESS_MODE" data-password="ADMIN_PASSWORD_MODE">
   <div class="mark"><img width="144" height="30" src="ADMIN_WORDMARK" alt="Допустим,"></div>
   <h1>Вход владельца</h1>
+  <form id="password-form" method="post" novalidate hidden>
+    <p id="password-intro">Введите пароль. На почту владельца придёт код подтверждения.</p>
+    <label id="password-setup-label" for="password-setup-code" hidden>Код настройки
+      <input id="password-setup-code" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" disabled required>
+    </label>
+    <label for="admin-password" class="password-label">
+      <span id="password-label">Пароль</span>
+      <small id="password-hint" hidden>От 15 до 128 символов</small>
+    </label>
+    <div class="password-field">
+      <input id="admin-password" name="password" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="none" required>
+      <button id="password-toggle" type="button" aria-controls="admin-password password-repeat" aria-label="Показать пароль" aria-pressed="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12S5.8 5 12 5s10 7 10 7-3.8 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 3l16 18"/>
+        </svg>
+      </button>
+    </div>
+    <label id="password-repeat-label" for="password-repeat" hidden>Повторите пароль
+      <input id="password-repeat" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="none" disabled required>
+    </label>
+    <button id="password-next" type="submit">Получить код на почту</button>
+  </form>
+  <form id="password-code-form" method="post" novalidate hidden>
+    <p id="password-code-hint">На почту владельца отправили 8 цифр. Код действует 5 минут.</p>
+    <label for="password-code">Код из письма
+      <input id="password-code" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="done" aria-describedby="password-code-hint" required>
+    </label>
+    <button id="password-verify" type="submit">Войти</button>
+    <button id="password-back" type="button">Назад к паролю</button>
+  </form>
   <div id="passkey-login" hidden>
     <p>Используйте устройство, на котором сохранили ключ доступа. Подтвердите вход лицом, отпечатком пальца или кодом разблокировки.</p>
     <button type="button" id="use-passkey">Войти с ключом доступа</button>
@@ -116,21 +160,155 @@
   </div>
   <p id="login-status" role="status"></p>
   <a class="return" href="/account">В личный кабинет</a>
-  <noscript><p>Для входа с ключом доступа включите JavaScript.</p></noscript>
+  <noscript><p>Для входа включите JavaScript.</p></noscript>
 </main>
 <!-- admin-passkey-client -->
 <script nonce="ADMIN_NONCE">
 (() => {
   const get = id => document.getElementById(id);
-  const mode = document.querySelector('main').dataset.mode;
+  const {mode, password:passwordMode} = document.querySelector('main').dataset;
+  const enabled = passwordMode === 'login' || passwordMode === 'setup';
+  const setup = passwordMode === 'setup';
+  const form = get('password-form'), confirm = get('password-code-form');
+  const password = get('admin-password'), repeat = get('password-repeat');
+  const setupCode = get('password-setup-code'), code = get('password-code');
+  const toggle = get('password-toggle'), status = get('login-status');
+  const heading = document.querySelector('h1');
+  const title = setup ? 'Создайте пароль' : heading.textContent;
+  let flow = '', busy = false;
+  form.hidden = !enabled;
+  if (setup) {
+    heading.textContent = title;
+    get('password-intro').textContent = 'Код настройки нужен только один раз. Чтобы сохранить пароль, подтвердите его кодом из письма.';
+    get('password-label').textContent = 'Новый пароль';
+    get('password-hint').hidden = get('password-setup-label').hidden = get('password-repeat-label').hidden = false;
+    setupCode.disabled = repeat.disabled = false;
+    password.autocomplete = 'new-password';
+    password.setAttribute('aria-describedby','password-hint');
+    get('password-verify').textContent = 'Сохранить пароль и войти';
+  }
   if (mode === 'recovery') {
     get('passkey-login').hidden = get('passkey-setup').hidden = false;
     get('setup-help').textContent = 'Для нового устройства введите одноразовый код настройки с сервера. Уже сохранённые ключи продолжат работать.';
-    get('create-passkey').textContent = 'Добавить ключ на этом устройстве';
-  } else get('passkey-' + mode).hidden = false;
+    get('create-passkey').textContent = 'Добавить новый ключ';
+  } else if (mode !== 'locked' || !enabled) get('passkey-' + mode).hidden = false;
+
+  function lock(value) {
+    busy = value;
+    for (const button of document.querySelectorAll('button')) button.disabled = value;
+    for (const input of document.querySelectorAll('input')) input.readOnly = value;
+  }
+
+  function showPassword(show) {
+    password.type = repeat.type = show ? 'text' : 'password';
+    toggle.setAttribute('aria-pressed',String(show));
+    toggle.setAttribute('aria-label',show ? 'Скрыть пароль' : 'Показать пароль');
+  }
+  toggle.onclick = () => showPassword(password.type === 'password');
+
+  function clear() {
+    showPassword(false);
+    get('passkey-locked').after(status);
+    password.value = repeat.value = setupCode.value = code.value = '';
+    for (const input of document.querySelectorAll('[aria-invalid]')) input.removeAttribute('aria-invalid');
+    status.textContent = '';
+  }
+  function showStep(nextFlow) {
+    clear();
+    flow = nextFlow;
+    form.hidden = Boolean(flow);
+    confirm.hidden = !flow;
+    heading.textContent = flow ? 'Проверьте почту' : title;
+    (flow ? code : setup ? setupCode : password).focus();
+  }
+  get('password-back').onclick = () => showStep('');
+  code.oninput = () => { code.value = code.value.replace(/[\s-]/g,''); };
+  for (const input of [setupCode,password,repeat,code]) input.addEventListener('input', () => {
+    input.removeAttribute('aria-invalid');
+    status.textContent = '';
+  });
+
+  function invalid(input, text) {
+    for (const other of document.querySelectorAll('[aria-invalid]')) other.removeAttribute('aria-invalid');
+    input.setAttribute('aria-invalid','true');
+    input.closest('label,.password-field').after(status);
+    status.textContent = text;
+    input.focus();
+    status.scrollIntoView({block:'nearest'});
+  }
+  const messages = {
+    admin_password:'Пароль не подошёл. Проверьте раскладку и попробуйте ещё раз.',
+    admin_setup:'Проверьте код настройки. Если его срок истёк, нужен новый код.',
+    admin_password_length:'Введите от 15 до 128 символов.',
+    admin_attempts:'Слишком много попыток. Попробуйте позже.',
+    admin_code:'Код не подошёл. Проверьте цифры или вернитесь к паролю и запросите новый код.',
+    admin_mail:'Письмо отправить не удалось. Попробуйте ещё раз позже.',
+    mail_capacity:'Отправка писем временно приостановлена. Попробуйте позже.'
+  };
+  async function send(step, body, button) {
+    const label = button.textContent;
+    lock(true);
+    showPassword(false);
+    button.textContent = step === 'begin' ? 'Отправляем код…' : 'Проверяем…';
+    status.textContent = '';
+    try {
+      const response = await fetch('/api/admin/password/' + step, {
+        method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (step === 'finish') {
+        clear();
+        flow = '';
+        location.replace('/account/workspace');
+        return;
+      }
+      if (!result.flow || typeof result.flow !== 'string') throw new Error('request');
+      lock(false);
+      showStep(result.flow);
+    } catch (error) {
+      if (error.message === 'missing') return location.replace('/account');
+      lock(false);
+      showPassword(false);
+      const text = messages[error.message] || 'Не удалось связаться с сервером. Попробуйте ещё раз.';
+      const input = step === 'finish' ? code : error.message === 'admin_setup' && setup ? setupCode : password;
+      input.value = '';
+      if (input === password) repeat.value = '';
+      invalid(input,text);
+    } finally {
+      button.textContent = label;
+      lock(false);
+    }
+  }
+
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (busy || flow || !enabled) return;
+    if (setup && !/^[A-Za-z0-9_-]{32}$/.test(setupCode.value.trim())) return invalid(setupCode,'Введите 32 символа кода настройки.');
+    const length = Array.from(password.value).length;
+    if (!length) return invalid(password,'Введите пароль.');
+    if (setup && (length < 15 || length > 128)) return invalid(password,messages.admin_password_length);
+    if (setup && password.value !== repeat.value) return invalid(repeat,'Пароли не совпадают.');
+    const body = {password:password.value};
+    if (setup) body.setup = setupCode.value.trim();
+    send('begin',body,get('password-next'));
+  };
+  confirm.onsubmit = event => {
+    event.preventDefault();
+    if (busy || !flow || !enabled) return;
+    if (!/^[0-9]{8}$/.test(code.value)) return invalid(code,'Введите 8 цифр из письма.');
+    send('finish',{flow,code:code.value},get('password-verify'));
+  };
+  window.addEventListener('pagehide', () => {
+    clear();
+    flow = get('setup-code').value = '';
+  });
+  window.addEventListener('pageshow',event=>{ if (event.persisted) location.reload(); });
+
   async function begin(action, button) {
-    if (button.disabled) return;
-    button.disabled = true;
+    if (busy || button.disabled) return;
+    clear();
+    lock(true);
     const label=button.textContent;
     button.textContent='Подтвердите вход…';
     get('login-status').textContent = '';
@@ -145,7 +323,7 @@
         ? 'Вход не подтверждён. Если ключ на телефоне, выберите другое устройство и отсканируйте QR-код камерой телефона.'
         : window.adminPasskey.message(error);
     } finally {
-      button.disabled = false;
+      lock(false);
       button.textContent=label;
     }
   }

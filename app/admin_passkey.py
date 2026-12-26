@@ -1,11 +1,11 @@
-"""WebAuthn and short-lived sessions for the single configured administrator."""
+"""WebAuthn, password plus email, and short-lived sessions for the single configured administrator."""
 
 import hmac
 import json
 import re
 import secrets
 import time
-from hashlib import sha256
+from hashlib import pbkdf2_hmac, sha256
 from urllib.parse import urlsplit
 
 
@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS admin_passkeys (
 );
 CREATE TABLE IF NOT EXISTS admin_sessions (
     token TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_password_codes (
+    token TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+    binding TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,
+    proof TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL,
+    version TEXT NOT NULL, proposed TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS admin_challenges (
     token TEXT PRIMARY KEY, email TEXT NOT NULL, challenge BLOB NOT NULL,
@@ -211,8 +217,129 @@ class AdminPasskeys:
                         return None
             except self.invalid_proof:
                 raise PasskeyError(400, "admin_proof") from None
-            token = secrets.token_urlsafe(32)
+            return new_admin_session(db, self.email, session)
+
+
+PASSWORD_CODE_AGE = 5 * 60
+PASSWORD_ROUNDS = 600_000
+
+
+class AdminPassword:
+    """A password and an independent mailbox challenge, for the verified owner only."""
+
+    def __init__(self, server):
+        self.server = server
+        self.email = server.admin_email
+        self.setting = "admin_password:" + digest(self.email)
+
+    def state(self, db):
+        saved = db.execute("SELECT value FROM settings WHERE name=?", (self.setting,)).fetchone()
+        if saved:
+            return "login", saved[0]
+        setup = db.execute("SELECT value FROM settings WHERE name='admin_password_setup'").fetchone()
+        if setup:
+            value, _, expires = setup[0].partition(":")
+            if re.fullmatch(r"[a-f0-9]{64}", value) and expires.isdecimal() and int(expires) > int(time.time()):
+                return "setup", setup[0]
+        return "off", ""
+
+    @staticmethod
+    def _verifier(password, salt):
+        try:
+            raw = password.encode("utf-8")
+        except UnicodeError:
+            raise PasskeyError(400, "admin_password_length") from None
+        derived = pbkdf2_hmac("sha256", raw, bytes.fromhex(salt), PASSWORD_ROUNDS)
+        return f"pbkdf2-sha256:{PASSWORD_ROUNDS}:{salt}:{derived.hex()}"
+
+    def _check_password(self, mode, current, body):
+        password = body.get("password")
+        if not isinstance(password, str) or not 15 <= len(password) <= 128 or not password.strip():
+            raise PasskeyError(400, "admin_password_length")
+        if mode == "setup":
+            setup = body.get("setup")
+            if (not isinstance(setup, str) or not SETUP.fullmatch(setup)
+                    or not hmac.compare_digest(digest(setup), current.partition(":")[0])):
+                raise PasskeyError(403, "admin_setup")
+            return self._verifier(password, secrets.token_hex(16))
+        match = re.fullmatch(r"pbkdf2-sha256:[0-9]+:([a-f0-9]{32}):[a-f0-9]{64}", current)
+        if (mode != "login" or not match or "setup" in body
+                or not hmac.compare_digest(current, self._verifier(password, match[1]))):
+            raise PasskeyError(403, "admin_password")
+        return ""
+
+    def _require_owner(self, db, binding):
+        if not binding or not db.execute("SELECT 1 FROM sessions WHERE token=? AND email=? AND expires>?",
+                                         (binding, self.email, int(time.time()))).fetchone():
+            raise PasskeyError(404, "missing")
+
+    def begin(self, db, body, binding, reserve_mail, client_ip):
+        now = int(time.time())
+        rate = self.server.proof("admin-password-rate", self.email)
+        # Commit each attempt before checking the password. Don't hold a write lock during PBKDF2 or SMTP.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            self._require_owner(db, binding)
+            mode, current = self.state(db)
+            if mode == "off":
+                raise PasskeyError(403, "admin_setup")
+            if db.execute("SELECT COUNT(*) FROM sends WHERE email=? AND sent>?", (rate, now-900)).fetchone()[0] >= 10:
+                raise PasskeyError(429, "admin_attempts")
+            db.execute("INSERT INTO sends VALUES (?, '', ?)", (rate, now))
+        proposed = self._check_password(mode, current, body)
+        flow = secrets.token_urlsafe(32)
+        code = f"{secrets.randbelow(100_000_000):08d}"
+        mail_rate = self.server.proof("admin-password-mail", self.email)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            self._require_owner(db, binding)
+            if self.state(db) != (mode, current):
+                raise PasskeyError(403, "admin_setup")
             now = int(time.time())
-            db.execute("DELETE FROM admin_sessions WHERE token=? OR expires<=?", (session, now))
-            db.execute("INSERT INTO admin_sessions VALUES (?,?,?)", (digest(token), self.email, now + ADMIN_SESSION_AGE))
-        return token
+            if db.execute("SELECT 1 FROM sends WHERE email=? AND sent>?", (mail_rate, now-30)).fetchone():
+                raise PasskeyError(429, "admin_attempts")
+            eligible, _ = reserve_mail(db, self.email, client_ip, now)
+            if not eligible:
+                raise PasskeyError(429, "mail_capacity")
+            db.execute("INSERT INTO sends VALUES (?, '', ?)", (mail_rate, now))
+            db.execute("DELETE FROM admin_password_codes WHERE email=? OR expires<=?", (self.email, now))
+            db.execute("""INSERT INTO admin_password_codes
+                       (token,email,binding,proof,expires,attempts,version,proposed) VALUES (?,?,?,?,?,0,?,?)""",
+                       (digest(flow), self.email, binding, self.server.proof("admin-code:" + flow, code),
+                        now + PASSWORD_CODE_AGE, digest(current), proposed))
+        return flow, code
+
+    def finish(self, db, body, binding, session):
+        flow, code = body.get("flow"), body.get("code")
+        if (not isinstance(flow, str) or not TOKEN.fullmatch(flow)
+                or not isinstance(code, str) or not re.fullmatch(r"[0-9]{8}", code)):
+            raise PasskeyError(400, "admin_code")
+        now = int(time.time())
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            self._require_owner(db, binding)
+            row = db.execute("""SELECT * FROM admin_password_codes WHERE token=? AND email=? AND binding=?
+                              AND expires>? AND attempts<5""", (digest(flow), self.email, binding, now)).fetchone()
+            if not row:
+                raise PasskeyError(400, "admin_code")
+            if hmac.compare_digest(row["proof"], self.server.proof("admin-code:" + flow, code)):
+                mode, current = self.state(db)
+                if (mode != ("setup" if row["proposed"] else "login")
+                        or not hmac.compare_digest(digest(current), row["version"])):
+                    raise PasskeyError(403, "admin_setup")
+                if mode == "setup":
+                    db.execute("INSERT INTO settings (name,value) VALUES (?,?)", (self.setting, row["proposed"]))
+                    db.execute("DELETE FROM settings WHERE name='admin_password_setup'")
+                db.execute("DELETE FROM admin_password_codes WHERE email=?", (self.email,))
+                return new_admin_session(db, self.email, session)
+            db.execute("UPDATE admin_password_codes SET attempts=attempts+1 WHERE token=?", (digest(flow),))
+        # Invalid attempts must be committed even when the client receives an error.
+        raise PasskeyError(400, "admin_code")
+
+
+def new_admin_session(db, email, session):
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    db.execute("DELETE FROM admin_sessions WHERE token=? OR expires<=?", (session, now))
+    db.execute("INSERT INTO admin_sessions VALUES (?,?,?)", (digest(token), email, now + ADMIN_SESSION_AGE))
+    return token
