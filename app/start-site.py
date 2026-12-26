@@ -74,14 +74,14 @@ LEGAL_TITLES = {
     "/consent": "Согласия на обработку данных",
     "/contacts": "Реквизиты и контакты",
 }
+BOOK_RELATIVES = ("mother", "father", "sister", "brother")
 BOOK_LIMITS = {
-    "recipient": 4, "hero": 90, "age": 3, "occasion": 180, "character": 1800,
-    "appearance": 600, "hobbies": 900, "likes": 600, "dislikes": 600,
-    "habits": 900, "motivation": 600, "fears": 600, "parents": 600, "siblings": 600,
-    "house": 32, "magic": 1800, "people": 1800, "memories": 1800,
-    "adventure": 1800, "boundaries": 1800, "dedication": 1800,
+    "recipient": 4, "surname": 90, "hero": 90, "role": 7, "city": 100, "country": 100,
+    "character": 1800, "hobbies": 900, "strength": 900, "weakness": 900, "house": 32,
+    **{key: 120 for key in BOOK_RELATIVES},
+    **{key + "Skip": 3 for key in BOOK_RELATIVES},
 }
-BOOK_HOUSES = ("", "Гриффиндор", "Когтевран", "Пуффендуй", "Слизерин", "Пусть выберет автор")
+BOOK_HOUSES = ("Гриффиндор", "Когтевран", "Пуффендуй", "Слизерин", "Пусть выберет автор")
 BOOK_VOLUMES = {
     "philosophers-stone": ("Философский камень", "Например, первое письмо из школы магии, неожиданная дружба или тайна старинного камня."),
     "chamber-of-secrets": ("Тайная комната", "Например, тайное послание, загадка школьных подземелий или странный голос за стеной."),
@@ -289,6 +289,11 @@ def spoken_audio(recording):
     return trimmed.getvalue()
 
 
+def book_hero(answers):
+    # Existing paid orders may store the full name in the original hero field.
+    return " ".join(filter(None, (answers["hero"], answers.get("surname"))))
+
+
 def validate_book_brief(body):
     identifier = body.get("id")
     answers = body.get("answers")
@@ -297,7 +302,7 @@ def validate_book_brief(body):
 
     if answers.keys() - BOOK_LIMITS.keys() - {"volume"}:
         raise RequestError(400, "book_answers")
-    selected = answers.get("volume", BOOK_DEFAULT_VOLUME)
+    selected = answers.get("volume")
     if not isinstance(selected, str) or selected not in BOOK_VOLUMES:
         raise RequestError(400, "book_answers")
     prepared = {"volume": selected}
@@ -315,13 +320,13 @@ def validate_book_brief(body):
         prepared[key] = value
 
     if (prepared["recipient"] not in ("self", "gift") or len(prepared["hero"]) < 2
-            or not prepared["character"] or prepared["house"] not in BOOK_HOUSES):
+            or prepared["role"] not in ("student", "teacher") or prepared["house"] not in BOOK_HOUSES
+            or not all(prepared[key] for key in ("city", "country", "character", "hobbies", "strength", "weakness"))):
         raise RequestError(400, "book_answers")
-    age = prepared["age"]
-    if age and (not re.fullmatch(r"[0-9]{1,3}", age) or not 1 <= int(age) <= 120):
-        raise RequestError(400, "book_answers")
-    if prepared["recipient"] == "self":
-        prepared["occasion"] = ""
+    for key in BOOK_RELATIVES:
+        # A checked omission is an explicit choice, never an implicit empty answer.
+        if prepared[key + "Skip"] != ("" if prepared[key] else "yes"):
+            raise RequestError(400, "book_answers")
     return identifier, prepared
 
 
@@ -1865,7 +1870,7 @@ class Handler(BaseHTTPRequestHandler):
                     created = int(time.time())
                     self.bind_declaration(db, owner, "book", identifier)
                     db.execute("INSERT INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
-                               (owner, identifier, answers["hero"], created, content))
+                               (owner, identifier, book_hero(answers), created, content))
                     db.executemany("INSERT INTO book_sources VALUES (?,?,?,?,?,?)",
                                    ((owner, identifier, position, *file) for position, file in enumerate(files)))
                 else:

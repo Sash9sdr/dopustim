@@ -139,6 +139,7 @@ async function launch(args){
       }else assert.equal(await root.locator('.gift-voice').count(),0);
       await fillQuestionnaire(p,book);
       const review=p.locator('#'+kind+'-review');
+      if (book) await review.locator('#book-terms-detail summary').tap();
       assert.match(await review.innerText(),/заказ не будет создан/);
       const done=p.locator(book?'#book-save':'#gift-build');
       assert.match(await done.innerText(),/Завершить просмотр/);

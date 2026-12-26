@@ -119,6 +119,10 @@ async function run(browser,origin,data){
   for(let i=0;i<25&&!await review.isVisible();i++){
    const field=p.locator('#'+product+'-field');await field.waitFor();
    await inspect(p,product+'-step-'+String(i+1).padStart(2,'0'),scope,i===0);
+   if(product==='book'&&await field.locator('#book-source-files').count()) {
+    await field.locator('#book-source-files').setInputFiles(await require('./check-photo-layout.cjs').illustration(p,360,240,false));
+    await field.locator('#book-source-list li').waitFor();await inspect(p,'book-photo-attached',scope,true);
+   }
    if(product==='gift'&&!photoAdded&&await field.locator('input[type=file]').count()){
     const encoded=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=360;c.height=240;const g=c.getContext('2d');g.fillStyle='#efe6d5';g.fillRect(0,0,360,240);g.fillStyle='#711f37';g.beginPath();g.arc(180,120,58,0,Math.PI*2);g.fill();return c.toDataURL('image/jpeg',.72).split(',')[1];});
     await field.locator('input[type=file]').first().setInputFiles({name:'demo-card.jpg',mimeType:'image/jpeg',buffer:Buffer.from(encoded,'base64')});await field.locator('.gift-question-photo img').waitFor();await inspect(p,'gift-photo-attached',scope,true);photoAdded=true;
@@ -130,6 +134,11 @@ async function run(browser,origin,data){
    await p.locator('#'+product+'-next').click();await p.waitForTimeout(350);await p.waitForFunction(()=>!document.querySelector('.gift-question-outgoing'));
   }
   await review.waitFor();await inspect(p,product+'-review',scope,true);
+  if(product==='book'){
+   await require('./check-guest-flow.cjs').revealBookTerms(review);
+   await inspect(p,'book-terms-expanded',scope,true);
+   await review.locator('#book-terms-detail summary').click();
+  }
   let releaseUpload;const uploading=product==='gift'?new Promise(ok=>releaseUpload=ok):null;
   if(uploading)await p.route('**/api/orders',async route=>{if(route.request().method()==='POST')await uploading;await route.continue();}, {times:1});
   await p.locator(product==='book'?'#book-save':'#gift-build').click();if(uploading){try{await p.locator('#gift-generation[open]').waitFor();await inspect(p,'gift-generation','#gift-generation',true);}finally{releaseUpload();}}
@@ -156,8 +165,11 @@ async function targeted(browser,origin,data){
  await p.screenshot({path:path.join(OUT,id+'-'+w+'.png'),animations:'disabled'});rows.push({id,w,target,rule,relevant,rect});};
  try{await p.goto(origin+'/book?volume=chamber-of-secrets',{waitUntil:'domcontentloaded'});await p.locator('#account-email').waitFor();
  const mail=await requestMail(p,data,fixtures.email);await check('buttons',320,'#account-change','cramped-control');await p.locator('#account-code').fill(mail.code);await p.locator('#account-code-form button[type=submit]').click();await acceptTermsIfNeeded(p, '#book-form');
- await (require('./check-guest-flow.cjs').fillQuestionnaire)(p,true);
- await check('attachment',320,'#book-source-files','content-overflow');await check('answer-label',768,'#book-review-answers > div:nth-of-type(8) > dt','text-overlap');
+ await (require('./check-guest-flow.cjs').fillQuestionnaire)(p,true,async field=>{
+  await field.locator('#book-source-files').setInputFiles(await require('./check-photo-layout.cjs').illustration(p,360,240,false));
+  await check('attachment',320,'#book-source-files','content-overflow');
+ });
+ await check('answer-label',768,'#book-review-answers > div:nth-of-type(8) > dt','text-overlap');
  await fs.writeFile(path.join(OUT,'focused.json'),JSON.stringify(rows,null,2));console.log('FOCUSED',JSON.stringify(rows.map(r=>({id:r.id,flags:r.relevant.length,rect:r.rect}))));
  if(phase.includes('after')&&rows.some(r=>r.relevant.length))throw Error('Targeted Renderlint findings remain');
  }finally{await ctx.close();}

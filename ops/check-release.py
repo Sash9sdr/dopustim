@@ -170,16 +170,23 @@ def check_books(origin, data):
     login(first, origin, data, owner, "book", "chamber-of-secrets")
     login(second, origin, data, "another-reader@example.test", "account")
 
-    answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "age": "24", "character": "Любит карты",
-               "occasion": "День рождения", "house": "Когтевран", "magic": "Понимать сов"}
+    answers = {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Александра", "surname": "Звёздная",
+               "role": "student", "city": "Пермь", "country": "Россия", "character": "Любит карты",
+               "hobbies": "Рисует", "strength": "Находчивость", "weakness": "Нетерпеливость",
+               "mother": "Ира", "fatherSkip": "yes", "sisterSkip": "yes", "brother": "Макс", "house": "Когтевран"}
     photo = base64.b64encode(BOOK_JPEG).decode()
     payload = {"id": str(uuid4()), "owner": owner, "answers": answers,
                "files": [{"name": "Фото героя.jpg", "content": photo}]}
     saved_path = library + "/" + payload["id"]
-    for invalid in [{"parents":"Я"*601},{"siblings":None},{"motivation":"a\x00b"},{"passport":"unexpected"}]:
+    for invalid in [{"age": "24"}, {"passport": "unexpected"}, {"surname": "А"*91}, {"volume": "missing"},
+                    {"role": "pupil"}, {"city": " "}, {"country": "Я"*101}, {"hobbies": None}, {"strength": "Я"*901},
+                    {"weakness": "a\x00b"}, {"mother": "Я"*121}, {"mother": ""}, {"motherSkip": "yes"},
+                    {"father": "Иван"}, {"sisterSkip": "no"}, {"brother": ""}, {"house": ""}]:
         assert api(first, origin, library, {**payload, "answers": {**answers, **invalid}}, 400) == {"error": "book_answers"}
-    assert api(first, origin, library, {**payload, "answers": {**answers, "age": "121"}}, 400) == {"error": "book_answers"}
-    assert api(first, origin, library, {**payload, "answers": {**answers, "volume": "missing"}}, 400) == {"error": "book_answers"}
+    for omitted in ("volume", "recipient", "hero", "role", "city", "country", "hobbies", "character", "strength",
+                    "weakness", "house", "mother", "fatherSkip", "sisterSkip", "brother"):
+        incomplete = {key: value for key, value in answers.items() if key != omitted}
+        assert api(first, origin, library, {**payload, "answers": incomplete}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "files": [{"name": "bad.txt", "content": "YQ=="}]}, 400) == {"error": "book_files"}
     assert api(first, origin, library, {**payload, "price": -100}, 400) == {"error": "book_answers"}
     assert api(first, origin, library, {**payload, "files": [{"name": "Фото.pdf", "content": photo}]}, 400) == {"error": "book_files"}
@@ -195,9 +202,14 @@ def check_books(origin, data):
     assert listed["id"] == record["id"] and listed["volume"] == answers["volume"] and listed["status"] == "new"
     stored = api(first, origin, saved_path)["answers"]
     assert all(stored[key] == value for key, value in answers.items())
-    legacy = {key: value for key, value in answers.items() if key != "volume"}
-    saved = api(first, origin, library, {"owner": owner, "id": str(uuid4()), "answers": legacy})
-    assert api(first, origin, library + "/" + saved["id"])["answers"]["volume"] == "philosophers-stone"
+    assert listed["hero"] == "Александра Звёздная"
+    other = {**answers, "role": "teacher", "recipient": "self", "mother": "", "motherSkip": "yes",
+             "brother": "", "brotherSkip": "yes", "house": "Пусть выберет автор"}
+    del other["surname"]
+    saved = api(first, origin, library, {"owner": owner, "id": str(uuid4()), "answers": other})
+    teacher = api(first, origin, library + "/" + saved["id"])
+    assert teacher["hero"] == "Александра" and teacher["answers"]["role"] == "teacher"
+    assert all(teacher["answers"][key + "Skip"] == "yes" for key in ("mother", "father", "sister", "brother"))
     return first, payload["id"]
 
 
@@ -250,6 +262,8 @@ def check_admin(origin, data, book_customer, book_id):
     assert brief["answers"]["character"] == "Любит карты" and brief["files"][0]["name"] == "Фото героя.jpg"
     queue = api(administrator, origin, "/api/admin/books", {"query": "АЛЕКСАНДРА", "status": "new"})
     assert queue["totals"]["new"] == 2 and {row["id"] for row in queue["orders"]} >= {book_id}
+    by_surname = api(administrator, origin, "/api/admin/books", {"query": "ЗВЁЗДНАЯ"})
+    assert [row["id"] for row in by_surname["orders"]] == [book_id]
     headers.update({"Content-Type": "application/json", "Origin": origin})
     source = Request(origin + "/api/admin/book/source", json.dumps({**book_keys, "position": 0}).encode(), headers)
     with administrator.open(source, timeout=5) as response:

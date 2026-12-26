@@ -6,7 +6,7 @@ const {once} = require('node:events');
 const {spawn} = require('node:child_process');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const {requestMail,openQuestionnaire,fillQuestionnaire} = require('./check-guest-flow.cjs');
+const {requestMail,openQuestionnaire,fillQuestionnaire,revealBookTerms} = require('./check-guest-flow.cjs');
 const style = process.env.PAYMENT_STYLE;
 if (style) assert.ok(['christmas','soviet-new-year','hogwarts'].includes(style));
 const mailFailure = process.env.TEST_NEWSPAPER_MAIL;
@@ -102,7 +102,13 @@ async function run(browser,origin,data,book){
   await page.locator(selector+'-form').waitFor();
   const originals=[];
   let uploads=0;
-  await fillQuestionnaire(page,book,style && !book ? async field=>{
+  await fillQuestionnaire(page,book,book ? async field=>{
+    const file=await require('./check-photo-layout.cjs').illustration(page,540,720,false);
+    originals.push(file.buffer);
+    await field.locator('#book-source-files').setInputFiles(file);
+    await field.locator('#book-source-list li').waitFor();
+    uploads++;
+  } : style ? async field=>{
     if (uploads>=2) return;
     const {illustration}=require('./check-photo-layout.cjs');
     const file=uploads ? await illustration(page,1700,440,true) : await illustration(page,810,1440,false);
@@ -111,7 +117,8 @@ async function run(browser,origin,data,book){
     await field.locator('.gift-question-photo img').waitFor();
     uploads++;
   } : undefined);
-  if(style && !book) assert.equal(uploads,2);
+  if(book) assert.equal(uploads,1);
+  else if(style) assert.equal(uploads,2);
   if(!book && simulated){
     const puzzle=page.locator('#gift-crossword-summary');
     assert.match(await puzzle.innerText(),/Пропущено/);
@@ -127,6 +134,7 @@ async function run(browser,origin,data,book){
   }
   const button=page.locator(book?'#book-save':'#gift-build');
   assert.match(await button.innerText(),simulated?/Перейти к оплате/:/Тестовая оплата/);
+  if (book) await revealBookTerms(page.locator('#book-review'));
   if (simulated) {
     const terms = await page.locator(selector+'-review .checkout-note').innerText();
     assert.match(terms,/сохранит анкету и файлы, даже если вы не завершите платёж/);
@@ -134,9 +142,7 @@ async function run(browser,origin,data,book){
     if (book) assert.match(terms,/Вход и пароль не нужны/);
   }
   await audit(page,selector+'-review',book?'book-review':'gift-review');
-  if (book) await page.locator('#book-source-files').setInputFiles({
-    name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')
-  });
+  if (book) await page.locator('#book-terms-detail summary').click();
   await button.click();
   await page.waitForURL('https://yoomoney.ru/**').catch(async err=>{
     console.error(await page.locator(selector+'-review').innerText().then(s=>s.slice(-300)));throw err;
@@ -147,6 +153,12 @@ async function run(browser,origin,data,book){
   assert.equal((await api('payments',{...sent,declaration:null},409)).error,'legal_version');
   assert.equal((await api('payments',{...sent,declaration:['old',sent.declaration[1]]},409)).error,'legal_version');
   assert.equal((await api('payments',{...sent,declaration:[sent.declaration[0],'old']},409)).error,'legal_version');
+  if (book) {
+    for (const changes of [{age:'28'},{role:''},{city:''},{mother:''},{sisterSkip:'yes'}]) {
+      const bad={...sent,data:{...sent.data,answers:{...sent.data.answers,...changes}}};
+      assert.equal((await api('payments',bad,400)).error,'book_answers');
+    }
+  }
   const same=await api('payments',sent);
   assert.equal(same.redirect,page.url());
   const offer=await ctx.request.get(origin+'/api/payments/offer/'+id);
@@ -355,10 +367,22 @@ async function run(browser,origin,data,book){
   }
   if(book){
     const brief=await api('book-briefs/'+id);
-    for(const field of ['volume','character','hobbies','parents','siblings','likes','motivation']){
-      assert.ok(brief.answers[field]);
-      assert.equal(brief.answers[field],sent.data.answers[field]);
+    for(const key of ['volume','recipient','surname','hero','role','country','city','character','hobbies',
+                       'strength','weakness','mother','father','sister','brother','house']){
+      assert.ok(brief.answers[key],key);
+      assert.equal(brief.answers[key],sent.data.answers[key],key);
     }
+    assert.equal(Object.hasOwn(sent.data.answers,'age'),false);
+    assert.equal(brief.answers.city,'Пермь');
+    assert.equal(brief.answers.mother,'София');
+    const order=await api('admin/brief',{email,id});
+    assert.equal(order.hero,'Александра Котова');
+    assert.equal(order.files.length,1);
+    assert.equal(order.files[0].mime,'image/png');
+    const source=await ctx.request.post(origin+'/api/admin/book/source',{headers:{Origin:origin},data:{email,id,position:0}});
+    assert.equal(source.status(),200);
+    assert.deepEqual(await source.body(),originals[0]);
+    await api('admin/book/source',{email,id,position:1},404);
     await api('admin/book/update',{email,id,status:'ready',version:0,pdf:Buffer.from('%PDF-1.4 test').toString('base64')},400);
     const manual={email,id,status:'ready',version:0,gift_url:'https://gift.example.test/book',pdf:Buffer.from('%PDF-1.4 test').toString('base64')};
     await api('admin/book/update',manual,simulated?400:200);
@@ -369,6 +393,9 @@ async function run(browser,origin,data,book){
       await editor.goto(origin+'/admin');
       await editor.locator('#work-list .row').filter({hasText:email}).click();
       await editor.locator('#book-id').filter({hasText:id}).waitFor();
+      const answers=await editor.locator('#answers').innerText();
+      for(const value of ['Александра','Котова','Пермь','София','Ирина']) assert.ok(answers.includes(value),value);
+      assert.doesNotMatch(answers,/Возраст/);
       await editor.locator('#book-ready-file').setInputFiles({name:'gift.pdf',mimeType:'application/pdf',buffer:pdf});
       await editor.locator('#publish-book').click();
       await editor.locator('main[aria-busy]').waitFor({state:'hidden'});

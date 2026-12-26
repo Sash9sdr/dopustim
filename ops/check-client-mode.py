@@ -361,9 +361,10 @@ def check_stage(data, smtp):
             assert PRIVATE + "/newspaper?order=" + order["id"] in content and "Иван" not in content
         before = mailbox(smtp)
         book = {"id": str(uuid4()), "owner": READER,
-                "answers": {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Иван", "age": "24",
-                            "character": "Любит карты", "occasion": "День рождения",
-                            "house": "Когтевран", "magic": "Понимать сов"}}
+                "answers": {"volume": "chamber-of-secrets", "recipient": "gift", "hero": "Иван", "role": "teacher",
+                            "country": "Россия", "city": "Пермь", "character": "Любит карты", "hobbies": "Читает",
+                            "strength": "Внимательность", "weakness": "Спешка", "house": "Когтевран",
+                            "motherSkip": "yes", "fatherSkip": "yes", "sisterSkip": "yes", "brotherSkip": "yes"}}
         assert user.api("/api/book-briefs", book)["id"] == book["id"]
         assert user.api("/api/book-briefs/" + book["id"])["status"] == "new"
         assert mailbox(smtp) == before  # Only an administrator may issue the finished book.

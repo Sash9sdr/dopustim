@@ -7,7 +7,7 @@ const {withDemo,requestMail,openQuestionnaire}=require('./check-guest-flow.cjs')
 const {acceptTermsIfNeeded}=require('./legal-test-helper.cjs');
 const {enrollAdmin}=require('./check-mail-flow.cjs');
 const adminEmail='owner@example.test';
-const folder='.local-data/responsive-audit/book-brief';
+const folder='.local-data/responsive-audit/book-brief/role-and-family';
 const hostile='<img src=x onerror="window.injection=1">';
 const widths=[320,360,375,390,414,430,479,480,481,599,600,601,679,680,681,719,720,721,768,834,959,960,961,1024,1280,1440,1920,2560,3840];
 async function sweep(page,name) {
@@ -28,63 +28,138 @@ async function submit(browser,origin,data,full) {
   await page.goto(mail.link);
   await page.locator('#account-confirm-link').click();
   await acceptTermsIfNeeded(page,'#book-form',()=>page.locator('#account-autosave').check());
-  const hero=full?'Север Лис':'Искра';
+  const hero=full?'Север':'Искра', surname=full?'Лис':'';
   const field=page.locator('#book-field');
   const next=page.locator('#book-next');
   const review=page.locator('#book-review');
-  for(let n=0;n<22&&!await review.isVisible();n++) {
-    await field.waitFor();
-    const topic=await page.locator('#book-topic').innerText();
-    if(topic==='Получатель') await field.locator('input[value=gift]').locator('..').click();
-    else if(topic==='Имя героя') {
-      await next.click();
-      assert.match(await page.locator('#book-error').innerText(),/имя/);
-      await field.locator('input').first().fill(hero);
-      if(full) await field.locator('input').last().fill('28');
-    } else if(topic==='Характер') {
-      await field.locator('textarea').first().fill('Любит решать загадки');
-    } else if(full) {
-      if(await field.locator('input[type=radio]').count()) await field.locator('input').first().locator('..').click();
-      else await field.locator('textarea,input').first().fill('Ответ '+topic);
-    } else assert.match(await page.locator('#book-hint').innerText(),/Можно пропустить/);
-    if(full) {
-      for(const detail of await field.locator('textarea[name]').all()) {
-        const name=await detail.getAttribute('name');
-        await detail.fill(name==='parents'?hostile:name==='likes'?'Я'.repeat(600):'Ответ '+name);
-      }
-      if(topic==='Увлечения') {
-        await page.locator('#book-back').click();
-        await next.click();
-        await page.reload();
-        await field.locator('[name=likes]').waitFor();
-        assert.equal((await field.locator('[name=likes]').inputValue()).length,600);
-        await sweep(page,'interests');
-      }
-    }
+  const role=full?'teacher':'student', recipient=full?'gift':'self';
+  const relatives=['mother','father','sister','brother'];
+  const choice=value=>field.locator('input[type=radio][value="'+value+'"]').locator('..').click();
+  const advance=async (number)=>{
+    assert.equal(await page.locator('#book-step').innerText(),'Вопрос '+number+' из 11');
     await next.click();
+  };
+  if (!full) {
+    // A previous-version draft may have reached review without ever selecting photos.
+    await page.evaluate(hero=>{
+      const key=window.giftDrafts.prefix+'book:chamber-of-secrets';
+      const answers={recipient:'self',hero,age:'28',magic:'Свет',character:'Смелость',hobbies:'Книги'};
+      localStorage.setItem(key,JSON.stringify({answers,view:'review',step:'dedication',id:'legacy'}));
+    },hero);
+    await page.reload();
+    await field.waitFor();
+    assert.equal(await review.isVisible(),false);
+    assert.equal(await page.locator('#book-photo-reminder').isVisible(),false);
   }
-  await review.waitFor();
+  assert.equal(await page.locator('#book-heading').innerText(),'Как выглядит герой?');
+  const photo=full ? await require('./check-photo-layout.cjs').illustration(page,380,660,false) : null;
+  const attach=async ()=>{
+    await field.locator('#book-source-files').setInputFiles(photo);
+    await field.locator('#book-source-list li').waitFor();
+    assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes(photo.name));
+  };
+  assert.equal(await field.locator('#book-source-files').count(),1);
+  if (full) await attach();
+  await advance(1);
+  if (!full) assert.ok(await field.locator('input[value=self]').isChecked());
+  await choice(recipient);
+  await advance(2);
+  assert.equal(await field.locator('[inputmode=numeric]').count(),0);
+  assert.doesNotMatch(await field.innerText(),/возраст/i);
+  if (!full) assert.equal(await field.locator('#book-answer').inputValue(),hero);
+  await field.locator('#book-surname').fill(surname);
+  await field.locator('#book-answer').fill('Я');
+  if(await next.isEnabled()) {
+    await next.click();
+    assert.match(await page.locator('#book-error').innerText(),/имя/i);
+  }
+  await field.locator('#book-answer').fill(hero);
+  await advance(3);
+  assert.equal(await field.locator('input[type=radio]').count(),2);
+  await choice(role);
+  await advance(4);
+  await field.locator('#book-city').fill('Пермь');
+  await field.locator('#book-country').fill('Россия');
+  await advance(5);
+  const texts=['Любит решать загадки', full?'Я'.repeat(900):'Акварель','Любознательность','Торопится'];
+  for (const [i,text] of texts.entries()) {
+    const input=field.locator('textarea').first();
+    if (!full && i<2) assert.equal(await input.inputValue(),['Смелость','Книги'][i]);
+    await input.fill(text);
+    if(i===1 && full){
+      await page.locator('#book-back').click();
+      await advance(6);
+      assert.equal(await input.inputValue(),text);
+      await sweep(page,'interests');
+    }
+    await advance(i+6);
+  }
+  assert.equal(await next.isDisabled(),true);
   if (full) {
+    await field.locator('#book-mother').fill(hostile);
+    await field.locator('#book-father-skip').check();
+    await field.locator('#book-sister').fill('Вега');
+    assert.equal(await next.isDisabled(),true);
+    await field.locator('#book-brother-skip').check();
+    assert.equal(await next.isEnabled(),true);
+    await field.locator('#book-brother-skip').uncheck();
+    assert.equal(await next.isDisabled(),true);
+    await field.locator('#book-brother').fill('Сириус');
+    await sweep(page,'family');
+  } else {
+    await field.locator('#book-family-skip').check();
+    for(const key of relatives) assert.equal(await field.locator('#book-'+key+'-skip').isChecked(),true);
+  }
+  await advance(10);
+  const house=full?'Когтевран':'Пусть выберет автор';
+  await choice(house);
+  await advance(11);
+  await review.waitFor();
+  assert.equal(await review.locator('#book-source-files').count(),0);
+  if (full) {
+    const editPhoto=page.getByRole('button',{name:'Изменить: Фотографии',exact:true});
+    await editPhoto.click();
+    assert.equal(await field.locator('#book-source-list li').count(),1);
+    await next.click();
+    await review.waitFor();
+    // A refresh retains answers, but never silently loses selected source material.
+    await page.reload();
+    await field.locator('#book-source-files').waitFor({state:'attached'});
+    assert.equal(await page.locator('#book-step').innerText(),'Вопрос 1 из 11');
+    assert.ok(await page.locator('#book-photo-reminder').isVisible());
+    assert.equal(await field.locator('#book-source-list li').count(),0);
+    assert.equal(await review.isVisible(),false);
+    await attach();
+    await next.click();
+    await review.waitFor();
     await page.locator('button[aria-label="Изменить: Характер"]').click();
     await field.locator('textarea').first().fill('Смелый исследователь');
     await next.click();
     await review.waitFor();
     await sweep(page,'review');
   }
-  assert.equal(await review.locator('dd img').count(),0);
+  assert.doesNotMatch(await review.innerText(),/возраст/i);
+  assert.equal(await review.locator('dd img[src=x]').count(),0);
+  assert.equal(await page.evaluate(()=>window.injection),undefined);
   await page.locator('#book-save').click();
   await page.locator('#book-saved-title').waitFor();
   const id=new URL(page.url()).searchParams.get('order');
   assert.ok(id);
   const url=origin+'/api/book-briefs/'+id;
   const brief=await (await page.request.get(url)).json();
-  assert.equal(brief.answers.hero,hero);
-  assert.equal(brief.answers.volume,'chamber-of-secrets');
-  assert.equal(brief.answers.parents,full?hostile:'');
-  assert.equal(brief.answers.character,full?'Смелый исследователь':'Любит решать загадки');
-  for(const key of ['appearance','hobbies','likes','dislikes','habits','motivation','fears','siblings','adventure'])
-    assert.equal(Boolean(brief.answers[key]),full,key);
-  return {page,email,id,url,hero};
+  const expected={recipient,hero,surname,role,volume:'chamber-of-secrets',city:'Пермь',country:'Россия',house,
+    character:full?'Смелый исследователь':texts[0],hobbies:texts[1],strength:texts[2],weakness:texts[3],
+    mother:full?hostile:'',father:'',sister:full?'Вега':'',brother:full?'Сириус':''};
+  for (const key of relatives) expected[key+'Skip']=expected[key]?'':'yes';
+  assert.deepEqual(brief.answers,expected);
+  assert.equal(brief.hero,full?'Север Лис':hero);
+  await page.reload();
+  await page.locator('#book-saved-title').waitFor();
+  const rendered=await page.locator('#book-saved-answers').innerText();
+  assert.ok(rendered.includes(house) && rendered.includes('Пермь'));
+  assert.equal(rendered.includes(hostile),full);
+  assert.doesNotMatch(rendered,/Возраст/);
+  return {page,email,id,url,hero,photo};
 }
 withDemo(async (browser,origin,data)=>{
   await fs.mkdir(folder,{recursive:true});
@@ -118,9 +193,25 @@ withDemo(async (browser,origin,data)=>{
     assert.ok(text.includes(order.hero) && text.includes('Тайная комната'));
     assert.equal(text.includes(hostile),order===first);
     assert.equal(text.includes('Смелый исследователь'),order===first);
-    if(order===second) assert.ok(text.includes('Пропущено'));
+    assert.ok(text.includes(order===first?'Преподаватель':'Ученик'));
+    assert.ok(text.includes('Не указывать'));
+    assert.ok(text.includes('Торопится') && text.includes('Любознательность'));
+    assert.doesNotMatch(text,/Возраст/);
+    const [download]=await Promise.all([admin.waitForEvent('download'),admin.locator('#export-brief').click()]);
+    const exported=await fs.readFile(await download.path(),'utf8');
+    for (const value of [order.id,'Тайная комната',order.hero,order===first?'Преподаватель':'Ученик',
+                         'Россия','Пермь','Не указывать','Торопится','Любознательность']) {
+      assert.ok(exported.includes(value),value);
+    }
+    assert.equal(exported.includes(hostile),order===first);
+    assert.doesNotMatch(exported,/Возраст/);
+    if (order===first) {
+      const [copy]=await Promise.all([admin.waitForEvent('download'),
+        admin.getByRole('button',{name:'Скачать '+order.photo.name}).click()]);
+      assert.deepEqual(await fs.readFile(await copy.path()),order.photo.buffer);
+    } else assert.ok(text.includes('Пропущено'));
     assert.equal(await answers.locator('img').count(),0);
     if(order===first) await sweep(admin,'admin');
   }
-  console.log('Two isolated orders, editing, long answers, optional fields, autosave, WebAuthn admin, escaped markup and '+widths.length+' widths OK');
+  console.log('Two isolated orders, roles, explicit family omissions, photo re-selection, original download, autosave, editing, WebAuthn admin, escaped markup and '+widths.length+' widths OK');
 },{adminEmail}).catch(e=>{console.error(e);process.exitCode=1;});

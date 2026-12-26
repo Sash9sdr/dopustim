@@ -44,12 +44,12 @@ async function inspect(p,product,state,focus) {
         const W=innerWidth;
         if(W!==width) errors.push('viewport mismatch');
         if(document.documentElement.scrollWidth>W+1 || root.scrollWidth>root.clientWidth+1) errors.push('screen overflow');
-        const nodes=root.querySelectorAll('h1,h2,input,textarea,a,label,button,dt,dd,legend,p,.gift-actions,.gift-answer-tools,.gift-question-stage');
+        const nodes=root.querySelectorAll('h1,h2,input,textarea,a,label,button,summary,dt,dd,legend,p,.gift-actions,.gift-answer-tools,.gift-question-stage');
         for(const el of nodes){
           const rect=area(el);
           if(rect.width<=1 || rect.height<=1 || el.closest('[hidden],[inert]') || getComputedStyle(el).visibility==='hidden')continue;
           if(rect.left< -2 || rect.right>W+2 || !el.matches('input,textarea') && el.scrollWidth>el.clientWidth+3 && el.clientWidth) errors.push('bounds '+(el.id || el.className || el.nodeName));
-          if(el.matches('button,a') && rect.height<43.8 && !el.closest('.checkout-note p')) labels.push(el.id||el.className);
+          if(el.matches('button,a,summary') && rect.height<43.8 && !el.closest('.checkout-note p')) labels.push(el.id||el.className);
         }
         if(!review && width<=767){
           const body=root.querySelector('.story-body');
@@ -57,7 +57,7 @@ async function inspect(p,product,state,focus) {
           if(body && area(body).bottom > area(actions).top + 1)errors.push('navigation covers form');
           for(const button of actions.querySelectorAll('button:not([hidden])')){
             const r=area(button);
-            if(r.bottom>innerHeight+1 || r.y<0 || !button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) errors.push('unreachable '+button.id);
+            if(r.bottom>innerHeight+1 || r.y<0 || !button.disabled && !button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) errors.push('unreachable '+button.id);
           }
         }
         return {errors:[...new Set(errors)],labels:[...new Set(labels)]};
@@ -99,6 +99,18 @@ async function start(browser,origin,data,product,small=false){
   return p;
 }
 
+async function samplePhoto(p){
+  const jpg=await p.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=820; canvas.height=620;
+    const g=canvas.getContext('2d');
+    g.fillStyle='#efe4d5'; g.fillRect(0,0,820,620);
+    g.fillStyle='#793348'; g.beginPath(); g.arc(410,310,148,0,Math.PI*2); g.fill();
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  return {name:'обложка.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpg,'base64')};
+}
+
 async function flow(browser,origin,data,product){
   const p=await start(browser,origin,data,product);
   const book=product==='book';
@@ -110,6 +122,12 @@ async function flow(browser,origin,data,product){
   const fill=async value=>field.locator('textarea,input[type=text]').first().fill(value);
   let added=false;
   try{
+    if(book && !baseline){
+      await get('source-files').waitFor({state:'attached'});
+      assert.match(await get('step').innerText(),/Вопрос 1 из /);
+      await look('photos');
+      await next(); // Photos are optional, including on the gift path.
+    }
     await look('start');
     await next();
     await get('error').waitFor();
@@ -117,8 +135,24 @@ async function flow(browser,origin,data,product){
     await pick(book?'gift':'group');
     await look('picked');
     await next();
-    if(book){
+    if(book && !baseline){
+      await get('surname').fill('Лесная');
+      await get('answer').fill('Мирослава');
+      assert.doesNotMatch(await get('question').innerText(),/возраст/i);
+      await look('hero');
+      await next();
+      assert.equal(await field.locator('input[name=role]').count(),2);
+      await pick('teacher');
+      await look('role');
+      await next();
+      await get('city').fill('Киров');
+      await get('country').fill('Россия');
+      await look('location');
+      await next();
+      await fill('Собирает самые интересные истории в тетрадь.');
+    } else if(book){
       await fill('Мирослава');
+      await look('hero');
       await field.locator('input').last().fill('999');
       await next();
       assert.match(await get('error').innerText(),/возраст/);
@@ -134,15 +168,7 @@ async function flow(browser,origin,data,product){
       await look('occasion');
       await next();
       await fill('Семья Соколовых');
-      const jpg=await p.evaluate(()=>{
-        const canvas=document.createElement('canvas');
-        canvas.width=820; canvas.height=620;
-        const g=canvas.getContext('2d');
-        g.fillStyle='#efe4d5'; g.fillRect(0,0,820,620);
-        g.fillStyle='#793348'; g.beginPath(); g.arc(410,310,148,0,Math.PI*2); g.fill();
-        return canvas.toDataURL('image/jpeg').split(',')[1];
-      });
-      const photo={name:'обложка.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpg,'base64')};
+      const photo=await samplePhoto(p);
       await field.locator('input[type=file]').setInputFiles(photo);
       await field.locator('img').waitFor();
       await look('attached','.gift-question-photo img');
@@ -170,7 +196,10 @@ async function flow(browser,origin,data,product){
     assert.ok((await field.locator('textarea').first().inputValue()).length>10);
     await next();
     assert.equal(await get('topic').innerText(),previous);
-    if(book){
+    if(book && !baseline){
+      await fill('Рисует карты вымышленных городов.');
+      await look('hobbies');
+    }else if(book){
       await field.locator('textarea[name=likes]').fill('Ш'.repeat(600));
       await look('extras','textarea[name=likes]');
     }else{
@@ -184,6 +213,41 @@ async function flow(browser,origin,data,product){
     await get('form').waitFor();
     await p.waitForTimeout(220);
     assert.equal(await get('topic').innerText(),previous);
+    if(book && !baseline){
+      assert.equal(await field.locator('textarea').inputValue(),'Рисует карты вымышленных городов.');
+      await next();
+      await fill('Помогает запутавшимся путникам найти дорогу.');
+      await look('strength');
+      await next();
+      await fill('Порой так увлекается рисунком, что забывает о времени.');
+      await look('weakness');
+      await next();
+      assert.ok(await get('next').isDisabled());
+      await look('family-empty');
+      await get('family-skip').check();
+      for(const key of ['mother','father','sister','brother']) assert.ok(await get(key+'-skip').isChecked());
+      assert.ok(await get('next').isEnabled());
+      await look('family-skip');
+      await get('family-skip').uncheck();
+      await get('mother').fill('Лада');
+      await get('father-skip').check();
+      await get('sister').fill('Мира');
+      await get('brother').fill('  ');
+      assert.ok(await get('next').isDisabled());
+      await get('brother-skip').check();
+      assert.ok(await get('next').isEnabled());
+      await look('family','#book-brother-skip');
+      await next();
+      await pick('Пусть выберет автор');
+      await look('house');
+      await get('back').click();
+      await calm(p);
+      assert.equal(await get('mother').inputValue(),'Лада');
+      assert.ok(await get('brother-skip').isChecked());
+      await next();
+      assert.ok(await field.locator('input:checked').count());
+      await next();
+    }
     for(let i=0;i<25&&!await get('review').isVisible();i++){
       const label=await get('next').innerText();
       if(await field.locator('input[type=radio]').count())await field.locator('label').first().click();
@@ -203,28 +267,61 @@ async function flow(browser,origin,data,product){
       }
     }
     const editKey=book?'Имя героя':'Обложка';
-    await get('review-answers').getByRole('button',{name:'Изменить: '+editKey,exact:true}).click();
-    await calm(p);
-    await fill('Марина');
+    if(book && !baseline){
+      const summary=await get('review-answers').innerText();
+      for(const answer of ['Мирослава','Лесная','Киров','Россия','Лада','Мира','Пусть выберет автор'])assert.ok(summary.includes(answer),answer);
+      assert.match(summary,/преподаватель/iu);
+      assert.doesNotMatch(summary,/возраст/iu);
+      assert.equal(await get('review').locator('input[type=file]').count(),0);
+      await get('review-answers').getByRole('button',{name:'Изменить: '+editKey,exact:true}).click();
+      await calm(p);
+      await get('answer').fill('Марина');
+    }else{
+      await get('review-answers').getByRole('button',{name:'Изменить: '+editKey,exact:true}).click();
+      await calm(p);
+      await fill('Марина');
+    }
     await next();
     await get('review').waitFor();
     assert.ok((await get('review-answers').innerText()).includes('Марина'));
     if(book){
-      const file={name:'Материалы для истории.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')};
-      await get('source-files').setInputFiles([file,{...file,name:'Ж'.repeat(80)+'.pdf'}]);
+      if(!baseline){
+        await get('review-answers').getByRole('button',{name:/Изменить:.*фото/iu}).click();
+        await calm(p);
+      }
+      const file=await samplePhoto(p);
+      await get('source-files').setInputFiles([file,{...file,name:'Ж'.repeat(80)+'.jpg'}]);
       await look('files','#book-source-files');
       if(!baseline){
-        await p.locator('#book-source-list button').last().click();
+        await get('source-list').locator('button').last().click();
         assert.equal(await get('source-files').evaluate(el=>el.files.length),1);
-        await get('source-files').setInputFiles({...file,name:'<img onerror=alert()>.pdf',buffer:Buffer.alloc(0)});
+        await get('source-files').setInputFiles({...file,name:'<img onerror=alert()>.jpg',buffer:Buffer.alloc(0)});
         await get('source-status').waitFor();
-        assert.equal(await get('source-list').locator('img').count(),0);
-        assert.equal(await get('source-list').locator('li').count(),2);
+        assert.ok(await get('next').isDisabled());
+        assert.equal(await get('source-list').locator('img[onerror]').count(),0);
         await get('source-list').locator('button').last().click();
         assert.equal(await get('source-status').textContent(),'');
-        await get('review-back').click();
-        await next();
         assert.equal(await get('source-files').evaluate(el=>el.files.length),1);
+        await next();
+        await get('review').waitFor();
+        await get('review-back').click();
+        await calm(p);
+        await next();
+        await get('review').waitFor();
+        await get('review-answers').getByRole('button',{name:/Изменить:.*фото/iu}).click();
+        await calm(p);
+        assert.equal(await get('source-files').evaluate(el=>el.files.length),1);
+        await next();
+        await get('review').waitFor();
+        assert.ok(!await p.evaluate(()=>Object.values(localStorage).some(value=>value.includes('обложка.jpg'))));
+        await p.reload();
+        await get('photo-reminder').waitFor();
+        assert.equal(await get('source-files').evaluate(el=>el.files.length),0);
+        await look('photo-reminder','#book-photo-reminder');
+        await get('source-files').setInputFiles(file);
+        await next();
+        await get('review').waitFor();
+        assert.match(await get('review-answers').innerText(),/Лада/);
         added=true;
       }
     }else{
@@ -295,6 +392,19 @@ async function flow(browser,origin,data,product){
       }
     }
     await look('checkout','#'+product+'-order-price');
+    if(book && !baseline){
+      const disclosure=get('terms-detail');
+      const toggle=disclosure.locator('summary');
+      assert.equal(await disclosure.evaluate(el=>el.open),false);
+      const offer=disclosure.locator('a[href="/oferta"]');
+      assert.equal(await offer.isVisible(),false);
+      await toggle.press('Enter');
+      await offer.waitFor();
+      await look('terms','#book-terms-detail');
+      await toggle.click();
+      assert.ok(!await offer.isVisible());
+      assert.ok(await get('save').isEnabled());
+    }
     if(added) console.log('book file removal verified');
   } finally {await p.context().close();}
 }
@@ -302,6 +412,12 @@ async function physical(browser,origin,data,product){
   const p=await start(browser,origin,data,product,true);
   try{
     const id=key=>p.locator('#'+product+'-'+key);
+    const modern=product==='book' && !baseline;
+    if(modern){
+      await id('source-files').waitFor({state:'attached'});
+      await id('next').tap();
+      await calm(p);
+    }
     await id('field').locator('label').first().tap();
     await id('next').tap();
     await p.waitForTimeout(80);
@@ -316,35 +432,53 @@ async function physical(browser,origin,data,product){
       await id('next').tap();
       await calm(p);
     }
-    await id('field').locator('input[type=text]').first().fill('Марина');
+    const activeInput=modern?id('answer'):id('field').locator('input[type=text]').first();
+    await activeInput.fill('Марина');
     await p.setViewportSize({width:320,height:337});
     await p.waitForTimeout(300);
     await shot(p,product+'-short-320x337');
     if(!baseline){
-      assert.ok(await id('field').locator('input[type=text]').first().evaluate(el=>{
+      assert.ok(await activeInput.evaluate(el=>{
         const r=el.getBoundingClientRect(), footer=el.closest('form').querySelector('.gift-actions');
         return r.top >= 0 && r.bottom <= footer.getBoundingClientRect().top + 1 && document.elementFromPoint(r.left + r.width/2,r.top + r.height/2) === el;
       }),'focused input above the mobile navigation');
     }
-    await id('next').tap();
-    await calm(p);
+    const advance=async()=>{await id('next').tap();await calm(p)};
+    await advance();
     await p.setViewportSize({width:390,height:844});
     await p.waitForTimeout(350);
+    if(modern){
+      await id('field').locator('[value=student]').locator('..').tap();
+      await advance();
+      await id('city').fill('Пермь');
+      await id('country').fill('Россия');
+      await advance();
+    }
     await id('field').locator('textarea').first().fill('Первые слова истории.');
     await shot(p,product+'-touch-390x844');
-    if(!baseline && product==='book'){
-      await id('next').tap();
-      for(const key of ['likes','dislikes']){
-        const input=id('field').locator('[name='+key+']');
-        await input.scrollIntoViewIfNeeded();
-        await input.tap();
-        await p.keyboard.insertText('Редкий подарок');
-        assert.equal(await input.inputValue(),'Редкий подарок');
-        assert.ok(await input.evaluate(el=>{
-          const r=el.getBoundingClientRect();
-          return el===document.activeElement && document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el;
-        }),'field in the scrolling area remains tappable');
+    if(modern){
+      for(const value of ['Марки','Смелость','Забывчивость']){
+        await advance();
+        await id('field').locator('textarea').fill(value);
       }
+      await advance();
+      await p.setViewportSize({width:320,height:480});
+      await p.waitForTimeout(300);
+      const input=id('brother');
+      await input.tap();
+      await p.keyboard.insertText('Лев');
+      assert.equal(await input.inputValue(),'Лев');
+      assert.ok(await input.evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return el===document.activeElement && document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el;
+      }),'family field in the scrolling area remains tappable');
+      await id('family-skip').tap();
+      await advance();
+      await id('field').locator('input[value="Гриффиндор"]').locator('..').tap();
+      await advance();
+      await id('review').waitFor();
+      await id('terms-detail').locator('summary').tap();
+      await id('terms-detail').locator('a[href="/oferta"]').waitFor();
     }
   } finally {await p.context().close();}
 }

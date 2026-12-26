@@ -43,7 +43,23 @@ async function openQuestionnaire(page, origin, book) {
   await page.locator(book ? '#open-questionnaire' : '.catalog-create').click();
 }
 
+async function revealBookTerms(review) {
+  const panel = review.locator('#book-terms-detail');
+  assert.equal(await panel.evaluate(el => el.open), false);
+  assert.equal(await review.locator('#book-source-files').count(), 0);
+  assert.equal(await review.locator('#book-save').isVisible(), true);
+  assert.match((await review.innerText()).replace(/\s/g,''), /4980₽/);
+  const links = panel.locator('a[href="/oferta#refunds"]');
+  assert.equal(await links.isVisible(), false);
+  await panel.locator('summary').click();
+  assert.equal(await links.isVisible(), true);
+}
+
 async function fillQuestionnaire(page, book, addPhoto) {
+  const bookValues = {
+    'book-answer':'Александра', 'book-surname':'Котова', 'book-city':'Пермь', 'book-country':'Россия',
+    'book-mother':'София', 'book-father':'Никита', 'book-sister':'Ирина', 'book-brother':'Лев',
+  };
   const product = book ? 'book' : 'gift';
   const review = page.locator('#' + product + '-review');
   for (let step = 0; step < 25 && !await review.isVisible(); step++) {
@@ -52,7 +68,8 @@ async function fillQuestionnaire(page, book, addPhoto) {
     const choice = field.locator('input[type=radio]').first();
     if (await choice.count()) await choice.locator('..').click();
     for (const input of await field.locator('input[type=text]:visible, textarea:visible').all()) {
-      await input.fill(await input.getAttribute('inputmode') === 'numeric' ? '28' : 'Александра любит старые карты');
+      const value = book && await input.evaluate(el => el.tagName === 'INPUT') ? bookValues[await input.getAttribute('id')] : '';
+      await input.fill(value || 'Александра любит старые карты');
     }
     if (addPhoto && await field.locator('input[type=file]').count()) await addPhoto(field);
     await page.locator('#' + product + '-next').click();
@@ -99,6 +116,7 @@ async function scenario(browser, origin, data, book) {
     assert.equal(await page.locator('#account-dialog').isVisible(),false);
     await fillQuestionnaire(page, book);
     const reviewTerms = review.locator('.checkout-note');
+    if (book) await revealBookTerms(review);
     const copy = await reviewTerms.innerText();
     assert.match(copy.replace(/\s/g,''),book ? /4980₽/ : /1290₽/);
     assert.ok(copy.includes('noreply@dopustim-story.ru') && copy.includes('оплату не принимаем'));
@@ -108,7 +126,13 @@ async function scenario(browser, origin, data, book) {
     for (const path of ['/oferta','/oferta#refunds','/privacy','/contacts'])
       assert.equal(await reviewTerms.locator('a[href="'+path+'"]').count(),1);
     if (book) {
+      await review.locator('#book-terms-detail summary').press('Enter');
+      assert.equal(await review.locator('#book-terms-detail').evaluate(el => el.open), false);
       const answers = await page.locator('#book-review-answers').innerText();
+      assert.match(answers,/Александра/);
+      assert.match(answers,/Котова/);
+      assert.match(answers,/Пермь/);
+      assert.doesNotMatch(answers,/Возраст/);
       await context.clearCookies();
       await page.reload();
       await page.locator('#account-email').waitFor();
@@ -205,7 +229,7 @@ async function withDemo(run, {adminEmail = '', newspaperProviderFixture = false,
     await rm(data,{recursive:true,force:true});
   }
 }
-module.exports = { withDemo, requestMail, openQuestionnaire, fillQuestionnaire };
+module.exports = { withDemo, requestMail, openQuestionnaire, fillQuestionnaire, revealBookTerms };
 if (require.main === module) withDemo(async (browser,origin,data)=>{
   await scenario(browser,origin,data,true);
   await scenario(browser,origin,data,false);

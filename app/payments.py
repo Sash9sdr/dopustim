@@ -501,7 +501,7 @@ class Payments:
             files = self.api["book_source_files"](data["files"])
             with db:
                 db.execute("INSERT INTO book_briefs(email,id,hero,created,answers) VALUES (?,?,?,?,?)",
-                           (owner, identifier, answers["hero"], row["paid"], json.dumps(answers, ensure_ascii=False)))
+                           (owner, identifier, self.api["book_hero"](answers), row["paid"], json.dumps(answers, ensure_ascii=False)))
                 db.executemany("INSERT INTO book_sources VALUES (?,?,?,?,?,?)",
                                ((owner, identifier, i, *file) for i, file in enumerate(files)))
                 self.change(db, row, state="processing", payload=None, due=None, attempts=0, error=None)
