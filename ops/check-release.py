@@ -533,9 +533,11 @@ def check_release():
                     assert not private_terms.search(response.read().decode()), path
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                # The primary action scrolls straight to both gifts; the explanation follows the selection.
-                home_sections = ('id="gift-picker-title"', 'id="gifts"', '<a class="gift-option" href="/newspaper"',
-                                 '<a class="gift-option" href="/books"', 'id="how-it-works"')
+                # Scrolling introduces the three steps. The primary action skips to the catalogue.
+                home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
+                                 '<a class="gift-option" href="/newspaper"', '<a class="gift-option" href="/books"')
+                assert page.count('<li class="gift-step">') == 3
+                assert '<a class="home-action" href="#gifts">' in page
                 section_order = [page.index(marker) for marker in home_sections]
                 assert section_order == sorted(section_order)
                 assert 'href="/account"' in page

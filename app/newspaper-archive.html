@@ -3616,7 +3616,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
   }
   :root {
-    --paper:#fbf9f5;--print:#292323;--red:#652e36;--muted:#615754;
+    --paper:#fbf9f5;--print:#292323;--red:#aa2817;--red-hover:#8e1e16;--muted:#615754;
     --ink:#fffdf9;--gold:#ffdfb6;--line:#4e2e291f;
     --title:'Cormorant Infant',Georgia,serif;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
@@ -3683,7 +3683,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   /* Two real editions on a warm paper ground. The ribbon stays behind the type. */
   .home-intro {
     position:relative;isolation:isolate;overflow:clip;margin-top:calc(-1 * var(--head));padding-top:var(--head);
-    background:radial-gradient(ellipse 52% 72% at 82% 55%,#e7d8c6b8,transparent),linear-gradient(112deg,#fbf9f5 45%,#f6efe5);
+    background:radial-gradient(ellipse 52% 72% at 82% 55%,#edcfabb8,transparent),linear-gradient(112deg,#fbf9f5 45%,#faeddd);
   }
   .home-hero {
     display:grid;grid-template-columns:55% minmax(0,1fr);align-items:center;
@@ -3699,40 +3699,79 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   .home-action,.gift-action {
     display:inline-flex;align-items:center;justify-content:center;gap:14px;
     padding:13px 22px;min-height:50px;border-radius:99px;background:var(--red);color:white;
-    font:550 1rem/1.25 var(--sans);letter-spacing:-.012em;box-shadow:inset 0 1px #ffffff16,0 4px 12px -6px #46131d3d;
+    font:550 1rem/1.25 var(--sans);letter-spacing:-.012em;box-shadow:inset 0 1px #ffffff16,0 5px 13px -7px #9b27195c;
   }
   .home-action {font-size:1.0625rem;min-height:56px;padding-inline:26px;gap:20px}
   .home-action svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
   .home-action:focus-visible {outline-offset:5px}
   .signature {position:relative;isolation:isolate;perspective:1200px;pointer-events:none}
-  .signature svg {z-index:-1;position:absolute;inset:1% auto auto -23%;width:162%;height:111%;overflow:visible}
+  .gift-ribbon {
+    --drift:-6%;position:absolute;z-index:-1;inset:1% auto auto -23%;width:162%;height:111%;
+    overflow:visible;transform-origin:49% 62%;pointer-events:none;
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .gift-ribbon {
+      transform:translate(calc(var(--travel,0) * var(--drift)),calc(var(--travel,0) * 5%))
+                rotate(calc(var(--travel,0) * -5deg));
+    }
+    .ribbon-light {transform:translateX(calc(var(--travel,0) * -105%))}
+  }
   .hero-editions {width:97%;aspect-ratio:1.08;margin-left:auto;position:relative}
   .hero-editions img {display:block;position:absolute;height:auto;transform:rotate(var(--lean));box-shadow:2px 3px 5px #3f231834,6px 12px 19px -5px #3f231830,16px 31px 40px -17px #35170855}
   .hero-book {width:54%;top:0;right:6%;--lean:10deg;border-radius:2% 4% 4% 2%}
   .hero-newspaper {width:53%;bottom:0;left:5%;--lean:-10deg;border-radius:1px 3px 4px 1px}
 
   .home-section-title {font-size:clamp(2.45rem,4.5vw,4.125rem);text-align:center;line-height:1.1;margin-bottom:clamp(24px,3.8vw,52px)}
-  .home-steps {background:#f3eee6;padding-block:clamp(44px,6vw,90px)}
-  .home-steps .wrap {max-width:1160px}
-  .home-steps ol {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,72px);margin:0;padding:0;list-style:none;counter-reset:step}
-  .gift-step {counter-increment:step}
-  .gift-step-art {display:flex;align-items:center;gap:16px;margin-bottom:18px}
-  .gift-step-art::before {content:counter(step,decimal-leading-zero);font:500 1rem/1 var(--display);color:var(--red);font-variant-numeric:tabular-nums}
-  .gift-step-art::after {content:"";flex:1;height:1px;background:#652e363b;order:1}
-  .gift-step-art-media {order:2;width:clamp(76px,7vw,104px)}
+  .home-steps {background:#faf0e3;padding-block:clamp(44px,6vw,88px)}
+  .home-steps .wrap {max-width:1120px}
+  .home-steps ol {margin:0;padding:0;list-style:none;counter-reset:step}
+  .gift-step {
+    counter-increment:step;display:grid;grid-template-columns:42% minmax(0,1fr);
+    gap:clamp(28px,6vw,92px);align-items:center;border-top:1px solid #dec8b3;
+    padding-block:clamp(28px,3vw,48px);
+  }
+  .gift-step:last-child {padding-bottom:0}
+  .gift-step-art {justify-self:center;width:min(92%,23rem);aspect-ratio:1}
+  .gift-step-art-media {
+    height:100%;display:grid;place-items:center;position:relative;isolation:isolate;
+    overflow:hidden;border-radius:50%;background:radial-gradient(ellipse at 68% 32%,#b83b27,#801521 67%,#5f101c);
+  }
+  .gift-step-art-media::before,.gift-step-art-media::after {
+    content:"";position:absolute;inset:32% -5%;border:1px solid #ffcc8280;border-radius:50%;transform:rotate(-26deg);
+  }
+  .gift-step-art-media::after {inset:35% -8%;transform:rotate(-30deg);border-color:#ffcc8242}
   .gift-step-art-media span {
-    display:block;aspect-ratio:1;
+    display:block;position:relative;z-index:1;width:73%;aspect-ratio:1;
     background:url(/assets/storefront/1de6e4eabe170ad92ec2aa22140a88ca4ae2dde9e3a4878679f5f3fe686664be.webp) left center/300% auto no-repeat;
-    filter:drop-shadow(2px 4px 4px #35140c25);
+    filter:drop-shadow(4px 10px 6px #30051069);
   }
   .gift-step-art--photos span {background-position:center}
   .gift-step-art--receive span {background-position:right}
-  .gift-step h3,.fulfillment h3 {font:570 clamp(1.18rem,1.6vw,1.45rem)/1.25 var(--display);letter-spacing:-.025em;text-wrap:balance}
-  .gift-step p,.fulfillment p {font:400 1rem/1.55 var(--sans);color:var(--muted);margin-top:.65em;text-wrap:pretty}
+  .gift-step-copy::before {
+    display:block;content:counter(step,decimal-leading-zero);margin-bottom:14px;color:var(--red);
+    font:600 1rem/1.1 var(--display);font-variant-numeric:tabular-nums;letter-spacing:.08em;
+  }
+  .gift-step h3 {font:570 clamp(1.7rem,3.35vw,3rem)/1.08 var(--display);letter-spacing:-.04em;text-wrap:balance}
+  .gift-step p {margin-top:16px;max-width:40ch;color:var(--muted);font:400 clamp(1rem,1.35vw,1.19rem)/1.53 var(--display);text-wrap:pretty}
+  @media (prefers-reduced-motion:no-preference) {
+    .gift-step-art-media {
+      transform:translateY(calc((1 - var(--reveal,1)) * 22px)) scale(calc(.83 + var(--reveal,1) * .17));
+      opacity:calc(.12 + var(--reveal,1) * .88);
+    }
+    .gift-step-copy::before,.gift-step h3,.gift-step p {
+      --progress:clamp(0,calc(var(--reveal,1) * 1.25 - var(--delay,0)),1);
+      transform:translateY(calc((1 - var(--progress)) * 24px));
+      opacity:calc(.27 + var(--progress) * .73);
+    }
+    .gift-step h3 {--delay:.1}
+    .gift-step p {--delay:.25}
+  }
+  .fulfillment h3 {font:570 clamp(1.18rem,1.6vw,1.45rem)/1.25 var(--display);letter-spacing:-.025em;text-wrap:balance}
+  .fulfillment p {font:400 1rem/1.55 var(--sans);color:var(--muted);margin-top:.65em;text-wrap:pretty}
   .fulfillment {max-width:760px;margin:auto;padding-block:clamp(40px,6vw,90px)}
   .fulfillment nav,.store-legal {display:flex;flex-wrap:wrap;column-gap:clamp(18px,2.1vw,36px);font-size:.94rem}
   .fulfillment nav {color:var(--red);margin-top:14px;font-weight:550}
-  .fulfillment nav a,.store-legal a {text-decoration:underline;text-underline-offset:.25em;text-decoration-color:#652e364a}
+  .fulfillment nav a,.store-legal a {text-decoration:underline;text-underline-offset:.25em;text-decoration-color:#aa28174a}
   .store-legal {justify-content:center;color:var(--muted);border-top:1px solid var(--line);padding-block:27px max(34px,env(safe-area-inset-bottom))}
   @media (max-width:959px) {
     .top-links a {padding-inline:13px}
@@ -3749,14 +3788,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .hero-actions {margin-top:22px}
     .home-action {min-height:50px;font-size:1rem}
     .signature {width:min(96%,42svh,442px)}
-    .signature svg {width:182%;left:-39%}
-    .home-intro {background:radial-gradient(ellipse 74% 40% at 53% 82%,#e7d8c6b8,transparent),linear-gradient(#fbf9f5 39%,#f6efe5)}
-    .home-steps ol {grid-template-columns:1fr;max-width:520px;margin:auto;gap:0}
-    .gift-step {display:grid;grid-template-columns:clamp(56px,15vw,82px) minmax(0,1fr);gap:clamp(13px,4vw,24px)}
-    .gift-step+.gift-step {border-top:1px solid var(--line);padding-top:23px;margin-top:23px}
-    .gift-step-art {display:block;text-align:center;margin:0}
-    .gift-step-art-media {width:100%;margin-top:4px}
-    .gift-step p,.fulfillment p {font-size:.975rem}
+    .gift-ribbon {--drift:13%;width:182%;left:-39%}
+    .home-intro {background:radial-gradient(ellipse 74% 40% at 53% 82%,#edcfabb8,transparent),linear-gradient(#fbf9f5 39%,#faeddd)}
+    .home-steps ol {max-width:520px;margin:auto}
+    .gift-step {grid-template-columns:minmax(0,1fr);gap:22px;text-align:center;padding-block:30px}
+    .gift-step:last-child {padding-bottom:0}
+    .gift-step-art {width:min(68%,28svh,260px)}
+    .gift-step-copy::before {margin-bottom:8px;font-size:.875rem}
+    .gift-step h3 {font-size:clamp(1.5rem,6.6vw,2.1rem)}
+    .gift-step p {margin:10px auto 0;text-wrap:balance}
+    .fulfillment p {font-size:.975rem}
     .home-section-title {font-size:clamp(2rem,8.85vw,3.25rem)}
     .fulfillment {width:min(90%,520px)}
     .fulfillment nav,.store-legal {flex-direction:column;align-items:start}
@@ -3772,6 +3813,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     .signature {width:min(70%,245px)}
   }
 </style>
+<!-- home-motion-bundle:start -->
+<script defer src="/assets/storefront/c16d8c85b1a051509931ae5933f0008115f18c2eb0b4711a73450536049d7054.js"></script>
+<!-- home-motion-bundle:end -->
 <style id="gift-catalogue">
 #gifts {--stage:clamp(192px,min(22vw,30svh),310px);padding-block:clamp(44px,6vw,92px);max-width:1120px}
 #showcase-note {margin:0 auto 2em;text-align:center;color:var(--muted);max-width:34em;text-wrap:balance}
@@ -3838,9 +3882,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 }
 
 @media (hover:hover) and (pointer:fine) {
-  .top-links a:hover,.home-menu nav a:hover,.home-menu summary:hover,.home-account>a:hover {background:#652e360e;color:var(--red)}
+  .top-links a:hover,.home-menu nav a:hover,.home-menu summary:hover,.home-account>a:hover {background:#aa281710;color:var(--red)}
   .store-legal a:hover,.fulfillment nav a:hover {color:var(--red);text-decoration-color:currentColor}
-  .gift-option:hover .gift-action,.home-action:hover {background:#52212a}
+  .gift-option:hover .gift-action,.home-action:hover {background:var(--red-hover)}
   .gift-preview:hover .preview-label {background:white;color:var(--red)}
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -4069,18 +4113,63 @@ html:has(.sample-view[open]) {overflow:hidden}
           <img class="hero-book" src="/assets/storefront/aa4f56ac88a603410bedd1707323181953d4a82578df82cfb4be01f383516996.webp" width="780" height="1170" alt="" fetchpriority="high">
           <img class="hero-newspaper" src="/assets/storefront/48b37da5b7545f253a87c7d10cb40214a1572c6f7e68d1fb407167ff5d453850.webp" width="1191" height="1684" alt="" fetchpriority="high">
         </div>
-        <svg viewBox="0 0 760 520" fill="none" preserveAspectRatio="none">
+        <svg class="gift-ribbon" viewBox="0 0 760 520" fill="none" preserveAspectRatio="none">
           <defs>
             <linearGradient id="ribbon-edge" x1="0" x2="1" y1=".1" y2=".6">
-              <stop stop-color="#84404a"/><stop offset=".25" stop-color="#c0857b"/>
-              <stop offset=".46" stop-color="#632c32"/><stop offset=".68" stop-color="#aa6264"/>
-              <stop offset=".8" stop-color="#6b2d38"/><stop offset="1" stop-color="#be7668"/>
+              <stop stop-color="#ae271f"/><stop offset=".23" stop-color="#ed7c58"/>
+              <stop offset=".44" stop-color="#921721"/><stop offset=".65" stop-color="#d94b32"/>
+              <stop offset=".82" stop-color="#9d1f24"/><stop offset="1" stop-color="#e87955"/>
             </linearGradient>
+            <linearGradient id="ribbon-shine">
+              <stop stop-color="#ffdeb4" stop-opacity="0"/>
+              <stop offset=".5" stop-color="#ffdfb4" stop-opacity=".68"/>
+              <stop offset="1" stop-color="#ffdeb4" stop-opacity="0"/>
+            </linearGradient>
+            <clipPath id="ribbon-fold">
+              <path d="M56 373C47 434 106 460 185 456 391 447 517 229 706 208 833 194 952 359 1185 290L1185 307C955 380 832 212 706 225 514 245 391 458 186 469 98 474 42 443 56 373Z"/>
+              <path d="M57 404C6 218 563 160 687 109 868 36 966-51 1085-198L1097-185C963-30 872 56 688 120 534 175 32 232 57 404Z"/>
+            </clipPath>
           </defs>
-          <path fill="url(#ribbon-edge)" d="M56 373C47 434 106 460 185 456 391 447 517 229 706 208 833 194 952 359 1185 290L1185 307C955 380 832 212 706 225 514 245 391 458 186 469 98 474 42 443 56 373Z"/>
-          <path fill="url(#ribbon-edge)" d="M57 404C6 218 563 160 687 109 868 36 966-51 1085-198L1097-185C963-30 872 56 688 120 534 175 32 232 57 404Z"/>
+          <g clip-path="url(#ribbon-fold)">
+            <rect y="-200" width="1190" height="680" fill="url(#ribbon-edge)"/>
+            <rect class="ribbon-light" x="671" y="-200" width="245" height="680" fill="url(#ribbon-shine)"/>
+          </g>
         </svg>
       </div>
+    </div>
+  </section>
+  <section id="how-it-works" class="home-steps" aria-labelledby="how-it-works-title" tabindex="-1">
+    <div class="wrap">
+      <h2 class="home-section-title" id="how-it-works-title">Три шага <em>до&nbsp;подарка</em></h2>
+      <ol role="list">
+        <li class="gift-step">
+          <div class="gift-step-art gift-step-art--story" aria-hidden="true">
+            <div class="gift-step-art-media"><span></span></div>
+          </div>
+          <div class="gift-step-copy">
+            <h3>Расскажите о близком</h3>
+            <p>Выберите газету или книгу. В&nbsp;анкете расскажите, как вы познакомились или над&nbsp;чем до&nbsp;сих пор смеётесь.</p>
+          </div>
+        </li>
+        <li class="gift-step">
+          <div class="gift-step-art gift-step-art--photos" aria-hidden="true">
+            <div class="gift-step-art-media"><span></span></div>
+          </div>
+          <div class="gift-step-copy">
+            <h3>Добавьте фотографии</h3>
+            <p>Прикрепите к&nbsp;истории снимок того самого дня. Если его нет, пропустите этот шаг.</p>
+          </div>
+        </li>
+        <li class="gift-step">
+          <div class="gift-step-art gift-step-art--receive" aria-hidden="true">
+            <div class="gift-step-art-media"><span></span></div>
+          </div>
+          <div class="gift-step-copy">
+            <h3>Скачайте подарок</h3>
+            <p>В&nbsp;личном кабинете будет PDF для&nbsp;печати. По&nbsp;подарочной ссылке можно листать и&nbsp;газету, и&nbsp;книгу.</p>
+          </div>
+        </li>
+      </ol>
     </div>
   </section>
   <section id="gifts" class="home-choices wrap" aria-labelledby="gifts-title" tabindex="-1">
@@ -4177,42 +4266,8 @@ html:has(.sample-view[open]) {overflow:hidden}
       <!-- postcard-demo:end -->
     </div>
   </section>
-  <section id="how-it-works" class="home-steps" aria-labelledby="how-it-works-title" tabindex="-1">
-    <div class="wrap">
-      <h2 class="home-section-title" id="how-it-works-title">Три шага <em>до&nbsp;подарка</em></h2>
-      <ol role="list">
-        <li class="gift-step">
-          <div class="gift-step-art gift-step-art--story" aria-hidden="true">
-            <div class="gift-step-art-media"><span></span></div>
-          </div>
-          <div class="gift-step-copy">
-            <h3>Расскажите о близком</h3>
-            <p>Выберите газету или книгу. В&nbsp;анкете расскажите, как вы познакомились или над&nbsp;чем до&nbsp;сих пор смеётесь.</p>
-          </div>
-        </li>
-        <li class="gift-step">
-          <div class="gift-step-art gift-step-art--photos" aria-hidden="true">
-            <div class="gift-step-art-media"><span></span></div>
-          </div>
-          <div class="gift-step-copy">
-            <h3>Добавьте фотографии</h3>
-            <p>Прикрепите к&nbsp;истории снимок того самого дня. Если его нет, пропустите этот шаг.</p>
-          </div>
-        </li>
-        <li class="gift-step">
-          <div class="gift-step-art gift-step-art--receive" aria-hidden="true">
-            <div class="gift-step-art-media"><span></span></div>
-          </div>
-          <div class="gift-step-copy">
-            <h3>Скачайте подарок</h3>
-            <p>В&nbsp;личном кабинете будет PDF для&nbsp;печати. По&nbsp;подарочной ссылке можно листать страницы книги.</p>
-          </div>
-        </li>
-      </ol>
-    </div>
-  </section>
     <div class="fulfillment wrap">
-      <h3>Как получить заказ после открытия продаж</h3>
+      <h3>Как получить заказ</h3>
       <p>Приступим к работе после оплаты и получения анкеты со всеми материалами. Газету подготовим в течение 24&nbsp;часов. Книгу подготовим в течение пяти календарных дней, считая со следующего дня.</p>
       <p>Когда издание будет готово, мы пришлём уведомление на почту. Войдите в личный кабинет с адресом, указанным при заказе, и скачайте PDF. Книгу и газету можно листать по подарочной ссылке. Печать и доставка на бумаге в стоимость не входят.</p>
       <nav aria-label="Условия заказа">
