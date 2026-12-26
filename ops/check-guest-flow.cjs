@@ -100,7 +100,7 @@ async function scenario(browser, origin, data, book) {
     await fillQuestionnaire(page, book);
     const reviewTerms = review.locator('.checkout-note');
     const copy = await reviewTerms.innerText();
-    assert.match(copy.replace(/\s/g,''),book ? /5780₽/ : /1290₽/);
+    assert.match(copy.replace(/\s/g,''),book ? /4980₽/ : /1290₽/);
     assert.ok(copy.includes('noreply@dopustim-story.ru') && copy.includes('оплату не принимаем'));
     assert.equal(await reviewTerms.locator('input[type=checkbox],a[href="/consent"]').count(),0);
     assert.ok(copy.includes('365 дней') && copy.includes('Один раунд правок') && copy.includes('7 дней'));

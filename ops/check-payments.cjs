@@ -148,7 +148,7 @@ async function run(browser,origin,data,book){
   assert.equal(require('node:crypto').createHash('sha256').update(await offer.body()).digest('hex'),sent.offer);
   const anonymous=await fetch(origin+'/api/payments/offer/'+id);
   assert.equal(anonymous.status,401);
-  assert.equal(same.amount,book?5780:1290);
+  assert.equal(same.amount,book?4980:1290);
   await api('payments',{...sent,amount:1},400);
   await api('payments',{...sent,owner:'stranger@example.test'},409);
   await api('payments',{...sent,offer:'old'},409);
@@ -450,11 +450,51 @@ async function run(browser,origin,data,book){
       console.log('Rotated gift: old token blocked, new pages accessible, lifetime preserved');
     }
   }
+  // Check customer access without the admin cookie, including direct saved URLs.
+  const buyer=await browser.newContext({storageState:{
+    cookies:(await ctx.cookies(origin)).filter(c=>c.name==='newspaper_session'),origins:[]
+  }});
+  const customer=async(path,status=200,token)=>{
+    const url=origin+'/api/'+path;
+    const response=token ? await buyer.request.post(url,{headers:{Origin:origin},data:{token}})
+                         : await buyer.request.get(url);
+    assert.equal(response.status(),status,path);
+    return response;
+  };
+  const collection=book?'book-briefs':'orders', detail=collection+'/'+id;
+  const listed=async()=> (await (await customer(collection)).json())[book?'briefs':'orders'].some(o=>o.id===id);
+  const giftPath=book?'book-gift':'gift';
+  let giftToken;
+  if(book || publish || mailFailure){
+    assert.ok(await listed());
+    const result=await (await customer(detail)).json();
+    if(book){
+      assert.equal(result.has_pdf,true);
+      assert.ok((await (await customer(detail+'/pdf')).body()).subarray(0,5).equals(Buffer.from('%PDF-')));
+    }else assert.ok(result.pdf);
+    const gift=book?result.gift_url:(await sale()).gift;
+    if(gift && new URL(gift).origin===origin){
+      giftToken=new URL(gift).hash.slice(1);
+      assert.ok(giftToken);
+      await customer(giftPath,200,giftToken);
+    }
+  }
   await api('admin/refund',{id,confirm:id,amount:1},409);
   page.once('dialog',d=>d.accept());
   await page.locator('#sales-list article').filter({hasText:id}).getByRole('button',{name:/Вернуть/}).click();
   await until(p=>p.state==='refunded'&&p.refund_check==='succeeded');
   await api('admin/refund',{id,confirm:id,amount:same.amount},409);
+  assert.equal(await listed(),false);
+  await customer(detail,404);
+  if(book) await customer(detail+'/pdf',404);
+  if(giftToken) await customer(giftPath,404,giftToken);
+  const history=(await (await customer('payments')).json()).payments.find(p=>p.id===id);
+  assert.equal(history.state,'refunded');
+  assert.equal(history.refund_check,'succeeded');
+  assert.equal(history.gift,undefined);
+  assert.equal((await api('admin/payments',{query:id})).payments[0].state,'refunded');
+  await buyer.close();
+  console.log('Refund verified:',book?'book':'newspaper','customer access closed, payment history retained');
   if(!book){
     assert.equal((await api('admin/newspapers',{})).items.length,0);
     await api('admin/newspaper/brief',{id},404);

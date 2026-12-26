@@ -64,7 +64,7 @@ MAIL_DAY = 1800
 MAIL_INTERVAL = .26  # Leave headroom under Timeweb Cloud's five messages per second.
 MAIL_RETRIES = (60, 300)
 NEWSPAPER_PRICE_RUB = 1290
-BOOK_PRICE_RUB = 5780
+BOOK_PRICE_RUB = 4980
 LEGAL_TITLES = {
     "/oferta": "Публичная оферта",
     "/terms": "Пользовательское соглашение сайта",
@@ -462,10 +462,22 @@ def result_valid(db, product, owner, identifier):
         (owner, identifier, current)).fetchone()
 
 
-def book_order_record(db, email, identifier):
+def customer_result_filter(db, product):
+    """Keep legacy results visible, even with payments offline. Admin records are independent."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sales'").fetchone():
+        return ""
+    alias = {"book": "b", "newspaper": "o"}[product]
+    return f"""AND NOT EXISTS (SELECT 1 FROM sales s
+               WHERE s.id={alias}.id AND s.email={alias}.email AND s.product='{product}'
+                 AND (s.refund_started IS NOT NULL OR s.refunded IS NOT NULL
+                      OR s.state IN ('refund_pending','refunded')))"""
+
+
+def book_order_record(db, email, identifier, *, customer=False):
+    visible = customer_result_filter(db, "book") if customer else ""
     row = db.execute(f"""SELECT {BOOK_ORDER_META},b.answers,COALESCE(f.gift_url,'') AS gift_url,
                                 f.pdf IS NOT NULL AS has_pdf
-                         FROM {BOOK_ORDER_JOIN} WHERE b.email=? AND b.id=?""",
+                         FROM {BOOK_ORDER_JOIN} WHERE b.email=? AND b.id=? {visible}""",
                      (BOOK_DEFAULT_VOLUME, email, identifier)).fetchone()
     if row is None or not result_valid(db, "book", email, identifier):
         return None
@@ -1907,6 +1919,7 @@ class Handler(BaseHTTPRequestHandler):
                 f"""SELECT {BOOK_ORDER_META} FROM {BOOK_ORDER_JOIN}
                     WHERE b.email=? AND NOT EXISTS (SELECT 1 FROM result_windows w
                       WHERE w.product='book' AND w.email=b.email AND w.id=b.id AND w.expires<=?)
+                    {customer_result_filter(db, "book")}
                     ORDER BY b.created DESC,b.id DESC""",
                 (BOOK_DEFAULT_VOLUME, owner, int(time.time())),
             )
@@ -1918,7 +1931,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ORDER_ID.fullmatch(identifier) or action not in ("", "pdf"):
                 raise RequestError(404, "missing")
             db.execute("BEGIN")
-            record = book_order_record(db, owner, identifier)
+            record = book_order_record(db, owner, identifier, customer=True)
             if not record:
                 raise RequestError(404, "book_missing")
             available = (record["status"] in BOOK_DELIVERABLE_STATUSES
@@ -2848,17 +2861,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.book_briefs(method, path, db)
             elif (method, path) == ("GET", "/api/orders"):
                 account = self.account(db, required=True)
-                rows = db.execute("""SELECT o.id,o.title,o.theme,o.created FROM orders o
+                rows = db.execute(f"""SELECT o.id,o.title,o.theme,o.created FROM orders o
                     LEFT JOIN result_windows w ON w.product='newspaper' AND w.email=o.email AND w.id=o.id
                     LEFT JOIN newspaper_gifts g ON g.email=o.email AND g.id=o.id WHERE o.email=?1
                     AND (w.expires IS NULL OR w.expires>?2) AND (g.expires IS NULL OR g.expires>?2)
+                    {customer_result_filter(db, "newspaper")}
                     ORDER BY o.created DESC""", (account, int(time.time())))
                 self.send_json({"orders": [dict(row) for row in rows]})
             elif (method, path) == ("POST", "/api/orders"):
                 self.submit_newspaper(db, self.account(db, required=True))
             elif method == "GET" and path.startswith("/api/orders/") and ORDER_ID.fullmatch(path.rsplit("/",1)[-1]):
                 account = self.account(db, required=True)
-                row = db.execute("SELECT id,title,theme,content FROM orders WHERE email=? AND id=?",
+                row = db.execute(f"""SELECT o.id,o.title,o.theme,o.content FROM orders o
+                                     WHERE o.email=? AND o.id=? {customer_result_filter(db, "newspaper")}""",
                                  (account, path.rsplit("/",1)[-1])).fetchone()
                 if not row or not result_valid(db, "newspaper", account, row["id"]):
                     raise RequestError(404, "order_missing")

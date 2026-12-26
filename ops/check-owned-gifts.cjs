@@ -382,7 +382,9 @@ const out=resolve('.local-data/responsive-audit/owned-gifts',before?'before':'af
     sql("UPDATE sales SET refund_started=1 WHERE id=?",[id]);
     await unavailable(newest);await getPage(newest,1,2,404);
     assert.equal((await customer.request.get(pdfPath)).status(),404);
-    assert.equal((await owner()).gift_url,'');
+    assert.equal((await customer.request.get(origin+'/api/book-briefs/'+id)).status(),404);
+    const list=await (await customer.request.get(origin+'/api/book-briefs')).json();
+    assert.equal(list.briefs.some(b=>b.id===id),false);
     await post(operator,change,{...book,action:'renew',version:renewed.version,confirm:true},409);
     sql("UPDATE sales SET refund_started=NULL WHERE id=?",[id]);
     sql("UPDATE result_windows SET expires=1 WHERE product='book' AND id=?",[id]);
