@@ -476,8 +476,12 @@ def check_view_access():
         thread = Thread(target=site.serve_forever)
         thread.start()
         try:
-            for path in ("/", "/account", "/admin", "/books", "/newspaper", "/privacy"):
-                assert 'type="password"' in request(path, 200)[1]
+            for path in ("/", "/account", "/admin", "/books", "/newspaper", "/privacy", "/cookies"):
+                headers, gate = request(path, 200)
+                assert 'type="password"' in gate and 'Set-Cookie' not in headers
+                assert 'NOTICE_STATE' not in gate and '12 часов' in gate and app['ACCESS_COOKIE'] in gate
+                assert ('<details id="privacy" open>' in gate) == (path in ("/privacy", "/cookies"))
+                assert '<script' not in gate and '/api/' not in gate and 'mailto:noreply@dopustim-story.ru' in gate
             assert json.loads(request("/api/session", 200)[1]) == {"demo": False, "locked": True}
             # A locked storefront may still have payments awaiting reconciliation.
             from unittest.mock import Mock
@@ -500,6 +504,7 @@ def check_view_access():
             assert headers["Location"] == "/books"
             cookie = headers["Set-Cookie"]
             assert all(flag in cookie for flag in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"))
+            assert cookie.startswith(app["ACCESS_COOKIE"] + "=") and "Max-Age=43200" in cookie
             ticket = cookie.split(";", 1)[0]
             assert 'type="password"' in request("/", 200, cookie=ticket + "x")[1]
             page = request("/", 200, cookie=ticket)[1]

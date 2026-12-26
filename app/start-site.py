@@ -977,7 +977,17 @@ input,button{display:block;width:100%;min-width:0;min-height:54px;font:inherit;p
 input{border:1px solid #bdb5b0;border-radius:15px;margin:8px 0 0;background:white;caret-color:#652e36;color:inherit}
 input:focus{border-color:#652e36;outline:none;box-shadow:0 0 0 3px #652e3619}
 button{cursor:pointer;border:none;background:#652e36;color:white;border-radius:28px;font-weight:600;margin-top:16px}
-button:focus-visible{outline:2px solid #652e36;outline-offset:3px}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #652e36;outline-offset:3px}
+.notice{color:#655e58;margin:15px auto 0;font-size:.885rem;text-wrap:pretty}
+details{margin-top:7px;color:#49433e;font-size:.9rem;overflow-wrap:anywhere}
+summary{display:flex;align-items:center;gap:8px;min-height:44px;width:fit-content;padding-inline-end:6px;cursor:pointer;font-weight:550;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+details[open] summary::after{transform:translateY(2px) rotate(225deg)}
+a,summary{color:#652e36;text-underline-offset:3px}
+details p{margin:0 0 12px}details p:first-of-type{margin-top:8px}
+@media (max-height:560px){h1{margin-top:20px;margin-bottom:16px}}
+@media(prefers-reduced-motion:no-preference){summary::after{transition:transform .15s ease-out}}
 @media(hover:hover){button:hover{background:#53222a}}
 @media(prefers-reduced-motion:no-preference){button{transition:transform .15s ease-out,background-color .15s}button:active{transform:scale(.97)}}
 [role=alert]{color:#932431;margin:10px 0;font-size:.94rem}
@@ -986,9 +996,16 @@ button:focus-visible{outline:2px solid #652e36;outline-offset:3px}
 <form action="/access" method="post">
 <input type="hidden" name="next" value="RETURN_PATH">
 <label for="view-code">Пароль для просмотра</label>
-<input id="view-code" type="password" name="password" autocomplete="current-password" maxlength="128" required>
+<input id="view-code" aria-describedby="cookie-info" type="password" name="password" autocomplete="current-password" maxlength="128" required>
 <!-- message -->
-<button type="submit">Открыть сайт</button></form></main></body></html>"""
+<button type="submit">Открыть сайт</button></form>
+<p class="notice" id="cookie-info">После входа технический cookie сохранит доступ на 12 часов. Пароль в нём не хранится.</p>
+<details id="privacy" NOTICE_STATE><summary>Как мы используем данные</summary>
+<p>Правила закрытого просмотра. Оператор — ИП Садратинов Александр Сергеевич. Мы проверяем пароль и ограничиваем число попыток, чтобы защитить сайт. Рекламы и сторонней аналитики нет.</p>
+<p>Сервер в России обрабатывает IP-адрес, время, путь запроса и технические сведения о браузере. Основание — законный интерес в защите сайта при соблюдении ваших прав. Журналы веб-сервера сменяются ежедневно, сохраняются до 14 предыдущих журналов.</p>
+<p>После проверки пароля в браузере сохраняется <code>__Host-dopustim_view</code>. Он даёт доступ к просмотру сайта, но не к заказам. Для досрочного выхода из закрытого просмотра удалите этот cookie в настройках браузера. Если запретить cookie, доступ не сохранится.</p>
+<p>Запросить информацию о своих данных, их исправление, блокирование или удаление можно по адресу <a href="mailto:noreply@dopustim-story.ru">noreply@dopustim-story.ru</a>. Вы вправе обратиться в Роскомнадзор или в суд.</p>
+</details></main></body></html>"""
 
 
 class SiteServer(ThreadingHTTPServer):
@@ -2578,6 +2595,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def access_page(self, path, status=200, error=""):
         page = ACCESS_PAGE.replace("RETURN_PATH", escape(path, quote=True))
+        # The closed-view privacy notice is readable without a password. All private routes stay locked.
+        page = page.replace(" NOTICE_STATE", ' open' if path in {"/privacy", "/cookies"} else "")
         page = page.replace("<!-- message -->", f'<p role="alert">{escape(error)}</p>' if error else "")
         # A plain HTML form needs an Origin header. Never include a path or query.
         self.reply(status, page.encode(), "text/html; charset=utf-8", referrer_policy="strict-origin", headers=(

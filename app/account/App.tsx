@@ -559,8 +559,8 @@ export default function App() {
               )}
               <nav aria-label="Документы сайта" className="account-legal">
                 <a className="quiet-link" href="/privacy" target="_blank" rel="noopener">Персональные данные</a>
-                <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie</a>
                 <a className="quiet-link" href="/terms" target="_blank" rel="noopener">Соглашение</a>
+                <a className="quiet-link" href="/cookies" target="_blank" rel="noopener">Cookie для входа · до 30 дней</a>
               </nav>
             </motion.div>
           </div>

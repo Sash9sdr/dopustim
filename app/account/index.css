@@ -157,6 +157,7 @@
 .form-hint { color:var(--account-muted); }
 .account-error,.dashboard [role=alert] { color:#9c2534; }
 .account-legal { display:flex;flex-wrap:wrap;justify-content:center;gap:0 14px;margin-top:14px; }
+.account-legal a[href="/cookies"] {flex-basis:100%;justify-content:center;text-align:center}
 .account-legal .quiet-link { font-size:.83rem;color:var(--account-muted);font-weight:400; }
 
 .dashboard-bar,.dashboard-body { width:min(100%,860px);margin-inline:auto; }

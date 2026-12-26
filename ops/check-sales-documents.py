@@ -16,6 +16,23 @@ pages = app["site_templates"](selling=True)[6]
 closed = app["site_templates"]()[6]
 assert "Проект оферты" in closed["/oferta"].decode()
 assert "Проект оферты" not in pages["/oferta"].decode()
+for edition in (closed, pages):
+    text = {key: value.decode() for key, value in edition.items()}
+    for name in (app["ACCESS_COOKIE"], "newspaper_session", "__Host-dopustim_admin"):
+        assert name in text["/cookies"]
+    for literal in ("12 часов", "30 минут", "30 дней", "30 суток", "IndexedDB", "по умолчанию"):
+        assert literal in text["/cookies"]
+    assert app["ACCESS_LIFETIME"] == 12 * 3600 and app["ADMIN_SESSION_AGE"] == 30 * 60
+    assert app["SESSION_AGE"] == app["DRAFT_LIFETIME"] == 30 * 86400
+    assert "Подтверждаю, что вправе" in text["/consent"]
+    for name in ("/consent", "/oferta", "/terms", "/privacy"):
+        assert "без пароля" in text[name] and "PDF" in text[name]
+    assert "отдельное согласие" in text["/consent"] and "неопределённому кругу лиц" in text["/consent"]
+    assert "за достоверность подтверждения" in text["/oferta"] and "права потребителя" in text["/oferta"]
+    assert 'id="materials"' in text["/terms"] and 'id="materials"' in text["/consent"]
+    assert "общему снимку" in text["/consent"] and "не заменяет согласие героя" in text["/consent"]
+    assert 'id="rights"' in text["/contacts"] and 'id="rights"' in text["/oferta"]
+    assert "отозвать" in text["/account-consent"] and "30 суток" in text["/account-consent"]
 for path, text in pages.items():
     if path != "/oferta":
         assert (path+"="+sha256(text).hexdigest()).encode() in pages["/oferta"]
