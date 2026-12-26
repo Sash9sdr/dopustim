@@ -29,6 +29,7 @@ import ssl
 import sys
 import threading
 import time
+from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from zoneinfo import ZoneInfo
@@ -48,14 +49,97 @@ STOREFRONT_NAME = re.compile(r"[a-f0-9]{64}\.(" + "|".join(STOREFRONT_MIME) + ")
 STOREFRONT_PREFIX = "/assets/storefront/"
 STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT_NAME.pattern.encode() + rb")(?![A-Za-z0-9_.-])")
 PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
-# Only these public catalogue pages belong in search. Never derive URLs from
+
+
+# Editor-written guides. The same records drive visible navigation, the
+# sitemap and the page head. No form answers or order data are used here.
+class Occasion(NamedTuple):
+    label: str
+    heading: str
+    accent: str
+    edition: str
+    intro: str
+    excerpt: str
+    prompts: tuple
+    delivery: str
+    related: tuple
+
+
+OCCASIONS = {
+    "/gifts/birthday": Occasion(
+        "День рождения", "Газета в подарок", "на день рождения", "christmas",
+        "Какой случай друзья вспоминают на каждом дне рождения? Начните выпуск с этой истории, добавьте фото именинника и дайте слово очевидцам.",
+        "В субботу Саша снова вышел за хлебом. Вернулся с хлебом, велосипедом и приглашением на свадьбу. За подробностями мы обратились к соседу по очереди.",
+        ("С какой фразы обычно начинается эта история?", "Что на самом деле произошло за кадром любимого снимка?",
+         "Как бы именинник сам озаглавил статью о себе?"),
+        "Спрячьте первую полосу в меню праздничного ужина. Попросите друга прочитать вслух начало статьи, а именинника — рассказать, чем всё закончилось.",
+        ("jubilee", "mom", "new-year")),
+    "/gifts/jubilee": Occasion(
+        "Юбилей", "Семейная газета", "на юбилей", "soviet-new-year",
+        "На 50, 60 или 70 лет можно собрать семейную хронику в трёх снимках. Выберите кадр из юности, поворотный момент и фотографию, которую сделали совсем недавно.",
+        "В 1976 году во дворе появилась первая вишня. Сегодня деревьев уже семь, а за пирогами по-прежнему едут к тому, кто тогда держал лопату.",
+        ("Где сделан самый старый снимок и что осталось за его краем?", "Какое увлечение юбиляра передалось детям или внукам?",
+         "Какие домашние слова можно загадать в семейном кроссворде?"),
+        "Распечатайте несколько экземпляров к застолью. Если добавите в анкете кроссворд, можно устроить турнир между поколениями. Для каждой подсказки заранее приготовьте ответ.",
+        ("birthday", "anniversary", "mom")),
+    "/gifts/wedding": Occasion(
+        "Свадьба", "Газета в подарок", "на свадьбу", "christmas",
+        "Соберите свадебный выпуск глазами друзей. Одни помнят первое свидание, другие были рядом в день предложения. Вместе получится история пары до того самого «да».",
+        "Первыми о помолвке узнали две утки на городском пруду. Следом позвонили родителям. Утки от комментариев отказались.",
+        ("Кто познакомил молодожёнов и что тогда подумал?", "В какой момент друзьям стало ясно, что это всерьёз?",
+         "Какое общее приключение гости желают паре в первый год?"),
+        "Оставьте по экземпляру на столиках гостей. Предложите на полях написать короткий прогноз для пары. В конце вечера соберите газеты и передайте молодожёнам.",
+        ("anniversary", "february-14", "new-year")),
+    "/gifts/anniversary": Occasion(
+        "Годовщина", "Подарок на годовщину", "вашей свадьбы", "soviet-new-year",
+        "Одно знакомство часто живёт в двух версиях. Соберите воспоминания обоих супругов, подберите фото тогда и сейчас и подарите им газету о том, как всё начиналось.",
+        "Он уверен, что первым предложил встретиться. Она хранит билет в кино с его номером телефона. О том, что фильм был ужасный, оба говорят в один голос.",
+        ("Как каждый из двоих помнит первую встречу?", "Какое маленькое правило есть только у этой семьи?",
+         "Что на сегодняшней фотографии сразу узнали бы молодожёны?"),
+        "Если готовите сюрприз для родителей, попросите каждого отдельно рассказать про одно и то же событие. За ужином прочитайте обе версии, а потом подарите ссылку на полный выпуск.",
+        ("wedding", "february-14", "jubilee")),
+    "/gifts/mom": Occasion(
+        "День матери", "Книга в подарок", "для мамы", "book",
+        "На День матери подарите маме главную роль в волшебной истории. Вспомните, что она любит делать для себя, какую шутку повторяет и в чём ей нет равных.",
+        "Ученики боялись опоздать к новой преподавательнице. Зря. Она и сама пришла на семь минут позже, потому что по дороге учила старый портрет улыбаться.",
+        ("Как описать её внешность, чтобы вы узнали маму даже на рисунке?", "Какой предмет она могла бы преподавать в школе волшебства?",
+         "Какая привычка помогла бы ей найти выход из тайной комнаты?"),
+        "Напишите от руки приглашение на первый урок и вложите в него первую страницу книги. В выходной почитайте вслух вместе. Так у мамы будет и история, и время с вами.",
+        ("march-8", "birthday", "jubilee")),
+    "/gifts/february-14": Occasion(
+        "14 февраля", "Книга о любимом человеке", "на 14 февраля", "book",
+        "Вместо подписи на валентинке придумайте для любимого человека целое приключение. Подскажите автору детали, которые узнаете только вы двое.",
+        "Карта обещала привести его к самому дорогому месту в городе. Он ждал башню, может быть, сокровищницу. Стрелка упрямо показывала на вторую скамейку у трамвайной остановки.",
+        ("Какая мелочь напоминает вам о первом свидании?", "Что герой всегда берёт с собой, даже выходя за кофе на соседнюю улицу?",
+         "Какой смелый поступок однажды вас покорил?"),
+        "Оставьте валентинку там, где её найдёт только ваш человек. Когда он откроет конверт, отправьте подарочную ссылку. Если до праздника меньше пяти дней, оставьте хотя бы сутки на подготовку газеты.",
+        ("anniversary", "wedding", "birthday")),
+    "/gifts/march-8": Occasion(
+        "8 Марта", "Необычный подарок", "на 8 Марта", "book",
+        "Подруга перечитывает Гарри Поттера каждую весну? На этот раз она сама окажется в Хогвартсе. Выберите для неё роль ученицы или преподавательницы и один из семи томов.",
+        "К восьми утра все школьные лестницы встали на место. Впервые за триста лет. Лида убрала в карман мелок и решила пока никому не рассказывать, как ей это удалось.",
+        ("В какую часть любимой истории ей хотелось бы попасть?", "Какой её талант удивил бы даже волшебников?",
+         "Какой факультет она выбрала бы сама? Можно доверить выбор автору."),
+        "Вложите в букет закладку с именем героини. Предложите угадать, для какой книги она нужна, а затем откройте на телефоне первый разворот.",
+        ("mom", "birthday", "february-14")),
+    "/gifts/new-year": Occasion(
+        "Новый год", "Новогодняя газета", "о вашей семье", "soviet-new-year",
+        "Соберите свой год в одном выпуске. Каждому найдётся место — и тому, кто объехал полстраны, и тому, кто всё лето выращивал единственный помидор на балконе.",
+        "Главное открытие июля весило 83 грамма. Помидор торжественно разделили на пятерых. В сентябре на семейном совете утвердили покупку второго горшка.",
+        ("Какое маленькое событие стало главной новостью года?", "Кто в семье заслуживает премию и как бы она называлась?",
+         "Какое общее желание стоит перечитать в следующем декабре?"),
+        "Положите под ёлку сложенную газету. Пусть каждый зачитает заметку про соседа. Тем, кто встречает праздник в другом городе, отправьте ссылку, чтобы они листали выпуск вместе с вами.",
+        ("birthday", "mom", "anniversary")),
+}
+
+# Only the public catalogue and editorial guides belong in search. Never derive URLs from
 # request headers, customer links, the order database or the template list.
 SEARCH_PAGES = {"/": 0, "/books": 1, "/newspaper": 2}
 SEARCH_ALIASES = {"/books/": "/books", "/newspaper/": "/newspaper", "/newspaper-archive.html": "/newspaper"}
 SITEMAP = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-    + "".join(f"  <url><loc>{PUBLIC_STOREFRONT_ORIGIN}{path}</loc></url>\n" for path in SEARCH_PAGES)
+    + "".join(f"  <url><loc>{PUBLIC_STOREFRONT_ORIGIN}{path}</loc></url>\n" for path in (*SEARCH_PAGES, *OCCASIONS))
     + "</urlset>\n"
 ).encode()
 ROBOTS = f"User-agent: *\nDisallow: /api/\n\nSitemap: {PUBLIC_STOREFRONT_ORIGIN}/sitemap.xml\n".encode()
@@ -529,6 +613,236 @@ def full_page(template, body_marker):
     if not marker:
         raise RuntimeError("The site template has no body")
     return b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>"
+
+
+SITE_ICON = "/assets/storefront/76c837191b3f443dce5420ce4a5e783eeecf1ed4ffb3a041b920e8a81535b5ef.png"
+BRAND_IMAGE = "/assets/storefront/be92902f1b1ee6ec67072531466a287d8a1fd88b053ad2db0af9b723ab872765.webp"
+COVERS = {
+    "book": ("/assets/storefront/aa4f56ac88a603410bedd1707323181953d4a82578df82cfb4be01f383516996.webp",
+             "Бордовая обложка книги «Письмо из Хогвартса» с золотым тиснением", 780, 1170),
+    "soviet-new-year": ("/assets/storefront/f6550f64cd0df2143f8824e67b324945cdd75ab176d5a91fea5a90b91b2f194c.webp",
+                        "Первая полоса газеты «Советский Новый год» с семейной фотографией", 1191, 1684),
+    "christmas": ("/assets/storefront/48b37da5b7545f253a87c7d10cb40214a1572c6f7e68d1fb407167ff5d453850.webp",
+                  "Пример первой полосы персональной газеты в рождественском оформлении", 1191, 1684),
+}
+CATALOG_METADATA = {
+    "/": ("Персональные подарки на заказ — газета с фото и книга | Допустим",
+          "Выберите подарок близкому человеку. Редактор соберёт газету из ваших историй и фотографий или напишет книгу с вашим героем. Полистайте примеры до заказа.",
+          "soviet-new-year"),
+    "/newspaper": ("Персональная газета в подарок с фото на заказ | Допустим",
+                   "Газета на день рождения, юбилей или свадьбу с вашими фотографиями, историями и кроссвордом. Три зимних оформления, PDF для печати и ссылка для чтения.",
+                   "soviet-new-year"),
+    "/books": ("Персональная книга на заказ, где вы главный герой | Допустим",
+               "Книга в подарок поклоннику Гарри Поттера. Выберите том и роль, опишите характер и внешность героя. Прочитайте отрывок и посмотрите, как выглядит разворот.",
+               "book"),
+}
+
+
+@cache
+def search_head(path, checkout_open):
+    origin = PUBLIC_STOREFRONT_ORIGIN
+    url = origin + path
+    company = {"@type": "Organization", "@id": origin + "/#publisher", "name": "Допустим,",
+               "url": origin + "/", "logo": origin + BRAND_IMAGE}
+    guide = OCCASIONS.get(path)
+    if guide:
+        heading = guide.heading + " " + guide.accent
+        title, description, edition = heading + " | Допустим", guide.intro, guide.edition
+        nodes = [
+            {"@type": "Article", "mainEntityOfPage": url, "headline": heading, "description": description,
+             "author": company, "inLanguage": "ru-RU", "image": origin + COVERS[edition][0]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Допустим,", "item": origin + "/"},
+                {"@type": "ListItem", "position": 2, "name": guide.label, "item": url}]},
+        ]
+    else:
+        title, description, edition = CATALOG_METADATA[path]
+        if path == "/":
+            nodes = [company, {"@type": "WebSite", "url": url, "name": "Допустим,",
+                               "alternateName": "Допустим", "publisher": {"@id": company["@id"]}}]
+        else:
+            book = path == "/books"
+            nodes = [{"@type": "Service", "name": "Персональная книга" if book else "Персональная газета",
+                      "description": description, "provider": company, "url": url, "areaServed": "RU",
+                      "image": origin + COVERS[edition][0],
+                      "offers": {"@type": "Offer", "url": url, "priceCurrency": "RUB",
+                                 "price": BOOK_PRICE_RUB if book else NEWSPAPER_PRICE_RUB,
+                                 "availability": "https://schema.org/" + ("InStock" if checkout_open else "OutOfStock")}}]
+    cover, alt, width, height = COVERS[edition]
+    og = {"type": "article" if guide else "website", "site_name": "Допустим,", "locale": "ru_RU",
+          "title": title, "description": description, "url": url, "image": origin + cover,
+          "image:alt": alt, "image:width": str(width), "image:height": str(height)}
+    data = json.dumps({"@context": "https://schema.org", "@graph": nodes},
+                      ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return (f'<title>{escape(title)}</title>\n<meta name="description" content="{escape(description)}">\n'
+            + "".join(f'<meta property="og:{k}" content="{escape(v)}">\n' for k, v in og.items())
+            + f'<script type="application/ld+json">{data}</script>\n').encode()
+
+
+def occasion_links(related=None):
+    paths = OCCASIONS if not related else ["/gifts/" + key for key in related]
+    label = "Другие поводы" if related else "Идеи подарков"
+    links = "".join(f'<a href="{path}">{escape(OCCASIONS[path].label)}<span aria-hidden="true">↗</span></a>'
+                    for path in paths)
+    return (f'<nav class="occasion-index wrap" aria-labelledby="gift-ideas"><h2 id="gift-ideas">{label}</h2>'
+            f'<div>{links}</div></nav>')
+
+
+INDEX_STYLE = """
+.occasion-index{max-width:1120px;padding-block:clamp(28px,4vw,54px);border-top:1px solid var(--line);color:var(--print)}
+.occasion-index h2{margin:0 0 14px;font:600 clamp(21px,2vw,26px)/1.2 var(--display);letter-spacing:-.04em}
+.occasion-index div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 clamp(16px,4vw,64px)}
+.occasion-index a{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:48px;
+font:500 clamp(15px,1.3vw,17px)/1.4 var(--sans);padding:10px 0;text-decoration:none;color:inherit}
+.occasion-index span{color:var(--red);font:20px/1 var(--sans)}
+.occasion-index a:is(:hover,:focus-visible){color:var(--red);text-decoration:underline;text-underline-offset:5px}
+@media(max-width:760px){.occasion-index div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.occasion-index a{font-size:14px}.occasion-index span{font-size:16px}}
+"""
+
+
+GUIDE_STYLE = """
+:root{--print:#30241f;--red:#ac2b19;--line:#55290d26;--muted:#66544b;
+--title:'Cormorant Infant',Georgia,serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+--display:Onest,var(--sans)}
+*{box-sizing:border-box}
+body,h1,h2,p,blockquote,ul{margin:0}
+body{background:radial-gradient(ellipse 52% 570px at 81% 375px,#f6d2a7b3,transparent),#fbf8f3;
+color:var(--print);font:400 17px/1.53 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{width:min(90%,1120px);margin-inline:auto}
+a{color:var(--red);text-underline-offset:4px;text-decoration-thickness:1px}
+a:focus-visible{outline:3px solid var(--red);outline-offset:5px}
+a:hover{color:#72150e}
+header,footer,.guide-hero,.edition-preview,.choose-edition,.suggestion{display:flex;align-items:center}
+header,footer,.suggestion{justify-content:space-between;gap:18px}
+header{padding-block:22px;border-bottom:1px solid var(--line)}
+header a{display:flex;align-items:center;min-height:44px;font:500 15px var(--display);color:inherit;text-decoration:none}
+header img{width:clamp(136px,16vw,184px);height:auto;filter:brightness(.205) sepia(1) saturate(4) hue-rotate(308deg)}
+.guide-hero{display:grid;grid-template-columns:55% 45%;padding:clamp(34px,5vw,70px) 0}
+.guide-hero h1{font:600 clamp(46px,5.25vw,78px)/.99 var(--title);letter-spacing:-.04em;
+text-wrap:balance;overflow-wrap:break-word}
+.guide-hero em{display:block;color:var(--red);font-weight:inherit}
+.lead{max-width:52ch;margin:22px 0;line-height:1.55;font-size:clamp(17px,1.45vw,20px);color:var(--muted)}
+.price-line{font:600 clamp(17px,1.7vw,21px)/1.4 var(--display);letter-spacing:-.02em}
+.choose-edition{background:var(--red);border-radius:40px;padding:15px 26px;gap:24px;
+font:600 16px/1.35 var(--display);color:white;width:fit-content;margin-top:18px;text-decoration:none}
+.choose-edition:hover{background:#902010;color:white}
+.edition-preview{grid-column:2;grid-row:1/3;position:relative;flex-direction:column;justify-content:center;
+justify-self:center;width:100%;isolation:isolate;text-decoration:none;padding-top:12px}
+.edition-preview img{width:auto;height:clamp(282px,30vw,388px);max-width:82%;object-fit:contain;transform:rotate(6deg);
+filter:drop-shadow(-5px 16px 13px #68301840)}
+.edition-preview svg{position:absolute;width:100%;height:auto;top:15%;z-index:-1;overflow:visible}
+.edition-preview span{margin-top:37px;font:500 15px/1.5 var(--display);text-decoration:underline}
+@media(prefers-reduced-motion:no-preference){
+ .edition-preview img,.choose-edition{transition:transform .28s ease,background-color .2s ease}
+ .edition-preview:hover img{transform:rotate(3deg) translateY(-4px)}
+ .choose-edition:active{transform:scale(.97)}
+}
+.guide-copy{align-self:end}
+.guide-action{align-self:start}
+.story{display:grid;grid-template-columns:1fr 1fr;gap:7%;border-block:1px solid var(--line);padding-block:44px}
+.story h2,.handoff h2{font:600 clamp(24px,2.4vw,32px)/1.16 var(--display);letter-spacing:-.045em;margin-bottom:16px}
+blockquote{font:600 clamp(25px,2.3vw,33px)/1.15 var(--title);letter-spacing:-.012em}
+.story ul{padding:0 0 0 1.1em}
+.story li+li{margin-top:10px}
+.story li::marker{color:var(--red)}
+.handoff{max-width:750px;margin:auto;padding-block:clamp(36px,5vw,70px)}
+.handoff p+p{margin-top:14px;color:var(--muted)}
+.suggestion{flex-wrap:wrap;margin-top:22px;gap:8px 26px;justify-content:flex-start}
+.suggestion a,footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:500}
+.occasion-index div{grid-template-columns:repeat(3,minmax(0,1fr))}
+footer{border-top:1px solid var(--line);flex-wrap:wrap;justify-content:center;gap:0 34px;
+padding-block:20px 34px;font-size:15px}
+footer a{color:var(--muted)}
+@media(max-width:760px){
+ body{font-size:16px;background:radial-gradient(ellipse 320px 260px at 55% 390px,#f7d8b8ba,transparent),#fbf8f3}
+ header{padding-block:10px}
+ .guide-hero{display:flex;flex-direction:column;text-align:center;padding:32px 0 38px}
+ .guide-copy,.guide-action{align-self:center}
+ .guide-hero h1{font-size:clamp(36px,8.65vw,52px)}
+ .lead{font-size:16px;line-height:1.44;margin:16px auto 6px}
+ .edition-preview{max-width:345px;padding:20px 0}
+ .edition-preview img{height:clamp(180px,46vw,230px)}
+ .edition-preview svg{width:82%;top:12%}
+ .edition-preview span{margin-top:24px;display:inline-flex;min-height:36px;align-items:center}
+ .choose-edition{margin:14px auto 0}
+ .story{grid-template-columns:1fr;gap:30px;padding:32px 0}
+ .occasion-index div{grid-template-columns:1fr}
+}
+@media(max-width:480px){header a{font-size:14px}.guide-hero h1{font-size:clamp(33px,9vw,43px)}
+ .edition-preview{padding-bottom:12px}.lead{text-wrap:pretty}footer{gap:0 20px}}
+"""
+
+
+@cache
+def occasion_template(path, checkout_open):
+    guide = OCCASIONS[path]
+    book = guide.edition == "book"
+    cover, alt, width, height = COVERS[guide.edition]
+    sample = "/books#fragment" if book else "/newspaper#/issue/" + guide.edition
+    preview = "Читать отрывок" if book else "Листать пример газеты"
+    destination = "/books" if book else "/newspaper"
+    price = format_ruble_price(BOOK_PRICE_RUB if book else NEWSPAPER_PRICE_RUB).decode()
+    if book:
+        choice = "Выбрать книгу"
+        duration = "до 5 календарных дней"
+        heading = "Что рассказать автору"
+        example = "Идея для главы"
+        details = ("Выберите том и роль героя в Хогвартсе. В анкете опишите его внешность и характер. "
+                   "Фотографию для иллюстраций можно добавить по желанию.")
+        timing = "На книгу уйдёт до пяти календарных дней со следующего дня после оплаты и получения анкеты с материалами."
+        alternative = '<a href="/newspaper">Посмотреть газеты</a>'
+    else:
+        choice = "Выбрать газету"
+        duration = "в течение 24 часов"
+        heading = "Что спросить у близких"
+        example = "Идея для заметки"
+        selection = {"/gifts/birthday": "«День рождения»", "/gifts/new-year": "«Новый год»"}.get(path)
+        prompt = f"выберите {selection}" if selection else "выберите «Свой повод» и напишите название праздника"
+        details = (f"В анкете {prompt}. Редактор создаст новый выпуск по вашим рассказам и фотографиям. "
+                   "Сейчас на выбор три зимних оформления. Посмотрите образец перед заказом.")
+        timing = "Газета будет готова в течение 24 часов после оплаты и получения анкеты с материалами."
+        alternative = '<a href="/books">Посмотреть книги</a>'
+    if not checkout_open:
+        choice = "Посмотреть книги" if book else "Посмотреть газеты"
+        duration = "приём заказов приостановлен"
+    prompts = "".join(f"<li>{escape(text)}</li>" for text in guide.prompts)
+    # Share local fonts with the storefront, without embedding its scripts or hidden form states.
+    head = site_templates()[0].split(b"</head>", 1)[0].decode()
+    fonts = "".join(face for face in re.findall(r"@font-face\s*{[^}]*}", head)
+                    if "Cormorant Infant" in face or "Onest" in face)
+    return f"""<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fbf8f3"><link rel="icon" href="{SITE_ICON}">
+<style>{fonts}{INDEX_STYLE}{GUIDE_STYLE}</style></head><body>
+<header class="wrap"><a href="/" aria-label="Допустим, на главную"><img src="{BRAND_IMAGE}" width="400" height="82" alt=""></a>
+<a href="/#gifts">Все подарки</a></header>
+<main class="occasion wrap"><article>
+<div class="guide-hero"><div class="guide-copy">
+<h1>{escape(guide.heading)} <em>{escape(guide.accent)}</em></h1><p class="lead">{escape(guide.intro)}</p></div>
+<a class="edition-preview" href="{sample}">
+<svg viewBox="0 0 480 300" fill="none" aria-hidden="true">
+<defs><linearGradient id="silk" x1="0" x2="1" y1="0" y2="0">
+<stop stop-color="#e36748"/><stop offset=".18" stop-color="#9f2612"/><stop offset=".55" stop-color="#ec7a59"/>
+<stop offset=".86" stop-color="#962916"/><stop offset="1" stop-color="#e17b5b"/></linearGradient></defs>
+<path d="M5 216C95 217 98 68 45 93C-13 121 150 248 270 146S471 27 449 97C424 181 354 121 475 82"
+ stroke="url(#silk)" stroke-width="8" stroke-linecap="round"/>
+<path d="M73 15q1 23 14 24-13 1-14 24-1-23-14-24 13-1 14-24m327 193q1 22 13 23-12 1-13 23-1-22-13-23 12-1 13-23" fill="#b07c46"/>
+</svg>
+<img src="{cover}" alt="{escape(alt)}" width="{width}" height="{height}" fetchpriority="high">
+<span>{preview}</span></a>
+<div class="guide-action"><p class="price-line">{price} · {duration}</p>
+<a class="choose-edition" href="{destination}">{choice}<span aria-hidden="true">→</span></a></div></div>
+<section class="story"><div><h2>{example}</h2><blockquote>{escape(guide.excerpt)}</blockquote></div>
+<div><h2>{heading}</h2><ul>{prompts}</ul></div></section>
+<section class="handoff"><h2>Как вручить подарок</h2><p>{escape(guide.delivery)}</p>
+<p>{details}</p><p>{timing} Вы получите PDF и ссылку для чтения с перелистыванием. Печать и доставка в стоимость не входят.</p>
+<div class="suggestion"><a href="{destination}">{choice}</a>{alternative}</div></section>
+</article></main>
+{occasion_links(guide.related)}
+<footer class="wrap"><a href="/contacts">Контакты</a><a href="/oferta">Условия заказа</a>
+<a href="/privacy">Персональные данные</a><a href="/account">Личный кабинет</a></footer>
+</body></html>""".encode()
 
 
 def format_ruble_price(amount):
@@ -2684,14 +2998,34 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(error.status, error.code) from None
 
     def storefront_page(self, markup, canonical_path, *, indexable=False):
+        # Existing templates also serve private and demo routes. Only public
+        # pages advertise sharing previews and structured data.
+        head, end, body = markup.partition(b"</head>")
+        head = re.sub(rb'<meta property="og:[^>]*>', b"", head)
         if self.server.public_site:
-            tag = f'<link rel="canonical" href="{PUBLIC_STOREFRONT_ORIGIN}{canonical_path}">\n'.encode()
-            if canonical_path == "/" and indexable:
-                tag += SEARCH_VERIFICATION
+            url = PUBLIC_STOREFRONT_ORIGIN + canonical_path
+            head += f'<link rel="canonical" href="{url}">\n'.encode()
+            if indexable:
+                head = re.sub(rb'<title>[^<]*</title>|<meta name="description"[^>]*>', b"", head)
+                head += search_head(canonical_path, self.server.checkout_open)
+                if canonical_path == "/":
+                    head += SEARCH_VERIFICATION + f"<style>{INDEX_STYLE}</style>\n".encode()
+                    footer = b'<footer class="store-legal wrap"'
+                    body = body.replace(footer, occasion_links().encode() + footer, 1)
+                    # These two samples convey what the buyer will receive. Leave
+                    # repeated decorative thumbnails and the ribbon out of narration.
+                    body = body.replace(b'<div class="signature" aria-hidden="true">', b'<div class="signature">', 1)
+                    for edition in ("book", "soviet-new-year"):
+                        cover, alt, width, height = COVERS[edition]
+                        image = f'src="{cover}" width="{width}" height="{height}" alt="'.encode()
+                        body = body.replace(image + b'"', image + escape(alt).encode() + b'"', 1)
+                    body = body.replace(b'<canvas class="satin gift-ribbon">', b'<canvas class="satin gift-ribbon" aria-hidden="true">', 1)
+                    body = body.replace(b'<svg class="ribbon-fallback"', b'<svg aria-hidden="true" class="ribbon-fallback"', 1)
+            elif canonical_path in OCCASIONS:
+                head += f'<title>{escape(OCCASIONS[canonical_path].label)} | Допустим</title>'.encode()
             if not self.server.checkout_open:
-                markup = markup.replace(b'<html lang="ru">', b'<html lang="ru" data-showcase>', 1)
-            return markup.replace(b"</head>", tag + b"</head>", 1)
-        return markup
+                head = head.replace(b'<html lang="ru">', b'<html lang="ru" data-showcase>', 1)
+        return head + end + body
 
     def access_page(self, path, status=200, error=""):
         page = ACCESS_PAGE.replace("RETURN_PATH", escape(path, quote=True))
@@ -2782,10 +3116,13 @@ class Handler(BaseHTTPRequestHandler):
             self.storefront_asset(path[len(STOREFRONT_PREFIX):])
             return
         canonical = SEARCH_ALIASES.get(path, path)
-        if method in ("GET", "HEAD") and canonical in SEARCH_PAGES:
+        if method in ("GET", "HEAD") and (canonical in SEARCH_PAGES or public and canonical in OCCASIONS):
             indexable = public and "order" not in parse_qs(url.query, keep_blank_values=True)
             headers = () if indexable else (("X-Robots-Tag", "noindex, nofollow"),)
-            page = site_templates(creative=self.server.creative_preview)[SEARCH_PAGES[canonical]]
+            if canonical in OCCASIONS:
+                page = occasion_template(canonical, self.server.checkout_open)
+            else:
+                page = site_templates(creative=self.server.creative_preview)[SEARCH_PAGES[canonical]]
             self.reply(200, self.storefront_page(page, canonical, indexable=indexable),
                        "text/html; charset=utf-8", headers=headers)
             return
