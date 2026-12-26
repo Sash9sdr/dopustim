@@ -1,0 +1,50 @@
+[Unit]
+Description=Russian speech recognition for Dopustim questionnaires
+After=local-fs.target
+StartLimitBurst=3
+StartLimitIntervalSec=180
+
+[Service]
+Type=simple
+User=dopustim-dictation
+Group=dopustim-dictation
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+WorkingDirectory=/opt/dopustim-dictation/current
+ExecStart=/usr/bin/python3 -IB recognize.py --model model --socket /run/dopustim-dictation/speech.sock
+Restart=on-failure
+RestartSec=6
+RuntimeDirectory=dopustim-dictation
+RuntimeDirectoryMode=0750
+UMask=0117
+LimitCORE=0
+MemoryMax=512M
+MemorySwapMax=0
+CPUQuota=100%
+Nice=8
+TasksMax=32
+ProtectSystem=strict
+ProtectHome=true
+PrivateNetwork=true
+PrivateDevices=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+LockPersonality=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+CapabilityBoundingSet=
+InaccessiblePaths=-/etc/dopustim -/opt/dopustim -/var/lib/dopustim -/var/lib/dopustim-release
+ReadWritePaths=/run/dopustim-dictation
+
+[Install]
+WantedBy=multi-user.target

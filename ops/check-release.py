@@ -445,10 +445,23 @@ def check_view_access():
     }, clear=True), app["SiteServer"](0, Path(data), origin, False) as site:
         password = uuid4().hex
         salt = uuid4().bytes
-        if app["STOREFRONT_ACCESS"] is not None:
-            assert site.storefront_access
-        site.storefront_access = app["StorefrontAccess"](
-            (salt.hex(), pbkdf2_hmac("sha256", password.encode(), salt, 600_000).hex()))
+        assert site.storefront_access and not site.storefront_access.check("local", password)
+        with patch.dict(os.environ, {"INVOCATION_ID": uuid4().hex}):
+            credential = Path(data) / app["VIEW_CREDENTIAL"]
+            for contents in (None, "", "{", '["a", "b"]', '[null, 1]', '["a", "b", "c"]'):
+                if contents is not None:
+                    credential.write_text(contents, encoding="ascii")
+                try:
+                    app["StorefrontAccess"].from_service()
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Invalid viewer credential accepted")
+                os.environ["CREDENTIALS_DIRECTORY"] = data
+            credential.write_text(json.dumps([
+                salt.hex(), pbkdf2_hmac("sha256", password.encode(), salt, 600_000).hex()
+            ]), encoding="ascii")
+            site.storefront_access = app["StorefrontAccess"].from_service()
 
         def request(path, status, form=None, cookie=""):
             headers = {"Host": site.host_header, "Cookie": cookie, "Origin": origin,
@@ -515,8 +528,9 @@ def check_release():
                     assert not private_terms.search(response.read().decode()), path
             with urlopen(origin + "/", timeout=5) as response:
                 page = response.read().decode("utf-8")
-                home_sections = ('id="gift-picker-title"', 'id="how-it-works"', 'id="gifts"',
-                                 '<a class="gift-option" href="/newspaper"', '<a class="gift-option" href="/books"')
+                # The primary action scrolls straight to both gifts; the explanation follows the selection.
+                home_sections = ('id="gift-picker-title"', 'id="gifts"', '<a class="gift-option" href="/newspaper"',
+                                 '<a class="gift-option" href="/books"', 'id="how-it-works"')
                 section_order = [page.index(marker) for marker in home_sections]
                 assert section_order == sorted(section_order)
                 assert 'href="/account"' in page

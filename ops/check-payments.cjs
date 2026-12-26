@@ -92,6 +92,7 @@ async function run(browser,origin,data,book){
   await require('./legal-test-helper.cjs').checkMaterials(page);
   if (simulated) {
     assert.match(await page.locator('[data-account-panel=terms]').innerText(),/разрешения участников/);
+    assert.match(await page.locator('[data-account-panel=terms]').innerText(),/страницы откроются по ссылке без пароля/);
     const policy = await ctx.request.get(origin+'/oferta');
     assert.doesNotMatch(await policy.text(),/Проект оферты|продажи пока не открыты/i);
     assert.match(await policy.text(),/100% стоимости/);
@@ -322,6 +323,21 @@ async function run(browser,origin,data,book){
       }
       console.log('verified guest reader and publish',style,mailFailure||'including PDF attachment');
       await page.goto(origin+'/account');
+      const share=page.locator('.account-share');
+      await share.locator('a').waitFor();
+      assert.equal(await share.locator('a').getAttribute('href'),gift);
+      // Do not touch the system clipboard or depend on platform permissions.
+      await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        writeText:async text=>{window.savedGiftText=text;}
+      }}));
+      await share.locator('button').click();
+      await share.getByText('Скопировано',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.savedGiftText),gift);
+      await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw new Error('denied');};});
+      await share.locator('button').click();
+      await share.locator('input[readonly]').waitFor();
+      assert.equal(await share.locator('input').inputValue(),gift);
+      assert.equal(await share.locator('input').evaluate(input=>input.selectionEnd-input.selectionStart),gift.length);
     } else await page.locator('#paper-back').click();
     if (mailFailure && !publish) {
       // Only the offline fixture seeds a historical delivery for retry regression.
@@ -337,7 +353,22 @@ async function run(browser,origin,data,book){
       assert.equal(brief.answers[field],sent.data.answers[field]);
     }
     await api('admin/book/update',{email,id,status:'ready',version:0,pdf:Buffer.from('%PDF-1.4 test').toString('base64')},400);
-    await api('admin/book/update',{email,id,status:'ready',version:0,gift_url:'https://gift.example.test/book',pdf:Buffer.from('%PDF-1.4 test').toString('base64')});
+    const manual={email,id,status:'ready',version:0,gift_url:'https://gift.example.test/book',pdf:Buffer.from('%PDF-1.4 test').toString('base64')};
+    await api('admin/book/update',manual,simulated?400:200);
+    if(simulated){
+      const editor=await ctx.newPage();
+      await editor.setContent('<h1>Подарочная книга</h1><p>Проверка локальной выдачи</p>');
+      const pdf=await editor.pdf({format:'A5'});
+      await editor.goto(origin+'/admin');
+      await editor.locator('#work-list .row').filter({hasText:email}).click();
+      await editor.locator('#book-id').filter({hasText:id}).waitFor();
+      await editor.locator('#book-ready-file').setInputFiles({name:'gift.pdf',mimeType:'application/pdf',buffer:pdf});
+      await editor.locator('#publish-book').click();
+      await editor.locator('main[aria-busy]').waitFor({state:'hidden'});
+      assert(await editor.locator('#open-book-gift').isVisible(),await editor.locator('#book-update-status').innerText());
+      assert.equal(new URL((await api('book-briefs/'+id)).gift_url).origin,origin);
+      await editor.close();
+    }
     await until(p=>p.close_check==='succeeded');
   }
   if(book || mailFailure || publish) {
@@ -403,6 +434,21 @@ async function run(browser,origin,data,book){
     await page.getByRole('button',{name:'Отключить подарочную ссылку'}).waitFor({state:'hidden'});
     await api('gift',{token},404);
     assert.ok((await api('orders/'+id)).pdf);
+    const before=(await sale()).expires;
+    const linkButton=page.getByRole('button',{name:'Выпустить новую ссылку'});
+    if (process.env.TEST_GIFT_ROTATE==='1') {
+      await linkButton.waitFor();
+      page.once('dialog',d=>d.accept());
+      await linkButton.click();
+      await linkButton.waitFor({state:'hidden'});
+      const after=await sale(), nextToken=new URL(after.gift).hash.slice(1);
+      assert.notEqual(nextToken,token);
+      assert.equal(after.expires,before);
+      await api('gift',{token},404);
+      assert.ok((await api('gift',{token:nextToken})).pages.length);
+      await api('admin/newspaper/replace-link',{id,version:0,confirm:true},409);
+      console.log('Rotated gift: old token blocked, new pages accessible, lifetime preserved');
+    }
   }
   await api('admin/refund',{id,confirm:id,amount:1},409);
   page.once('dialog',d=>d.accept());

@@ -37,6 +37,18 @@ const shots = '.local-data/responsive-audit/legal-dec16/' + stage;
       assert.equal(response.status(), 200, path);
       assert.match(await page.locator('h1:visible').innerText(), title, path);
       assert.equal((await response.headersArray()).some(h => h.name.toLowerCase() === 'set-cookie'), false, path);
+      const menu=page.locator('.legal-header details');
+      const toggle=menu.locator('summary');
+      if(await toggle.count()) {
+        assert.equal(await menu.evaluate(d=>d.open),false);
+        if(stage==='after') {
+          await page.setViewportSize({width:390,height:844});
+          await page.screenshot({path:shots+'/'+path.slice(1)+'-reading.png'});
+        }
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await menu.evaluate(d=>d.open),true);
+      }
       for (const width of widths) {
         await page.setViewportSize({width,height:width < 400 ? 568 : 900});
         const d = await page.evaluate(() => {
@@ -62,7 +74,7 @@ const shots = '.local-data/responsive-audit/legal-dec16/' + stage;
             assert.ok(singleLine, 'Price must fit on one line @ ' + width);
           }
         }
-        if (path !== '/account-consent') assert.equal(d.pageActive, path);
+        if (stage==='after' || path !== '/account-consent') assert.equal(d.pageActive, path);
         if ([320,390,1440].includes(width)) {
           await page.screenshot({path:shots + '/' + path.slice(1) + '-' + width + '.png'});
         }
@@ -73,9 +85,11 @@ const shots = '.local-data/responsive-audit/legal-dec16/' + stage;
     await page.goto(new URL('/oferta',origin).href);
     await page.getByRole('link',{name:'Отказ и возврат',exact:true}).click();
     assert.equal(new URL(page.url()).hash,'#refunds');
+    if(await page.locator('.legal-header summary').count())await page.locator('.legal-header summary').click();
     await page.locator('.legal-nav a[href="/privacy"]').click();
     await page.waitForURL(new URL('/privacy',origin).href);
     if (stage === 'after') {
+      await page.locator('.legal-header summary').click();
       await page.locator('.legal-nav a[href="/cookies"]').click();
       await page.waitForURL(new URL('/cookies',origin).href);
       await page.getByRole('link',{name:'автосохранение',exact:true}).click();

@@ -1,6 +1,7 @@
 """One-stage YooKassa payments. A notification only schedules a fresh API read."""
 import base64
 from contextlib import closing
+from datetime import datetime
 from hashlib import sha256
 from http.client import HTTPSConnection, HTTPException
 import json
@@ -52,6 +53,22 @@ def require(ok, code="payment_mismatch", status=409):
 
 def now():
     return int(time.time())
+
+
+def capture_time(obj, created):
+    """Use the verified charge time even after a delayed notification or outage."""
+    current = now()
+    raw = obj.get("captured_at")
+    if raw is None:  # Existing test integrations and legacy payments can omit this field.
+        return current
+    try:
+        instant = datetime.fromisoformat(raw)
+        require(instant.tzinfo is not None)
+        stamp = int(instant.timestamp())
+    except (TypeError, ValueError, OverflowError, OSError):
+        raise PaymentError("payment_mismatch", 409) from None
+    require(created - 300 <= stamp <= current + 300)
+    return stamp
 
 
 def money(row):
@@ -269,22 +286,49 @@ class Payments:
             result["redirect"] = row["redirect"]
         return result
 
-    def listing(self, db, email=None, page=0):
+    def listing(self, db, email=None, page=0, query="", state=""):
         require(type(page) == int and 0 <= page <= 10000, "payment_input", 400)
-        clause = "AND email=?" if email else ""
+        clause, args = "AND email=?" if email else "", [email] if email else []
+        if not email:
+            require(isinstance(query,str) and len(query)<=254 and
+                    state in ("","pending","processing","delivered","canceled","review","refunded"),
+                    "payment_input",400)
+            if query.strip():
+                clause += " AND (instr(id,?) OR instr(email,?) OR instr(lower(provider_id),?))"
+                args.extend([query.strip().lower()]*3)
+            if state:
+                clause += {"pending":" AND state IN ('creating','pending')",
+                           "processing":" AND state IN ('paid','processing')",
+                           "delivered":" AND state='delivered'",
+                           "canceled":" AND state='canceled'",
+                           "review":" AND (state='review' OR error IS NOT NULL)",
+                           "refunded":" AND state IN ('refund_pending','refunded')"}[state]
         limit = 100 if email else 30
         rows = db.execute(f"""SELECT id,email,product,amount,state,created,paid,delivered,first_check,
           close_check,refund_check,refunded,redirect,provider_id,error,refund_id,due FROM sales
           WHERE shop=? AND mode=? {clause} ORDER BY created DESC,id DESC LIMIT ? OFFSET ?""",
-          (self.shop,self.mode,*([email] if email else []),limit+1,page*limit)).fetchall()
+          (self.shop,self.mode,*args,limit+1,page*limit)).fetchall()
         items = []
         for row in rows[:limit]:
             item = self.summary(row, not email)
+            if row["state"] == "delivered":
+                access = db.execute("""SELECT expires FROM result_windows
+                                       WHERE product=? AND email=? AND id=?""",
+                                    (row["product"], row["email"], row["id"])).fetchone()
+                if access:
+                    item["expires"] = access["expires"]
+                if not self.api["result_valid"](db, row["product"], row["email"], row["id"]):
+                    item["expired"] = True
+                    items.append(item)
+                    continue
             if row["product"] == "newspaper" and row["state"] == "delivered":
-                gift = db.execute("SELECT expires,revoked FROM newspaper_gifts WHERE email=? AND id=?",
+                gift = db.execute("SELECT expires,revoked,generation FROM newspaper_gifts WHERE email=? AND id=?",
                                   (row["email"],row["id"])).fetchone()
                 if gift and not gift["revoked"] and gift["expires"] > now():
-                    item["gift"] = self.site.gift_url(row["id"])
+                    item["gift"] = self.site.gift_url(row["id"], gift["generation"])
+                if gift and not email:
+                    item["link_version"] = gift["generation"]
+                    item["link_revoked"] = bool(gift["revoked"])
                 delivery = self.mail_status(db, row)
                 if delivery:
                     item["mail"] = delivery if not email else {"state":delivery["state"]}
@@ -293,7 +337,7 @@ class Payments:
 
     @staticmethod
     def mail_status(db, row):
-        mail = db.execute("""SELECT state,updated,next_try,manual_at FROM newspaper_mail_delivery
+        mail = db.execute("""SELECT state,updated,next_try,manual_at,revision FROM newspaper_mail_delivery
                              WHERE email=? AND id=?""", (row["email"],row["id"])).fetchone()
         if not mail:
             return None
@@ -301,11 +345,12 @@ class Payments:
         if state == "sending" and mail["updated"] < now()-900:
             # A crash during handoff cannot safely be treated as an SMTP rejection.
             state = "uncertain"
-        return dict(state=state, updated=mail["updated"], next_try=mail["next_try"],
+        return dict(state=state, updated=mail["updated"], next_try=mail["next_try"], revision=mail["revision"],
                     can_resend=state in ("sent","failed","uncertain") and mail["manual_at"] <= now()-60)
 
     def resend(self, db, body):
-        require(set(body)=={"id","state","updated","confirm"} and body["confirm"] is True,
+        require(set(body)-{"revision"}=={"id","state","updated","confirm"} and body["confirm"] is True
+                and type(body.get("revision", 0)) is int,
                 "mail_confirmation",400)
         return self.send_again(db,body["id"],body)
 
@@ -318,11 +363,13 @@ class Payments:
                 row = self.get(db,identifier)
                 require(identifier not in self.busy and row["product"]=="newspaper"
                         and row["state"]=="delivered" and not row["refund_started"], "mail_busy")
+                require(self.api["result_valid"](db, "newspaper", row["email"], identifier), "mail_missing",404)
                 mail = self.mail_status(db,row)
                 require(mail, "mail_missing",404)
                 stamp = now()
                 if manual:
-                    require(mail["can_resend"] and manual["state"]==mail["state"]
+                    require(mail["can_resend"] and manual.get("revision", 0)==mail["revision"]
+                            and manual["state"]==mail["state"]
                             and manual["updated"]==mail["updated"], "mail_busy")
                     db.execute("""UPDATE newspaper_mail_delivery SET attempts=0,manual_at=?
                                   WHERE id=? AND email=?""",(stamp,identifier,row["email"]))
@@ -415,7 +462,7 @@ class Payments:
         elif status == "canceled":
             fields.update(state="canceled", redirect=None, payload=None, due=None)
         else:
-            fields.update(state="paid", paid=now(), first_check=obj.get("receipt_registration","pending"),
+            fields.update(state="paid", paid=capture_time(obj, row["created"]), first_check=obj.get("receipt_registration","pending"),
                           redirect=None, due=now())
         self.change(db,row,**fields)
         self.wake.set()
@@ -476,6 +523,18 @@ class Payments:
                 and row["payload"] and not row["refund_started"], "admin_record", 404)
         return row, json.loads(row["payload"])
 
+    def checked_paper(self, body, title, theme, crossword):
+        snapshot = dict(id=body["id"], title=title, theme=theme, pdf=body["pdf"], pages=body["pages"])
+        if crossword:
+            snapshot["crossword"] = crossword
+        _, title, theme, content = self.api["validate_snapshot"](snapshot)
+        size = len(content.encode())
+        require(size <= self.api["ORDER_LIMIT"], "order", 400)
+        pdf = self.api["book_upload"](body["pdf"], 12*1024*1024, "book_pdf")
+        require(re.match(rb"%PDF-[12]\.\d", pdf) and pdf.rstrip().endswith(b"%%EOF"), "book_pdf", 400)
+        self.api["scan_book_sources"](self.site.clamd_socket, [("newspaper.pdf","application/pdf",pdf)])
+        return title, theme, content, size
+
     def publish_paper(self, db, body, reserve):
         require(set(body) == {"id","pdf","pages","confirm"} and body["confirm"] is True, "order", 400)
         identifier = body["id"]
@@ -483,16 +542,9 @@ class Payments:
         require(row["first_check"] == "succeeded", "payment_blocked")
         info = data["input"]
         title = str(info["answers"].get("name") or "").strip()[:160] or "Подарочная газета"
-        snapshot = dict(id=identifier, title=title, theme=info["edition"], pdf=body["pdf"], pages=body["pages"])
-        if data.get("crossword"):
-            snapshot["crossword"] = data["crossword"]
+        crossword = data.get("crossword")
         del data
-        _, title, theme, content = self.api["validate_snapshot"](snapshot)
-        size = len(content.encode())
-        require(size <= self.api["ORDER_LIMIT"], "order", 400)
-        pdf = self.api["book_upload"](body["pdf"], 12*1024*1024, "book_pdf")
-        require(re.match(rb"%PDF-[12]\.\d", pdf) and pdf.rstrip().endswith(b"%%EOF"), "book_pdf", 400)
-        self.api["scan_book_sources"](self.site.clamd_socket, [("newspaper.pdf","application/pdf",pdf)])
+        title, theme, content, size = self.checked_paper(body, title, info["edition"], crossword)
         with self.lock:
             require(identifier not in self.busy, "payment_busy")
             self.busy.add(identifier)
@@ -510,8 +562,8 @@ class Payments:
                 db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)",(owner,identifier,title,theme,stamp,content))
                 db.execute("INSERT INTO newspaper_mail_delivery(email,id,state,updated) VALUES (?,?,'sending',?)",
                            (owner,identifier,stamp))
-                # Start the 365 days at midnight following delivery, Moscow time.
-                expires = ((stamp+10800)//86400+366)*86400-10800
+                self.api["place_result"](db, "newspaper", owner, identifier, stamp)
+                expires = self.api["result_deadline"](stamp)
                 db.execute("INSERT INTO newspaper_gifts(email,id,expires) VALUES (?,?,?)",(owner,identifier,expires))
                 db.execute("""UPDATE sales SET state='delivered',delivered=?,payload=NULL,due=?,error=NULL,
                               attempts=0 WHERE id=?""",(stamp,stamp,identifier))
@@ -521,6 +573,80 @@ class Payments:
             with self.lock:
                 self.busy.discard(identifier)
             self.wake.set()
+
+    def replace_gift_link(self, db, body):
+        require(set(body)=={"id","version","confirm"} and body["confirm"] is True
+                and type(body["version"]) is int and 0 <= body["version"] < 2**31, "admin_query",400)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self.get(db, body["id"])
+            require(row["product"] == "newspaper" and row["state"] == "delivered"
+                    and not row["refund_started"]
+                    and self.api["result_valid"](db, "newspaper", row["email"], row["id"]), "payment_blocked")
+            require(db.execute("""UPDATE newspaper_gifts SET revoked=0,generation=generation+1
+                                  WHERE email=? AND id=? AND revoked=1 AND generation=? AND expires>?""",
+                               (row["email"],row["id"],body["version"],now())).rowcount,"payment_blocked")
+        return {}
+
+    def paper_revision(self, db, email, identifier):
+        # A paid manual issue has a gift record even after revocation.
+        row = db.execute("""SELECT m.revision,m.revised_at,m.creative_used_at,g.revoked,g.expires
+            FROM newspaper_mail_delivery m JOIN newspaper_gifts g USING(email,id)
+            JOIN sales s USING(email,id) WHERE s.shop=? AND s.mode=? AND s.email=? AND s.id=?
+            AND s.product='newspaper' AND s.state='delivered' AND s.delivered IS NOT NULL
+            AND s.paid IS NOT NULL AND s.first_check='succeeded' AND s.refund_started IS NULL
+            AND s.refunded IS NULL AND s.error IS NULL""", (self.shop,self.mode,email,identifier)).fetchone()
+        if not row or row["expires"] <= now() or not self.api["result_valid"](db,"newspaper",email,identifier):
+            return None
+        return dict(revision=row["revision"], revised_at=row["revised_at"], creative_used_at=row["creative_used_at"],
+                    gift=not row["revoked"])
+
+    def correct_paper(self, db, body, reserve):
+        require(set(body) == {"id","pdf","pages","confirm","revision","gift","kind"}
+                and body["confirm"] is True and type(body["revision"]) is int and body["revision"] >= 0
+                and type(body["gift"]) is bool and body["kind"] in ("creative","error"), "order", 400)
+        identifier = body["id"]
+        row = self.get(db, identifier)
+        owner = row["email"]
+
+        def verify():
+            state = self.paper_revision(db, owner, identifier)
+            require(state, "correction_unavailable")
+            require(state["revision"] == body["revision"] and state["gift"] == body["gift"], "correction_stale")
+            require(body["kind"] != "creative" or not state["creative_used_at"], "creative_used")
+            require(self.mail_status(db, row)["state"] != "sending", "mail_busy")
+
+        with db:
+            db.execute("BEGIN")
+            verify()
+            issue = db.execute("""SELECT title,theme,json_extract(content,'$.crossword') AS crossword,
+                json_extract(content,'$.pdf') = ? AS identical FROM orders WHERE email=? AND id=?""",
+                (body["pdf"] if isinstance(body["pdf"], str) else "", owner, identifier)).fetchone()
+            require(issue, "admin_record", 404)
+            require(not issue["identical"], "correction_identical")
+        crossword = json.loads(issue["crossword"]) if issue["crossword"] else None
+        _, _, content, size = self.checked_paper(body, issue["title"], issue["theme"], crossword)
+        # No financial operations or new deadlines. The second version check
+        # and the mail claim commit together, even across simultaneous uploads.
+        with self.lock:
+            require(identifier not in self.busy, "payment_busy")
+            self.busy.add(identifier)
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                verify()
+                reserve(db,owner,size,replacing=identifier)
+                stamp = now()
+                db.execute("UPDATE orders SET content=? WHERE email=? AND id=?", (content,owner,identifier))
+                db.execute("""UPDATE newspaper_mail_delivery SET revision=revision+1,revised_at=?,
+                    creative_used_at=CASE WHEN ?='creative' THEN ? ELSE creative_used_at END,
+                    state='sending',updated=?,attempts=0,next_try=0,manual_at=0 WHERE email=? AND id=?""",
+                    (stamp,body["kind"],stamp,stamp,owner,identifier))
+            self.api["deliver_newspaper"](self.site,db,owner,identifier,paid=True)
+            return self.mail_status(db,row)
+        finally:
+            with self.lock:
+                self.busy.discard(identifier)
 
     def revoke_gift(self, db, body):
         require(set(body)=={"id","confirm"} and body["confirm"] is True, "admin_query",400)

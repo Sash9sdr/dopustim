@@ -171,15 +171,14 @@ async function giveBook(admin, origin, data, order, pdf) {
   assert.equal(published.status(), 200, publication.error);
   assert.equal(publication.status, 'ready');
   assert.equal(publication.has_pdf, 1);
-  await admin.getByText('Книга доступна в кабинете клиента.', {exact: true}).waitFor();
-
-  await admin.locator('#book-gift-url').fill(bookGift);
-  const save = admin.getByRole('button', {name: 'Сохранить изменения', exact: true});
-  const [updated] = await Promise.all([admin.waitForResponse(updates), save.click()]);
-  const saved = await updated.json();
-  assert.equal(updated.status(), 200, saved.error);
-  assert.equal(saved.gift_url, bookGift);
-  await admin.getByText(/Изменения сохранены/).waitFor();
+  assert.equal(publication.reader_pages, 1);
+  const localLink = new URL(publication.gift_url);
+  assert.equal(localLink.origin,origin);
+  assert.equal(localLink.pathname,'/book-gift');
+  assert.match(localLink.hash,/^#[a-zA-Z0-9_-]{43}$/);
+  await admin.locator('#open-book-gift').waitFor();
+  assert.equal(await admin.locator('#book-gift-url').isVisible(),false);
+  assert.equal(await admin.locator('#open-book-gift').getAttribute('href'),publication.gift_url);
   assert.deepEqual((await mailbox(data, bookEmail)).map(mail => mail.subject), ['Вход в «Допустим,»']);
   await admin.locator('#send-book').click();
   await admin.getByText(/^Письмо отправлено /).waitFor();
@@ -188,7 +187,7 @@ async function giveBook(admin, origin, data, order, pdf) {
 async function downloadFromLetter(page, letter, url, button, pdf) {
   const link = letter.text.split(/\s+/).find(word => word === url);
   assert.ok(link, 'Expected the order link in the received message');
-  assert.ok(!letter.text.includes(bookGift));
+  assert.ok(!letter.text.includes(bookGift) && !letter.text.includes("/book-gift#"));
   assert.deepEqual(letter.text.match(/https?:\/\/[^\s]+/g), [url]);
   await page.goto(link);
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator(button).click()]);

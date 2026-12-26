@@ -29,7 +29,6 @@ import ssl
 import sys
 import threading
 import time
-from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import wave
 from zoneinfo import ZoneInfo
@@ -50,12 +49,7 @@ STOREFRONT_PREFIX = "/assets/storefront/"
 STOREFRONT_REFERENCE = re.compile(STOREFRONT_PREFIX.encode() + b"(" + STOREFRONT_NAME.pattern.encode() + rb")(?![A-Za-z0-9_.-])")
 PUBLIC_STOREFRONT_ORIGIN = "https://dopustim-story.ru"
 PRIVATE_PREVIEW_ORIGIN = "https://preview.dopustim-story.ru"
-# Temporary access for the main domain. Store only a salted verifier of a random
-# access code. Rotating it invalidates issued cookies. Set to None to reopen.
-STOREFRONT_ACCESS = (
-    "801c7f57c55b7f205dcfc977f5dc96ca",
-    "2a23a49778135b5b27682f88d6858fe616ec7d8f4b28b73d4228aea992800d7c",
-)
+VIEW_CREDENTIAL = "dopustim-view-pass"
 ACCESS_COOKIE = "__Host-dopustim_view"
 ACCESS_LIFETIME = 12 * 60 * 60
 DRAFT_LIFETIME = 30 * 24 * 60 * 60
@@ -103,6 +97,8 @@ BOOK_DELIVERABLE_STATUSES = {"ready", "sent"}
 BOOK_SOURCE_LIMIT = 5 * 1024 * 1024
 BOOK_SOURCE_COUNT = 5
 BOOK_PDF_LIMIT = 32 * 1024 * 1024
+BOOK_PAGES_LIMIT = 60 * 1024 * 1024
+BOOK_PAGE_COUNT = 400
 BOOK_SOURCE_TYPES = {
     "image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-",
 }
@@ -133,11 +129,6 @@ ADMIN_PAGE_SIZE = 30
 VOICE_SAMPLE_RATE = 16000
 VOICE_SECONDS = 90
 VOICE_LIMIT = 44 + VOICE_SECONDS * VOICE_SAMPLE_RATE * 2
-SUBTITLE_CREDIT = re.compile(
-    r'(?<!\w)[«“"]?субтитры[ \t]+(?:сделал(?:а|и)?|подготовил(?:а|и)?|создал(?:а|и)?)[ \t]+'
-    r'(?:дима[ \t]*торзок|dima[ \t]*torzok)[»”"]?[.!…]*[ \t]*(?=\r?$)',
-    re.IGNORECASE | re.MULTILINE,
-)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -198,6 +189,13 @@ CREATE TABLE IF NOT EXISTS newspaper_mail_delivery (
     PRIMARY KEY (email,id),
     FOREIGN KEY (email,id) REFERENCES orders(email,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS result_windows (
+    product TEXT NOT NULL CHECK(product IN ('book','newspaper')),
+    email TEXT NOT NULL REFERENCES customers(email) ON DELETE CASCADE,
+    id TEXT NOT NULL, placed INTEGER NOT NULL, notified INTEGER, expires INTEGER NOT NULL,
+    PRIMARY KEY (product,email,id)
+);
+CREATE INDEX IF NOT EXISTS result_expiry ON result_windows(expires);
 CREATE TABLE IF NOT EXISTS newspaper_gifts (
     email TEXT NOT NULL, id TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (email,id), FOREIGN KEY (email,id) REFERENCES orders(email,id) ON DELETE CASCADE
@@ -218,6 +216,16 @@ CREATE TABLE IF NOT EXISTS book_fulfillment (
     version INTEGER NOT NULL, updated INTEGER NOT NULL, gift_url TEXT NOT NULL, pdf BLOB,
     PRIMARY KEY (email,id),
     FOREIGN KEY (email,id) REFERENCES book_briefs(email,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS book_gifts (
+    email TEXT NOT NULL, id TEXT NOT NULL, access_digest TEXT UNIQUE, page_count INTEGER NOT NULL,
+    revision INTEGER NOT NULL, PRIMARY KEY (email,id),
+    FOREIGN KEY (email,id) REFERENCES book_fulfillment(email,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS book_gift_pages (
+    email TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, jpeg BLOB NOT NULL,
+    PRIMARY KEY (email,id,position),
+    FOREIGN KEY (email,id) REFERENCES book_gifts(email,id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS book_status_history (
     email TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL,
@@ -421,12 +429,45 @@ def book_gift_url(value):
     return value
 
 
+def result_deadline(stamp):
+    """Exclusive Moscow midnight after 365 full days following notice."""
+    return ((stamp + 10800) // 86400 + 366) * 86400 - 10800
+
+
+def place_result(db, product, owner, identifier, stamp):
+    # A revision never starts another period of access.
+    db.execute("""INSERT OR IGNORE INTO result_windows(product,email,id,placed,expires)
+                  VALUES (?,?,?,?,?)""", (product, owner, identifier, stamp, result_deadline(stamp)))
+
+
+def notify_result(db, product, owner, identifier, stamp):
+    """Only the first accepted readiness notice may extend the provisional period."""
+    deadline = result_deadline(stamp)
+    first = db.execute("""UPDATE result_windows SET notified=?,expires=MAX(expires,?)
+                          WHERE product=? AND email=? AND id=? AND notified IS NULL""",
+                       (stamp, deadline, product, owner, identifier))
+    if first.rowcount and product == "newspaper":
+        db.execute("""UPDATE newspaper_gifts SET expires=MAX(expires,?) WHERE email=? AND id=?""",
+                   (deadline, owner, identifier))
+
+
+def result_valid(db, product, owner, identifier):
+    current = int(time.time())
+    if db.execute("""SELECT 1 FROM result_windows WHERE product=? AND email=? AND id=? AND expires<=?""",
+                  (product, owner, identifier, current)).fetchone():
+        return False
+    # Orders from the previous newspaper release already have their own deadline.
+    return product != "newspaper" or not db.execute(
+        "SELECT 1 FROM newspaper_gifts WHERE email=? AND id=? AND expires<=?",
+        (owner, identifier, current)).fetchone()
+
+
 def book_order_record(db, email, identifier):
     row = db.execute(f"""SELECT {BOOK_ORDER_META},b.answers,COALESCE(f.gift_url,'') AS gift_url,
                                 f.pdf IS NOT NULL AS has_pdf
                          FROM {BOOK_ORDER_JOIN} WHERE b.email=? AND b.id=?""",
                      (BOOK_DEFAULT_VOLUME, email, identifier)).fetchone()
-    if row is None:
+    if row is None or not result_valid(db, "book", email, identifier):
         return None
     record = dict(row)
     record["answers"] = json.loads(record["answers"])
@@ -492,6 +533,7 @@ def site_templates(selling=False, *, creative=False):
     marker = b"<!-- customer-account-body -->"
     customer = customer.replace(marker, marker + draft_tools)
     _, page = extract_template(page, b"gift-reader-template")
+    _, page = extract_template(page, b"book-reader-template")
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
@@ -547,6 +589,13 @@ def customer_script_sources(demo, creative):
             value = base64.b64encode(sha256(code).digest()).decode("ascii")
             hashes.add(f"'sha256-{value}'")
     return " ".join(sorted(hashes))
+
+
+@cache
+def administrator_wordmark():
+    logo = Path(__file__).resolve().parent / "assets" / "storefront" / (
+        "fb6e8158303acdd843ce5f8fd15f7c2a04a46b8b334872c3cd5815a954ae7332.png")
+    return b"data:image/png;base64," + base64.b64encode(logo.read_bytes())
 
 
 def book_page(volume, *, creative=False):
@@ -834,6 +883,8 @@ def deliver_newspaper(site, db, owner, identifier, *, paid=False):
             state, due = "retry", stamp + MAIL_RETRIES[row["attempts"]]
         db.execute("""UPDATE newspaper_mail_delivery SET state=?,updated=?,attempts=attempts+1,next_try=?
                       WHERE email=? AND id=?""", (state, stamp, due, owner, identifier))
+        if state == "sent":
+            notify_result(db, "newspaper", owner, identifier, stamp)
     if state != "sent":
         print(f"Newspaper mail {state} for order {identifier}", file=sys.stderr, flush=True)
 
@@ -846,6 +897,26 @@ class StorefrontAccess:
         self.lock = threading.Lock()
         self.attempts = {}
         self.slots = threading.BoundedSemaphore(2)
+
+    @classmethod
+    def from_service(cls):
+        """Keep the private store closed even outside its systemd unit."""
+        directory = os.getenv("CREDENTIALS_DIRECTORY")
+        if not directory:
+            # Offline checks have neither deployed material nor a working pass.
+            # A service with a removed credential must not come up misconfigured.
+            if os.getenv("INVOCATION_ID"):
+                raise ValueError("Missing private store credential")
+            return cls((secrets.token_hex(16), secrets.token_hex(32)))
+        try:
+            values = json.loads((Path(directory) / VIEW_CREDENTIAL).read_text(encoding="ascii"))
+            if (isinstance(values, list) and len(values) == 2
+                    and all(isinstance(value, str) and re.fullmatch(r"[a-f0-9]{%d}" % length, value)
+                            for value, length in zip(values, (32, 64)))):
+                return cls(values)
+        except (OSError, ValueError):
+            pass
+        raise ValueError("Invalid private store credential")
 
     def check(self, client, password):
         now = time.monotonic()
@@ -889,23 +960,29 @@ class StorefrontAccess:
 
 ACCESS_PAGE = """<!doctype html>
 <html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fcfbf9">
 <title>Закрытый просмотр — Допустим,</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;
-background:#fcf1e4;color:#53161c;font:1rem/1.5 system-ui,sans-serif;padding:24px 20px}
-main{width:min(100%,360px);min-width:0}
-.brand{font-size:1.55rem;font-weight:750;letter-spacing:-.05em;color:#8c2928}
-h1{font-size:clamp(1.45rem,6vw,1.9rem);line-height:1.2;letter-spacing:-.04em;margin:28px 0}
-input,button{display:block;width:100%;min-width:0;min-height:50px;font:inherit;padding:12px 16px}
-input{border:1px solid #966c60;border-radius:12px;margin:6px 0 0;background:#fffaf4;color:#311817}
-button{cursor:pointer;border:none;background:#a12718;color:white;border-radius:32px;
-font-weight:600;margin-top:18px}button:hover{background:#84101a}
-:focus-visible{outline:3px solid #53161c;outline-offset:3px}
-[role=alert]{color:#97221a;margin:10px 0;font-size:.95rem}
+background:#fcfbf9;color:#262321;font:1rem/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+padding:max(26px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+main{width:min(100%,390px);min-width:0}
+.brand{font-size:1.35rem;font-weight:750;letter-spacing:-.043em}
+.brand span{color:#963133}
+h1{font:400 clamp(1.86rem,6.6vw,2.4rem)/1.12 Georgia,serif;letter-spacing:-.043em;margin:40px 0 24px}
+label{font-weight:550;font-size:.9rem}
+input,button{display:block;width:100%;min-width:0;min-height:54px;font:inherit;padding:12px 16px;touch-action:manipulation}
+input{border:1px solid #bdb5b0;border-radius:15px;margin:8px 0 0;background:white;caret-color:#652e36;color:inherit}
+input:focus{border-color:#652e36;outline:none;box-shadow:0 0 0 3px #652e3619}
+button{cursor:pointer;border:none;background:#652e36;color:white;border-radius:28px;font-weight:600;margin-top:16px}
+button:focus-visible{outline:2px solid #652e36;outline-offset:3px}
+@media(hover:hover){button:hover{background:#53222a}}
+@media(prefers-reduced-motion:no-preference){button{transition:transform .15s ease-out,background-color .15s}button:active{transform:scale(.97)}}
+[role=alert]{color:#932431;margin:10px 0;font-size:.94rem}
 </style></head>
-<body><main><div class="brand">Допустим,</div><h1>Закрытый просмотр</h1>
+<body><main><div class="brand">Допустим<span>,</span></div><h1>Закрытый просмотр</h1>
 <form action="/access" method="post">
 <input type="hidden" name="next" value="RETURN_PATH">
 <label for="view-code">Пароль для просмотра</label>
@@ -936,17 +1013,23 @@ class SiteServer(ThreadingHTTPServer):
         self.preview_accounts = allowed_emails("DOPUSTIM_CLIENT_EMAILS" if client_site else "DOPUSTIM_PREVIEW_EMAILS")
         self.client_access = (client_site and os.environ.get("DOPUSTIM_CLIENT_ACCESS") == "1"
                               and bool(self.preview_accounts))
+        # A separate, owner-only questionnaire rehearsal. No checkout, admin,
+        # order writes, access to past preview orders or creative jobs.
+        self.form_preview = (self.preview_host and not client_settings
+                             and os.getenv("DOPUSTIM_FORMS_PREVIEW") == "1"
+                             and os.getenv("DOPUSTIM_PAYMENT_MODE", "off") == "off"
+                             and len(self.preview_accounts) == 1)
         self.public_site = not demo and origin == PUBLIC_STOREFRONT_ORIGIN
-        self.storefront_access = (StorefrontAccess(STOREFRONT_ACCESS)
-                                  if self.public_site and STOREFRONT_ACCESS is not None else None)
+        self.storefront_access = StorefrontAccess.from_service() if self.public_site else None
         public_open = self.public_site and not client_settings
         self.public_registration = public_open and os.environ.get("DOPUSTIM_PUBLIC_REGISTRATION", "1") == "1"
         # Manual production. Never read old provider credentials, even on the preview host.
         self.polza = None
         self.creative_preview = False
-        self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email else None
+        self.admin_keys = AdminPasskeys(self.admin_email, origin) if self.admin_email and not self.form_preview else None
         # Keep customer records, passkeys, login challenges and queued AI jobs isolated.
         self.database = data / ("demo.sqlite3" if demo else "client.sqlite3" if client_site else
+                                "form-preview.sqlite3" if self.form_preview else
                                 "preview.sqlite3" if self.preview_host else "site.sqlite3")
         if client_site and os.getenv("DOPUSTIM_PAYMENT_MODE") == "test":
             self.database = data / "payments-test.sqlite3"
@@ -969,8 +1052,10 @@ class SiteServer(ThreadingHTTPServer):
             db.executescript(SCHEMA)
             db.executescript(ADMIN_SCHEMA)
             db.execute("BEGIN IMMEDIATE")
+            if not any(r["name"] == "generation" for r in db.execute("PRAGMA table_info(newspaper_gifts)")):
+                db.execute("ALTER TABLE newspaper_gifts ADD COLUMN generation INTEGER NOT NULL DEFAULT 0")
             fields = {r["name"] for r in db.execute("PRAGMA table_info(newspaper_mail_delivery)")}
-            for name in ("attempts", "next_try", "manual_at"):
+            for name in ("attempts", "next_try", "manual_at", "revision", "revised_at", "creative_used_at"):
                 if name not in fields:
                     db.execute(f"ALTER TABLE newspaper_mail_delivery ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS mail_due ON newspaper_mail_delivery(state,next_try)")
@@ -983,16 +1068,42 @@ class SiteServer(ThreadingHTTPServer):
         self.daily_text_edits = int(os.environ.get("NEWSPAPER_DAILY_TEXT_EDITS", "120"))
         self.clamd_socket = "" if demo else os.environ.get("NEWSPAPER_CLAMD_SOCKET", "")
         self.upload_slots = threading.BoundedSemaphore(2)
+        self.dictation_socket = os.getenv("DOPUSTIM_DICTATION_SOCKET", "")
+        self.dictation_slot = threading.BoundedSemaphore(1)
         self.videos = VideoQueue(self.connect, self.polza,
                                  int(os.environ.get("NEWSPAPER_DAILY_VIDEOS","60")))
-        super().__init__(("127.0.0.1", port), Handler)
         self.payments = None
-        if not demo and os.getenv("DOPUSTIM_PAYMENT_MODE", "off") != "off":
-            import payments
-            self.payments = payments.configure(self, globals())
-            self.payments.start()
+        super().__init__(("127.0.0.1", port), Handler)
+        try:
+            if not demo and os.getenv("DOPUSTIM_PAYMENT_MODE", "off") != "off":
+                import payments
+                self.payments = payments.configure(self, globals())
+            self.configure_storefront()
+            if self.payments:
+                self.payments.start()
+        except BaseException:
+            super().server_close()
+            self.login_workers.shutdown(wait=True)
+            raise
         self.cleanup_at = 0
         self.service_actions()
+
+    def configure_storefront(self):
+        # The release branch, an allowlist change or a checkout flag alone can
+        # never remove the viewing pass. Only the canonical host may opt in.
+        if self.demo:
+            return
+        selection = os.getenv("DOPUSTIM_PUBLIC_LAUNCH", "closed")
+        if selection == "closed":
+            if self.public_site and self.checkout_open:
+                raise ValueError("The live store is still private")
+            return
+        if not (selection in ("open", "pause") and self.public_site and self.public_registration
+                and self.payments and self.payments.mode == "live"
+                and self.checkout_open == (selection == "open")):
+            raise ValueError("Inconsistent storefront configuration")
+        # Never strand existing buyers behind the viewing pass during a sales pause.
+        self.storefront_access = None
 
     def remove_requests(self, db, now, *, email=None, product=None, cancel=False):
         # Caller holds the write lock. Roll back deletion if the journal cannot be written.
@@ -1010,7 +1121,7 @@ class SiteServer(ThreadingHTTPServer):
                        ((self.proof("request-removal", row["email"]), now, reason) for row in rows))
 
     def service_actions(self):
-        if not self.public_site or time.monotonic() < self.cleanup_at:
+        if not (self.public_site or self.form_preview) or time.monotonic() < self.cleanup_at:
             return
         self.cleanup_at = time.monotonic() + 60
         now = int(time.time())
@@ -1019,6 +1130,7 @@ class SiteServer(ThreadingHTTPServer):
                 # Age out stale sessions even if nobody signs in. Keep deletion
                 # evidence for three calendar years, independently of the account.
                 db.execute("BEGIN IMMEDIATE")
+                db.execute("DELETE FROM voice_usage WHERE day<?", (now // 86400,))
                 self.remove_requests(db, now)
                 db.execute("""DELETE FROM request_removals
                               WHERE removed <= CAST(strftime('%s', ?, 'unixepoch', '-3 years') AS INTEGER)""", (now,))
@@ -1056,8 +1168,22 @@ class SiteServer(ThreadingHTTPServer):
             return site_templates(selling=True)[6]
         return site_templates(creative=self.creative_preview)[6]
 
+    @property
+    def questionnaires_enabled(self):
+        return self.intake_enabled or self.form_preview
+
+    @property
+    def dictation_available(self):
+        if not self.questionnaires_enabled or not self.dictation_socket:
+            return False
+        path = Path(self.dictation_socket)
+        try:
+            return path.is_absolute() and path.is_socket() and os.access(path, os.W_OK)
+        except OSError:
+            return False
+
     def private_access(self, address):
-        return (self.creative_preview or self.client_access) and address in self.preview_accounts
+        return (self.form_preview or self.creative_preview or self.client_access) and address in self.preview_accounts
 
     def prepare_edition(self, body, *, reserve=None, reserve_horoscope=None):
         # Keep the entire manuscript local, including private preview.
@@ -1125,22 +1251,31 @@ class SiteServer(ThreadingHTTPServer):
         finally:
             smtp.close()
 
-    def gift_url(self, identifier):
+    def gift_signature(self, identifier, generation):
+        purpose = "newspaper-gift-v1" if not generation else f"newspaper-gift-v2-{generation}"
+        return self.proof(purpose, identifier)
+
+    def gift_url(self, identifier, generation=0):
         # The fragment stays out of HTTP request URLs and referrers.
-        return f"{self.origin}/gift#{identifier}.{self.proof('newspaper-gift-v1',identifier)}"
+        return f"{self.origin}/gift#{identifier}.{self.gift_signature(identifier, generation)}"
 
     def send_ready(self, product, address, identifier):
         pdf = gift_url = None
+        revised = False
         if product == "newspaper":
             with closing(self.connect()) as db:
-                row = db.execute("""SELECT g.revoked,g.expires,o.content FROM newspaper_gifts g
-                    JOIN orders o USING(email,id) WHERE g.email=? AND g.id=?""",(address,identifier)).fetchone()
+                row = db.execute("""SELECT g.revoked,g.expires,g.generation,o.content,m.revision FROM newspaper_gifts g
+                    JOIN orders o USING(email,id) LEFT JOIN newspaper_mail_delivery m USING(email,id)
+                    WHERE g.email=? AND g.id=?""",(address,identifier)).fetchone()
+                if not result_valid(db, product, address, identifier):
+                    raise OSError("Result expired")
                 if row and row["expires"] > int(time.time()):
+                    revised = bool(row["revision"])
                     pdf = base64.b64decode(json.loads(row["content"])["pdf"])
                     if not row["revoked"]:
-                        gift_url = self.gift_url(identifier)
+                        gift_url = self.gift_url(identifier, row["generation"])
         item = {"newspaper": "газета", "book": "книга"}[product]
-        subject = f"Ваша подарочная {item} готова"
+        subject = "Исправленная версия вашей газеты готова" if revised else f"Ваша подарочная {item} готова"
         message = EmailMessage()
         message["From"] = formataddr(("Допустим,", "noreply@example.test" if self.demo else self.sender))
         message["To"] = address
@@ -1208,7 +1343,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", referrer_policy)
-        microphone = "(self)" if self.server.creative_preview else "()"
+        # Only the two questionnaire documents can ask for microphone permission.
+        microphone = "()"
+        if (kind.startswith("text/html") and status == 200 and
+                urlsplit(self.path).path.rstrip("/") in {"/book", "/newspaper", "/newspaper-archive.html"} and
+                self.server.dictation_available and b'id="account-dialog"' in data):
+            microphone = "(self)"
         self.send_header("Permissions-Policy", f"camera=(), geolocation=(), microphone={microphone}")
         if kind.startswith("text/html") and not any(k.lower() == "content-security-policy" for k, _ in headers):
             # Keep order content, assets and network calls on the site's own origin.
@@ -1290,25 +1430,49 @@ class Handler(BaseHTTPRequestHandler):
             db.execute(f"INSERT INTO {table} VALUES (?,?,1) "
                        "ON CONFLICT(day, client) DO UPDATE SET requests=requests+1", (day, client))
 
-    def transcribe_answer(self, account):
-        if self.server.polza is None:
+    def transcribe_answer(self):
+        # A paid workflow permits dictation only. It never unlocks direct saving,
+        # external text processing, or image generation.
+        site = self.server
+        if not site.questionnaires_enabled or (site.payments and not site.dictation_available):
+            raise RequestError(403, "intake_closed")
+        with closing(site.connect()) as db:
+            account = self.account(db, required=True)
+            self.require_declaration(db, account)
+        if not site.dictation_available:
             raise RequestError(503, "voice_offline")
-        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "audio/wav":
+        if self.headers.get_content_type() != "audio/wav":
             raise RequestError(415, "voice_format")
-        recording = spoken_audio(self.read_body(VOICE_LIMIT))
-        self.reserve_ai_request(account, voice=True)
+        with self.upload_slot():
+            recording = spoken_audio(self.read_body(VOICE_LIMIT))
+        if not site.dictation_slot.acquire(blocking=False):
+            raise RequestError(429, "voice_busy")
         try:
-            result = self.server.polza.transcribe(recording)
-        except HTTPError as error:
-            code = {401: "voice_key", 403: "voice_key", 402: "voice_balance", 429: "voice_rate"}
-            raise RequestError(502, code.get(error.code, "voice_unavailable")) from None
-        except (OSError, ValueError):
-            raise RequestError(502, "voice_unavailable") from None
-        text = result.get("text") if isinstance(result, dict) else None
-        clean = SUBTITLE_CREDIT.sub("", text).strip() if isinstance(text, str) else ""
-        if not clean or not any(char.isalnum() for char in clean):
+            self.reserve_ai_request(account, voice=True)
+            # spoken_audio accepted only canonical 16 kHz mono PCM. No user
+            # identity, order data, URL or media container reaches the worker.
+            pcm = memoryview(recording)[44:]
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(35)
+                client.connect(site.dictation_socket)
+                client.sendall(len(pcm).to_bytes(4, "big"))
+                client.sendall(pcm)
+                with client.makefile("rb") as stream:
+                    header = stream.read(4)
+                    length = int.from_bytes(header, "big")
+                    if len(header) != 4 or length > 32768:
+                        raise RequestError(503, "voice_unavailable")
+                    answer = stream.read(length)
+                    if len(answer) != length:
+                        raise RequestError(503, "voice_unavailable")
+                    text = " ".join(answer.decode("utf-8").split())
+        except (OSError, UnicodeError):
+            raise RequestError(503, "voice_unavailable") from None
+        finally:
+            site.dictation_slot.release()
+        if not any(char.isalnum() for char in text):
             raise RequestError(422, "voice_empty")
-        self.send_json({"text": clean})
+        self.send_json({"text": text})
 
     def session_token(self, name="newspaper_session"):
         cookies = SimpleCookie()
@@ -1376,7 +1540,7 @@ class Handler(BaseHTTPRequestHandler):
             (subject,)).fetchone()
         remaining = last["recorded"] + DRAFT_LIFETIME if last and last["action"] == "allow" else 0
         active = last if remaining > time.time() else None
-        return {"scope": subject, "intake": self.server.intake_enabled,
+        return {"scope": subject, "intake": self.server.questionnaires_enabled,
                 "terms": terms, "accepted": bool(accepted), "drafts": drafts,
                 "materials": materials, "confirmed": bool(confirmed),
                 "receipt": active["receipt"] if active and active["version"] == drafts else None,
@@ -1588,11 +1752,12 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.upload_slots.release()
 
-    def reserve_order_space(self, db, owner, size, pending=0):
+    def reserve_order_space(self, db, owner, size, pending=0, *, replacing=None, book_pdf_for=None):
         # Called inside a write transaction so parallel saves cannot bypass the limits.
         used_orders = db.execute(
-            """SELECT (SELECT COUNT(*) FROM orders WHERE email=?) +
-                      (SELECT COUNT(*) FROM book_briefs WHERE email=?)""", (owner, owner),
+            """SELECT (SELECT COUNT(*) FROM orders WHERE email=? AND id IS NOT ?) +
+                      (SELECT COUNT(*) FROM book_briefs WHERE email=? AND id IS NOT ?)""",
+            (owner, replacing, owner, book_pdf_for),
         ).fetchone()[0]
         if used_orders + pending >= CUSTOMER_ORDER_LIMIT:
             raise RequestError(409, "order_limit")
@@ -1600,11 +1765,16 @@ class Handler(BaseHTTPRequestHandler):
             return f"octet_length({column})" if sqlite3.sqlite_version_info >= (3, 43) else f"length(CAST({column} AS BLOB))"
 
         used_bytes = db.execute(
-            f"""SELECT COALESCE((SELECT SUM({bytes_in("content")}) FROM orders WHERE email=?),0) +
+            f"""SELECT COALESCE((SELECT SUM({bytes_in("content")}) FROM orders WHERE email=? AND id IS NOT ?),0) +
                        COALESCE((SELECT SUM({bytes_in("answers")}) FROM book_briefs WHERE email=?),0) +
-                       COALESCE((SELECT SUM(length(content)) FROM book_sources WHERE email=?),0)""",
-            (owner, owner, owner),
+                       COALESCE((SELECT SUM(length(content)) FROM book_sources WHERE email=?),0) +
+                       COALESCE((SELECT SUM(length(pdf)) FROM book_fulfillment
+                                 WHERE email=? AND id IS NOT ?),0)""",
+            (owner, replacing, owner, owner, owner, book_pdf_for),
         ).fetchone()[0]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_gift_pages'").fetchone():
+            used_bytes += db.execute("""SELECT COALESCE(SUM(length(jpeg)),0) FROM book_gift_pages
+                                       WHERE email=? AND id IS NOT ?""", (owner, book_pdf_for)).fetchone()[0]
         if used_bytes + size > CUSTOMER_STORAGE_LIMIT:
             raise RequestError(409, "order_storage_limit")
         if shutil.disk_usage(self.server.database.parent).free < FREE_STORAGE_RESERVE + 2 * size:
@@ -1718,8 +1888,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/book-briefs" and method == "GET":
             rows = db.execute(
                 f"""SELECT {BOOK_ORDER_META} FROM {BOOK_ORDER_JOIN}
-                    WHERE b.email=? ORDER BY b.created DESC,b.id DESC""",
-                (BOOK_DEFAULT_VOLUME, owner),
+                    WHERE b.email=? AND NOT EXISTS (SELECT 1 FROM result_windows w
+                      WHERE w.product='book' AND w.email=b.email AND w.id=b.id AND w.expires<=?)
+                    ORDER BY b.created DESC,b.id DESC""",
+                (BOOK_DEFAULT_VOLUME, owner, int(time.time())),
             )
             self.send_json({"briefs": [dict(row) for row in rows]})
         elif path == "/api/book-briefs" and method == "POST":
@@ -1732,7 +1904,8 @@ class Handler(BaseHTTPRequestHandler):
             record = book_order_record(db, owner, identifier)
             if not record:
                 raise RequestError(404, "book_missing")
-            available = record["status"] in BOOK_DELIVERABLE_STATUSES
+            available = (record["status"] in BOOK_DELIVERABLE_STATUSES
+                         and self.book_link_available(db, owner, identifier, legacy=True))
             if action == "pdf":
                 if not available:
                     raise RequestError(404, "book_missing")
@@ -1749,10 +1922,62 @@ class Handler(BaseHTTPRequestHandler):
         ))
 
     def reply_book_pdf(self, db, email, identifier):
+        if not result_valid(db, "book", email, identifier):
+            raise RequestError(404, "book_missing")
         row = db.execute("SELECT pdf FROM book_fulfillment WHERE email=? AND id=?", (email, identifier)).fetchone()
         if not row or row["pdf"] is None:
             raise RequestError(404, "book_missing")
         self.reply_book_file(row["pdf"], "application/pdf", f"book-{identifier}.pdf")
+
+    def admin_work_queue(self, db, body):
+        """One admin-only index of briefs and issued products. Never select files or payment payloads."""
+        query, page = body.get("query", ""), body.get("page", 0)
+        scope, product = body.get("filter", "active"), body.get("product", "")
+        if (body.keys() - {"query","page","filter","product"} or
+                not isinstance(query, str) or len(query) > 254 or type(page) is not int or not 0 <= page <= 10000
+                or scope not in ("active","urgent","all","done") or product not in ("","book","newspaper")):
+            raise RequestError(400, "admin_query")
+        db.create_function("casefold", 1, str.casefold, deterministic=True)
+        stamp = int(time.time())
+        params = dict(query=query.strip().casefold(), product=product, scope=scope,
+                      horizon=stamp+86400, offset=page*12)
+        # Match the customer account: newspapers are due exactly 24h after payment.
+        # Books have five calendar days following the order, in Moscow time.
+        sales = self.server.payments
+        books, issued, papers = "", "", ""
+        if sales:
+            params.update(shop=sales.shop, mode=sales.mode)
+            books = """WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id=b.id AND s.email=b.email
+                       AND (s.shop<>:shop OR s.mode<>:mode OR s.state NOT IN ('processing','delivered')))"""
+            issued = """WHERE NOT EXISTS (SELECT 1 FROM sales s WHERE s.id=o.id AND s.email=o.email
+                        AND (s.shop<>:shop OR s.mode<>:mode OR s.state<>'delivered'))"""
+            papers = """UNION ALL
+                SELECT 'newspaper',s.id,s.email,'Газета','',s.paid,'processing',s.paid+86400
+                FROM sales s WHERE s.product='newspaper' AND s.state='processing'
+                    AND s.shop=:shop AND s.mode=:mode AND s.payload IS NOT NULL AND s.refund_started IS NULL"""
+        statement = f"""WITH work(product,id,email,title,theme,created,status,deadline) AS (
+            SELECT 'book',b.id,b.email,b.hero,'',b.created,COALESCE(f.status,'new'),
+                   CASE WHEN COALESCE(f.status,'new') IN ('new','in_progress')
+                        THEN ((b.created+10800)/86400+6)*86400-10801 END
+            FROM {BOOK_ORDER_JOIN} {books}
+            UNION ALL
+            SELECT 'newspaper',o.id,o.email,o.title,o.theme,o.created,'saved',NULL FROM orders o {issued}
+            {papers}
+        ), matched AS (
+            SELECT * FROM work WHERE (:product='' OR product=:product)
+                AND (:query='' OR instr(email,:query)>0 OR instr(id,:query)>0 OR instr(casefold(title),:query)>0)
+        ) """
+        db.execute("BEGIN")
+        counts = dict(db.execute(statement+"""
+            SELECT COUNT(*) AS 'all', COUNT(deadline) AS active, COUNT(*)-COUNT(deadline) AS done,
+                   COUNT(CASE WHEN deadline<=:horizon THEN 1 END) AS urgent FROM matched""",params).fetchone())
+        rows = db.execute(statement+"""
+            SELECT * FROM matched WHERE :scope='all' OR (:scope='active' AND deadline IS NOT NULL)
+                OR (:scope='urgent' AND deadline<=:horizon) OR (:scope='done' AND deadline IS NULL)
+            ORDER BY deadline IS NULL,deadline,created DESC,email,id LIMIT 12 OFFSET :offset""",params).fetchall()
+        db.commit()
+        items = [dict(row,overdue=row["deadline"] is not None and row["deadline"]<stamp) for row in rows[:12]]
+        self.send_json({"items":items, "more":counts[scope]>params["offset"]+len(items), "counts":counts})
 
     def admin_statistics(self, db, body):
         dates = (body.get("from", ""), body.get("to", ""))
@@ -1807,6 +2032,120 @@ class Handler(BaseHTTPRequestHandler):
                                    for row in rows[:ADMIN_PAGE_SIZE]],
                         "totals": totals, "more": len(rows) > ADMIN_PAGE_SIZE, "pageSize": ADMIN_PAGE_SIZE})
 
+    def manual_book_link(self):
+        return self.server.demo and (not self.server.payments or self.server.payments.mode == "local")
+
+    def private_book_fixture(self, owner):
+        # The original private demo can have an admin-approved book without
+        # a merchant. Never treat paid, public or forms-only orders this way.
+        s = self.server
+        return (not s.payments and not s.public_site and not s.form_preview
+                and (s.synthetic_checkout or (s.preview_host and s.client_access and s.private_access(owner))))
+
+    def book_reader_upload(self):
+        # The editor streams a length-prefixed JSON manifest, then the original
+        # and page rasters. Avoid a 4/3 expansion and several full base64 copies.
+        length = self.headers.get("Content-Length", "")
+        if not length.isdecimal() or len(length) > 9 or not 4 < int(length) <= BOOK_PDF_LIMIT + BOOK_PAGES_LIMIT + 8196:
+            raise RequestError(413, "book_pages")
+        size = int.from_bytes(self.rfile.read(4), "big")
+        if not 0 < size <= min(8192, int(length)-4):
+            raise RequestError(400, "book_pages")
+        try:
+            manifest = json.loads(self.rfile.read(size))
+        except (ValueError, UnicodeError, RecursionError):
+            raise RequestError(400, "book_pages") from None
+        if not isinstance(manifest, dict) or set(manifest) != {"email","id","version","status","original","sizes"}:
+            raise RequestError(400, "book_pages")
+        pdf_size, sizes = manifest.pop("original"), manifest.pop("sizes")
+        if (type(pdf_size) is not int or not 0 < pdf_size <= BOOK_PDF_LIMIT
+                or not isinstance(sizes, list) or not 1 <= len(sizes) <= BOOK_PAGE_COUNT
+                or not all(type(n) is int and 0 < n <= 2*1024*1024 for n in sizes)
+                or sum(sizes) > BOOK_PAGES_LIMIT or 4 + size + pdf_size + sum(sizes) != int(length)):
+            raise RequestError(400, "book_pages")
+        pdf = self.rfile.read(pdf_size)
+        if len(pdf) != pdf_size or not re.match(rb"%PDF-[12]\.\d", pdf) or not pdf.rstrip().endswith(b"%%EOF"):
+            raise RequestError(400, "book_pdf")
+        pages = []
+        for n in sizes:
+            jpeg = self.rfile.read(n)
+            # Canvas exports bounded, eight-bit JPEGs, including rotated/landscape pages.
+            frame = re.search(rb"\xff[\xc0\xc1\xc2]..\x08(..)(..)", jpeg[:65536], re.S)
+            if (len(jpeg) != n or not jpeg.startswith(b"\xff\xd8\xff") or not jpeg.endswith(b"\xff\xd9")
+                    or not frame or not all(0 < int.from_bytes(d, "big") <= 1801 for d in frame.groups())
+                    or b"\xff\xda" not in jpeg):
+                raise RequestError(400, "book_pages")
+            pages.append(jpeg)
+        return manifest, pdf, pages
+
+    def change_book_link(self, db, email, identifier, body):
+        action, version = body.get("action"), body.get("version")
+        if (set(body) != {"email","id","action","version","confirm"} or body["confirm"] is not True
+                or action not in ("revoke", "renew") or type(version) is not int):
+            raise RequestError(400, "admin_query")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            record = self.admin_book_record(db, email, identifier)
+            if version != record["version"]:
+                raise RequestError(409, "book_stale")
+            if record["mail"] and record["mail"]["state"] == "sending":
+                raise RequestError(409, "book_mailing")
+            if not record["reader_pages"] or record["status"] not in BOOK_DELIVERABLE_STATUSES:
+                raise RequestError(409, "book_reader")
+            renew = action == "renew"
+            if renew and not self.book_link_available(db, email, identifier):
+                raise RequestError(409, "book_reader")
+            token = secrets.token_urlsafe(32) if renew else ""
+            link = f"{self.server.origin}/book-gift#{token}" if token else ""
+            db.execute("UPDATE book_gifts SET access_digest=? WHERE email=? AND id=?",
+                       (digest(token) if token else None, email, identifier))
+            db.execute("""UPDATE book_fulfillment SET gift_url=?,version=version+1,updated=?
+                          WHERE email=? AND id=?""", (link, int(time.time()), email, identifier))
+            return self.admin_book_record(db, email, identifier)
+
+    def book_link_available(self, db, owner, identifier, *, legacy=False):
+        if not result_valid(db, "book", owner, identifier):
+            return False
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sales'").fetchone():
+            sale = db.execute("""SELECT state,refund_started FROM sales
+                                 WHERE email=? AND id=? AND product='book'""", (owner, identifier)).fetchone()
+            if sale:
+                return sale["state"] == "delivered" and sale["refund_started"] is None
+        # Previous local or manually fulfilled records can predate the payment ledger.
+        return legacy or self.manual_book_link() or self.private_book_fixture(owner)
+
+    def book_reader(self):
+        if self.headers.get("Origin") != self.server.origin:
+            raise RequestError(403, "origin")
+        body = self.body()
+        token = body.get("token")
+        if not isinstance(token, str) or not TOKEN.fullmatch(token):
+            raise RequestError(404, "missing")
+        # Never return the identifier, customer details, PDF, or source files.
+        # Check the capability and access period again on every page request.
+        with closing(self.server.connect()) as db:
+            db.execute("BEGIN")
+            row = db.execute("""SELECT g.email,g.id,g.page_count,g.revision FROM book_gifts g
+                                JOIN book_fulfillment f USING(email,id) WHERE g.access_digest=?
+                                AND f.status IN ('ready','sent') AND f.pdf IS NOT NULL""",
+                             (digest(token),)).fetchone()
+            if not row or not self.book_link_available(db, row["email"], row["id"]):
+                raise RequestError(404, "missing")
+            if set(body) == {"token"}:
+                self.send_json({"count":row["page_count"], "revision":row["revision"]})
+                return
+            pos = body.get("page")
+            if (set(body) != {"token","page","revision"} or type(pos) is not int
+                    or not 1 <= pos <= row["page_count"] or type(body.get("revision")) is not int):
+                raise RequestError(400, "book_pages")
+            if row["revision"] != body["revision"]:
+                raise RequestError(409, "book_stale")
+            page = db.execute("SELECT jpeg FROM book_gift_pages WHERE email=? AND id=? AND position=?",
+                              (row["email"], row["id"], pos)).fetchone()
+            if not page:
+                raise RequestError(404, "missing")
+        self.reply(200, page["jpeg"], "image/jpeg", headers=(("X-Robots-Tag", "noindex, noarchive"),))
+
     def admin_book_record(self, db, email, identifier):
         record = book_order_record(db, email, identifier)
         if record is None:
@@ -1819,18 +2158,23 @@ class Handler(BaseHTTPRequestHandler):
         mail = dict(delivery) if delivery else None
         if mail and mail["state"] == "sending" and mail["updated"] + 180 <= time.time():
             mail["state"] = "uncertain"
+        gift = db.execute("SELECT page_count FROM book_gifts WHERE email=? AND id=?", (email, identifier)).fetchone()
         return {**record, "volume": BOOK_VOLUMES[book_volume(record["volume"])][0],
+                "reader_pages": gift["page_count"] if gift else 0, "manual_link": self.manual_book_link(),
                 "files": [{**row, "name": source_download_name(row["name"], row["mime"])} for row in source], "mail": mail,
                 "history": [{"status": "new", "updated": record["created"]}, *map(dict, history)]}
 
-    def admin_book_update(self, db, email, identifier, body):
+    def admin_book_update(self, db, email, identifier, body, pdf=None, pages=()):
         stage, version = body.get("status"), body.get("version")
         if not isinstance(stage, str) or stage not in BOOK_STATUSES or type(version) is not int or version < 0:
             raise RequestError(400, "admin_query")
         link = book_gift_url(body.get("gift_url", ""))
-        pdf = book_upload(body["pdf"], BOOK_PDF_LIMIT, "book_pdf") if "pdf" in body else None
-        if pdf is not None and not pdf.startswith(b"%PDF-"):
-            raise RequestError(400, "book_pdf")
+        if "pdf" in body:
+            pdf = book_upload(body["pdf"], BOOK_PDF_LIMIT, "book_pdf")
+        if pdf is not None:
+            if not pdf.startswith(b"%PDF-"):
+                raise RequestError(400, "book_pdf")
+            scan_book_sources(self.server.clamd_socket, [("book.pdf", "application/pdf", pdf)])
         with db:
             db.execute("BEGIN IMMEDIATE")
             record = book_order_record(db, email, identifier)
@@ -1843,8 +2187,36 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(409, "book_mailing")
             if stage in BOOK_DELIVERABLE_STATUSES and pdf is None and not record["has_pdf"]:
                 raise RequestError(400, "book_pdf_required")
+            gift = db.execute("SELECT access_digest FROM book_gifts WHERE email=? AND id=?", (email, identifier)).fetchone()
+            available = stage in BOOK_DELIVERABLE_STATUSES
+            if pages:
+                if not available or link or pdf is None or (not gift and stage != "ready"):
+                    raise RequestError(400, "book_reader")
+                if not gift and not (self.manual_book_link() or self.private_book_fixture(email)):
+                    store = self.server.payments
+                    if not store or not db.execute("""SELECT 1 FROM sales WHERE email=? AND id=? AND product='book'
+                              AND shop=? AND mode=? AND state IN ('processing','delivered')
+                              AND first_check='succeeded' AND refund_started IS NULL""",
+                              (email, identifier, store.shop, store.mode)).fetchone():
+                        raise RequestError(409, "book_reader")
+                if gift:
+                    if not gift["access_digest"] or not self.book_link_available(db, email, identifier):
+                        raise RequestError(409, "book_reader")
+                    link = record["gift_url"]
+                else:
+                    token = secrets.token_urlsafe(32)
+                    link = f"{self.server.origin}/book-gift#{token}"
+            elif gift:
+                if pdf is not None or not available or link:
+                    raise RequestError(400, "book_reader")
+                link = record["gift_url"]
+            elif not self.manual_book_link() and (link or available):
+                # Old links are still readable, but cannot be submitted as new deliveries.
+                raise RequestError(400, "book_reader")
             if pdf is None and stage == record["status"] and link == record["gift_url"]:
                 return self.admin_book_record(db, email, identifier)
+            if pdf is not None:
+                self.reserve_order_space(db, email, len(pdf) + sum(map(len, pages)), book_pdf_for=identifier)
             if self.server.payments:
                 self.payment_action(self.server.payments.book_update, db, email, identifier, stage in BOOK_DELIVERABLE_STATUSES, link)
             updated = int(time.time())
@@ -1852,6 +2224,17 @@ class Handler(BaseHTTPRequestHandler):
                           ON CONFLICT (email,id) DO UPDATE SET status=excluded.status,version=excluded.version,
                              updated=excluded.updated,gift_url=excluded.gift_url,pdf=COALESCE(excluded.pdf,book_fulfillment.pdf)""",
                        (email, identifier, stage, version + 1, updated, link, pdf))
+            if stage in BOOK_DELIVERABLE_STATUSES:
+                place_result(db, "book", email, identifier, updated)
+            if pages:
+                if gift:
+                    db.execute("UPDATE book_gifts SET page_count=?,revision=revision+1 WHERE email=? AND id=?",
+                               (len(pages), email, identifier))
+                    db.execute("DELETE FROM book_gift_pages WHERE email=? AND id=?", (email, identifier))
+                else:
+                    db.execute("INSERT INTO book_gifts VALUES (?,?,?,?,1)", (email, identifier, digest(token), len(pages)))
+                db.executemany("INSERT INTO book_gift_pages VALUES (?,?,?,?)",
+                               ((email, identifier, i, jpeg) for i, jpeg in enumerate(pages, 1)))
             if stage != record["status"]:
                 db.execute("INSERT INTO book_status_history VALUES (?,?,?,?,?)", (email, identifier, version + 1, stage, updated))
             return self.admin_book_record(db, email, identifier)
@@ -1869,7 +2252,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(409, "book_mailing" if mail["state"] == "sending" else "book_mail_uncertain")
             if order["version"] != version:
                 raise RequestError(409, "book_stale")
-            if order["status"] != "ready" or not order["has_pdf"] or not order["gift_url"]:
+            if (order["status"] != "ready" or not order["has_pdf"] or not order["gift_url"]
+                    or (not self.manual_book_link() and not order["reader_pages"])
+                    or not self.book_link_available(db, email, identifier)):
                 raise RequestError(400, "book_mail_materials")
             db.execute("""INSERT INTO book_mail_delivery VALUES (?,?,'sending',?)
                           ON CONFLICT (email,id) DO UPDATE SET state='sending',updated=excluded.updated""",
@@ -1887,6 +2272,7 @@ class Handler(BaseHTTPRequestHandler):
         sent = int(time.time())
         with db:
             db.execute("UPDATE book_mail_delivery SET state='sent',updated=? WHERE email=? AND id=?", (sent, email, identifier))
+            notify_result(db, "book", email, identifier, sent)
             changed = db.execute("UPDATE book_fulfillment SET status='sent',version=?,updated=? WHERE email=? AND id=? AND version=?",
                                  (version + 1, sent, email, identifier, version))
             if changed.rowcount:
@@ -1907,6 +2293,8 @@ class Handler(BaseHTTPRequestHandler):
             csp = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
                    f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:")
             markup = site_templates()[3 if active else 4].replace(b"ADMIN_NONCE", nonce.encode())
+            # Admin CSP allows inline images only. Keep the local storefront logo.
+            markup = markup.replace(b"ADMIN_WORDMARK", administrator_wordmark())
             if active and self.server.payments:
                 csp = csp.replace("script-src ", "script-src 'strict-dynamic' ") + "; worker-src 'self'; font-src blob: data:"
                 markup = markup.replace(b'id="sales" hidden', b'id="sales"')
@@ -1938,10 +2326,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
-        if self.server.payments and method == "POST" and path == "/api/admin/newspaper/publish":
+        if self.server.payments and method == "POST" and path in (
+                "/api/admin/newspaper/publish", "/api/admin/newspaper/correct"):
             with self.upload_slot():
-                self.send_json(self.payment_action(self.server.payments.publish_paper, db,
-                                                   self.body(ORDER_LIMIT), self.reserve_order_space))
+                sales = self.server.payments
+                save = sales.correct_paper if path.endswith("/correct") else sales.publish_paper
+                self.send_json(self.payment_action(save, db, self.body(ORDER_LIMIT), self.reserve_order_space))
+            return
+        if self.server.payments and method == "POST" and path == "/api/admin/newspaper/replace-link":
+            self.send_json(self.payment_action(self.server.payments.replace_gift_link,db,self.body()))
             return
         if self.server.payments and method == "POST" and path == "/api/admin/newspaper/revoke":
             self.send_json(self.payment_action(self.server.payments.revoke_gift,db,self.body()))
@@ -1975,9 +2368,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.payments and method == "POST" and path in ("/api/admin/payments", "/api/admin/refund"):
             body = self.body()
             sales = self.server.payments
-            result = (self.payment_action(sales.listing, db, None, body.get("page", 0))
+            result = (self.payment_action(sales.listing, db, None, body.get("page", 0), body.get("query", ""), body.get("state", ""))
                       if path.endswith("/payments") else self.payment_action(sales.queue_refund, db, body))
             self.send_json(result)
+            return
+        if (method, path) == ("POST", "/api/admin/work"):
+            self.admin_work_queue(db, self.body())
             return
         if (method, path) == ("POST", "/api/admin/requests"):
             self.admin_product_requests(db)
@@ -1985,9 +2381,21 @@ class Handler(BaseHTTPRequestHandler):
         if method != "POST" or path not in ("/api/admin/customers", "/api/admin/customer", "/api/admin/order",
                                             "/api/admin/pdf", "/api/admin/brief", "/api/admin/books", "/api/admin/statistics",
                                             "/api/admin/book/update", "/api/admin/book/source", "/api/admin/book/pdf",
-                                            "/api/admin/book/send"):
+                                            "/api/admin/book/send", "/api/admin/book/gift"):
             raise RequestError(404, "missing")
-        body = self.body(8192 + 4 * ((BOOK_PDF_LIMIT + 2) // 3)) if path == "/api/admin/book/update" else self.body()
+        if path == "/api/admin/book/update":
+            with self.upload_slot():
+                if self.headers.get_content_type() == "application/octet-stream":
+                    body, pdf, pages = self.book_reader_upload()
+                else:
+                    body = self.body(8192 + 4 * ((BOOK_PDF_LIMIT + 2) // 3))
+                    pdf, pages = None, ()
+                email, identifier = email_address(body.get("email")), body.get("id")
+                if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier):
+                    raise RequestError(400, "admin_query")
+                self.send_json(self.admin_book_update(db, email, identifier, body, pdf, pages))
+            return
+        body = self.body()
         if path == "/api/admin/statistics":
             self.admin_statistics(db, body)
             return
@@ -2000,8 +2408,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(400, "admin_query")
             query = query.strip().casefold()
             db.create_function("casefold", 1, str.casefold, deterministic=True)
+            store = self.server.payments
+            active_papers, extra = "", ()
+            if store:
+                active_papers = """OR EXISTS (SELECT 1 FROM sales s WHERE s.email=c.email AND s.shop=?4
+                    AND s.mode=?5 AND s.product='newspaper' AND s.state='processing'
+                    AND s.payload IS NOT NULL AND instr(s.id,?1)>0)"""
+                extra = (store.shop,store.mode)
             rows = db.execute(
-                """SELECT c.email, c.created,
+                f"""SELECT c.email, c.created,
                           (SELECT COUNT(*) FROM orders WHERE email=c.email) AS newspapers,
                           (SELECT COUNT(*) FROM book_briefs WHERE email=c.email) AS books
                    FROM customers c
@@ -2010,8 +2425,9 @@ class Handler(BaseHTTPRequestHandler):
                                  AND (instr(o.id,?1)>0 OR instr(casefold(o.title),?1)>0))
                       OR EXISTS (SELECT 1 FROM book_briefs b WHERE b.email=c.email
                                  AND (instr(b.id,?1)>0 OR instr(casefold(b.hero),?1)>0))
+                      {active_papers}
                    ORDER BY c.created DESC, c.email LIMIT ?2 OFFSET ?3""",
-                (query, ADMIN_PAGE_SIZE + 1, offset),
+                (query, ADMIN_PAGE_SIZE + 1, offset,*extra),
             ).fetchall()
             counts = db.execute("""SELECT (SELECT COUNT(*) FROM customers) AS customers,
                                           (SELECT COUNT(*) FROM orders) AS newspapers,
@@ -2030,18 +2446,28 @@ class Handler(BaseHTTPRequestHandler):
                                       (SELECT COUNT(*) FROM book_sources s WHERE s.email=b.email AND s.id=b.id) AS files
                                       FROM {BOOK_ORDER_JOIN} WHERE b.email=? ORDER BY b.created DESC,b.id DESC""",
                                 (BOOK_DEFAULT_VOLUME, email))
+            pending = []
+            if self.server.payments:
+                store = self.server.payments
+                pending = [dict(row) for row in db.execute("""SELECT id,paid FROM sales WHERE
+                    email=? AND shop=? AND mode=? AND product='newspaper' AND state='processing'
+                    AND payload IS NOT NULL AND refund_started IS NULL ORDER BY paid,id""",
+                    (email,store.shop,store.mode))]
             self.send_json({"customer": dict(customer), "orders": [dict(row) for row in orders],
-                            "briefs": [dict(row) for row in briefs]})
+                            "briefs": [dict(row) for row in briefs], "pending":pending})
             return
         identifier = body.get("id")
         if not isinstance(identifier, str) or not ORDER_ID.fullmatch(identifier):
             raise RequestError(400, "admin_query")
+        product = "book" if path == "/api/admin/brief" or path.startswith("/api/admin/book/") else "newspaper"
+        if not result_valid(db, product, email, identifier):
+            raise RequestError(404, "admin_record")
         if path == "/api/admin/brief":
             db.execute("BEGIN")
             self.send_json(self.admin_book_record(db, email, identifier))
             return
-        if path == "/api/admin/book/update":
-            self.send_json(self.admin_book_update(db, email, identifier, body))
+        if path == "/api/admin/book/gift":
+            self.send_json(self.change_book_link(db, email, identifier, body))
             return
         if path == "/api/admin/book/send":
             self.send_json(self.admin_book_send(db, email, identifier, body.get("version")))
@@ -2073,6 +2499,7 @@ class Handler(BaseHTTPRequestHandler):
         page = body.get("page", 0)
         if type(page) is not int or not 0 <= page < NEWSPAPER_PAGE_LIMIT:
             raise RequestError(400, "admin_query")
+        db.execute("BEGIN")  # Read the page and its revision from the same snapshot.
         row = db.execute(
             """SELECT title,theme,created,json_array_length(content, '$.pages') AS total,
                       json_extract(content, ?) AS page FROM orders WHERE email=? AND id=?""",
@@ -2080,7 +2507,12 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
         if not row or row["page"] is None:
             raise RequestError(404, "admin_record")
-        self.send_json({**dict(row), "page": json.loads(row["page"])})
+        result = {**dict(row), "page": json.loads(row["page"])}
+        if self.server.payments:
+            correction = self.server.payments.paper_revision(db, email, identifier)
+            if correction:
+                result["correction"] = correction
+        self.send_json(result)
 
     def postcard_request(self, method, path, query):
         if not self.server.demo:
@@ -2236,6 +2668,18 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path in ("/books", "/books/"):
             self.reply(200, self.storefront_page(site_templates()[1], "/books"), "text/html; charset=utf-8")
             return
+        if method == "GET" and path == "/book-gift":
+            nonce = secrets.token_urlsafe(24)
+            markup = extract_template(SITE.read_bytes(), b"book-reader-template")[0]
+            markup = markup.replace(b"BOOK_WORDMARK", administrator_wordmark())
+            self.reply(200, full_page(markup, b"<!-- book-reader-body -->").replace(b"BOOK_NONCE", nonce.encode()),
+                       "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow, noarchive"),
+                       ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+                        f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; connect-src 'self'")))
+            return
+        if method == "POST" and path == "/api/book-gift":
+            self.book_reader()
+            return
         if method == "GET" and path == "/gift":
             nonce = secrets.token_urlsafe(24)
             markup = extract_template(SITE.read_bytes(),b"gift-reader-template")[0]
@@ -2251,15 +2695,18 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(token,str) or not re.fullmatch(r"[a-f0-9-]{36}\.[a-f0-9]{64}",token):
                 raise RequestError(404,"missing")
             identifier, signature = token.split(".")
-            if not hmac.compare_digest(self.server.proof("newspaper-gift-v1",identifier),signature):
-                raise RequestError(404,"missing")
             with closing(self.server.connect()) as db, self.upload_slot():
+                db.execute("BEGIN")
+                link = db.execute("SELECT generation FROM newspaper_gifts WHERE id=? AND revoked=0",
+                                  (identifier,)).fetchone()
+                if not link or not hmac.compare_digest(self.server.gift_signature(identifier,link[0]),signature):
+                    raise RequestError(404,"missing")
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sales'").fetchone():
                     raise RequestError(404,"missing")
-                row = db.execute("""SELECT o.content FROM newspaper_gifts g JOIN orders o USING(email,id)
+                row = db.execute("""SELECT o.content,o.email FROM newspaper_gifts g JOIN orders o USING(email,id)
                     JOIN sales s USING(email,id) WHERE g.id=? AND g.revoked=0 AND g.expires>?
                     AND s.state='delivered' AND s.refund_started IS NULL""",(identifier,int(time.time()))).fetchone()
-                if not row:
+                if not row or not result_valid(db, "newspaper", row["email"], identifier):
                     raise RequestError(404,"missing")
                 pages = json.loads(row["content"])["pages"]
                 self.send_json({"pages":[dict(jpeg=page["jpeg"],alt=page["alt"]) for page in pages]})
@@ -2289,7 +2736,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and self.headers.get("Origin") != self.server.origin:
             raise RequestError(403, "origin")
         if method == "POST" and (
-                path in {"/api/orders", "/api/book-briefs", "/api/text-edit", "/api/voice/transcribe"}
+                path in {"/api/orders", "/api/book-briefs", "/api/text-edit"}
                 or path.startswith(("/api/book-briefs/", "/api/orders/", "/api/photo-generations/"))):
             # Reject before parsing questionnaires, files, voice or other personal material.
             if sales or not self.server.intake_enabled:
@@ -2297,7 +2744,7 @@ class Handler(BaseHTTPRequestHandler):
             with closing(self.server.connect()) as db:
                 self.require_declaration(db, self.account(db, required=True))
         if method == "POST" and path == "/api/crossword":
-            if not self.server.intake_enabled:
+            if not self.server.questionnaires_enabled:
                 raise RequestError(403, "intake_closed")
             with closing(self.server.connect()) as db:
                 self.require_declaration(db, self.account(db, required=True))
@@ -2313,7 +2760,7 @@ class Handler(BaseHTTPRequestHandler):
                 reserve_horoscope=lambda: self.reserve_ai_request(account, optional=True)))
             return
         if method == "POST" and path == "/api/voice/transcribe":
-            self.transcribe_answer(self.require_customer())
+            self.transcribe_answer()
             return
         if path.startswith("/api/photo-generations/"):
             account = digest("account:" + self.require_customer())
@@ -2355,8 +2802,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.legal_choice(db)
             elif (method, path) == ("GET", "/api/session"):
                 session = {"email": self.account(db), "demo": self.server.synthetic_checkout}
-                if self.server.creative_preview:
-                    session["creativePreview"] = True
+                if self.server.dictation_available:
+                    session["dictation"] = True
+                if self.server.form_preview:
+                    session["formPreview"] = True
                 if self.server.client_access or self.server.public_registration:
                     session["registration"] = True
                 if self.server.client_access:
@@ -2380,7 +2829,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.book_briefs(method, path, db)
             elif (method, path) == ("GET", "/api/orders"):
                 account = self.account(db, required=True)
-                rows = db.execute("SELECT id,title,theme,created FROM orders WHERE email=? ORDER BY created DESC", (account,))
+                rows = db.execute("""SELECT o.id,o.title,o.theme,o.created FROM orders o
+                    LEFT JOIN result_windows w ON w.product='newspaper' AND w.email=o.email AND w.id=o.id
+                    LEFT JOIN newspaper_gifts g ON g.email=o.email AND g.id=o.id WHERE o.email=?1
+                    AND (w.expires IS NULL OR w.expires>?2) AND (g.expires IS NULL OR g.expires>?2)
+                    ORDER BY o.created DESC""", (account, int(time.time())))
                 self.send_json({"orders": [dict(row) for row in rows]})
             elif (method, path) == ("POST", "/api/orders"):
                 self.submit_newspaper(db, self.account(db, required=True))
@@ -2388,7 +2841,7 @@ class Handler(BaseHTTPRequestHandler):
                 account = self.account(db, required=True)
                 row = db.execute("SELECT id,title,theme,content FROM orders WHERE email=? AND id=?",
                                  (account, path.rsplit("/",1)[-1])).fetchone()
-                if not row:
+                if not row or not result_valid(db, "newspaper", account, row["id"]):
                     raise RequestError(404, "order_missing")
                 self.send_json({"id": row["id"], "title": row["title"], "theme": row["theme"], **json.loads(row["content"])})
             else:

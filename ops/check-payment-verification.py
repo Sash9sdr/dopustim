@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
-from payments import Payments, PaymentError
+from payments import Payments, PaymentError, capture_time
+from unittest.mock import patch
 
 row = dict(id="order-local", amount=1290, provider_id="test-payment")
 gateway = SimpleNamespace(mode="live", shop="demo")
@@ -36,3 +37,15 @@ gateway.provider.call.assert_called_once_with("payments/test-payment")
 assert gateway.change.call_args.kwargs["state"] == "canceled"
 assert gateway.change.call_args.kwargs["payload"] is None
 print("OK: 11 payment mismatches rejected, cancellation drops pending payload")
+
+with patch("payments.now", return_value=1800000000):
+    assert capture_time({}, 1799980000) == 1800000000
+    assert capture_time({"captured_at": "2027-01-15T07:00:00.445Z"}, 1799980000) == 1799996400
+    assert capture_time({"captured_at": "2027-01-15T10:00:00+03:00"}, 1799980000) == 1799996400
+    for wrong in ("no", "2027-01-15T07:00:00", "1970-01-01T00:00:00Z", "2040-01-01T00:00:00Z", 5):
+        try:
+            capture_time({"captured_at": wrong}, 1799980000)
+        except PaymentError:
+            continue
+        raise AssertionError(wrong)
+print("OK: a delayed confirmation preserves the charge time across time zones")

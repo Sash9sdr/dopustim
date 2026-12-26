@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, LogOut, Settings, Mail, Newspaper, Pause, Play } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Check, Copy, LogOut, Settings, Mail, Newspaper, Pause, Play } from 'lucide-react';
 
 const entrance = {
   duration: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-base')) / 1000,
@@ -151,7 +151,35 @@ const saleLabels = {
   review:'Проверяем возврат'
 };
 type Sale = {paid?:number; id:string; product:string; amount:number; created:number; state:keyof typeof saleLabels;
-  gift?:string; mail?:{state:string}; redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
+  expired?:boolean; expires?:number; gift?:string; mail?:{state:string}; redirect?:string; first_check?:string; close_check?:string; refund_check?:string; needs_help?:boolean};
+
+function GiftLink({href}: {href:string}) {
+  const [copied,setCopied] = useState(false);
+  const [select,setSelect] = useState(false);
+  const linkField = useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if(!copied) return;
+    const timeout = window.setTimeout(()=>setCopied(false),2800);
+    return ()=>window.clearTimeout(timeout);
+  },[copied]);
+  useEffect(()=>{if(select) linkField.current?.select();},[select]);
+  const copy = async()=>{
+    try {
+      await navigator.clipboard.writeText(new URL(href,location.href).href);
+      setCopied(true);
+      setSelect(false);
+    } catch {setCopied(false);setSelect(true);linkField.current?.select();}
+  };
+  return <div className="account-share">
+    <a className="quiet-link" href={href} target="_blank" rel="noopener noreferrer">Подарочная ссылка без входа ↗</a>
+    <button className="quiet-link" type="button" onClick={copy} aria-live="polite">
+      {copied ? <><Check size={16} aria-hidden />Скопировано</> : <><Copy size={16} aria-hidden />Скопировать ссылку</>}
+    </button>
+    {select && <input className="account-input" ref={linkField} readOnly onFocus={e=>e.currentTarget.select()}
+      aria-label="Ссылка на подарок для копирования" value={new URL(href,location.href).href} />}
+    <small>Открыть подарок сможет каждый, у кого есть ссылка.</small>
+  </div>;
+}
 
 function Payments({reload, test}: {reload:()=>void; test:boolean}) {
   const [rows, setRows] = useState<Sale[]>([]);
@@ -188,24 +216,26 @@ function Payments({reload, test}: {reload:()=>void; test:boolean}) {
   if (!rows.length) return null;
   return <section className="payments" aria-label="Платежи" aria-live="polite">
     <h2>{test ? 'Тестовые платежи' : 'Платежи'}</h2>
-    {rows.map(p=><article key={p.id}>
+    {rows.map(p=><article key={p.id} data-state={p.state}>
       <strong>{p.product==='book'?'Книга':'Газета'} · {p.amount.toLocaleString('ru-RU')} ₽</strong>
-      <span>{new Date(p.created*1000).toLocaleDateString('ru-RU')} · {p.state==='processing' && p.product==='newspaper' ? 'Оплачено, газета у редактора' : saleLabels[p.state]}</span>
-      <small>Заказ {p.id} · <a className="underline" href={'/api/payments/offer/'+p.id} target="_blank" rel="noopener">Условия заказа</a></small>
+      <span className="sale-state">{new Date(p.created*1000).toLocaleDateString('ru-RU')} · {p.state==='processing' && p.product==='newspaper' ? 'Оплачено, газета у редактора' : saleLabels[p.state]}</span>
+      <small className="sale-reference">Заказ {p.id} · <a className="underline" href={'/api/payments/offer/'+p.id} target="_blank" rel="noopener">Условия заказа</a></small>
       {p.product==='newspaper' && p.paid && ['paid','processing'].includes(p.state) &&
-        <small>Спасибо! В течение 24 часов после оплаты пришлём PDF и подарочную ссылку на вашу почту.</small>}
+        <small className="sale-thanks">Спасибо! В течение 24 часов после оплаты пришлём PDF и подарочную ссылку на вашу почту.</small>}
       {p.paid && ['paid','processing'].includes(p.state) && <small>{p.product==='book'
         ? 'Срок выдачи до '+new Date((p.paid+5*86400)*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})
         : 'Срок выдачи до '+new Date((p.paid+86400)*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' мск'}</small>}
-      {p.product==='newspaper' && p.state==='delivered' && <>
+      {p.expired ? <small>Срок доступа закончился. Скачанная копия остаётся у вас.</small> : p.expires &&
+        <small>Доступ до {new Date((p.expires-1)*1000).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})} включительно</small>}
+      {p.product==='newspaper' && p.state==='delivered' && !p.expired && <>
         {p.mail && p.mail.state!=='sent' && <small>{p.mail.state==='failed'
           ? 'Письмо не отправилось. Газета уже здесь, повторно платить не нужно.'
           : 'Письмо может задержаться. Газету уже можно открыть и скачать.'}</small>}
         <a className="quiet-link open-newspaper" href={'/newspaper?order='+p.id}>Открыть газету и скачать PDF →</a>
-        {p.gift && <a className="quiet-link" href={p.gift} target="_blank" rel="noopener noreferrer">Подарочная ссылка без входа ↗</a>}
+        {p.gift && <GiftLink href={p.gift}/>}
       </>}
       {p.needs_help && <a className="quiet-link" href="/contacts">Связаться с нами по заказу {p.id.slice(0,8)}</a>}
-      {p.redirect && !p.needs_help && <a className="quiet-link" href={p.redirect}>Продолжить оплату →</a>}
+      {p.redirect && !p.needs_help && <a className="quiet-link resume-payment" href={p.redirect}>Продолжить оплату →</a>}
       {p.refund_check==='succeeded' ? <small>Чек возврата оформлен</small>
         : p.close_check==='succeeded' ? <small>Чек полного расчёта оформлен</small>
         : p.first_check==='succeeded' ? <small>Чек предоплаты оформлен</small> : null}
@@ -220,7 +250,7 @@ export default function App() {
   const [access, setAccess] = useState<Session | null>(null);
   const demo = access?.demo === true;
   const registration = access?.registration === true;
-  const intake = demo || access?.intake === true || access?.creativePreview === true;
+  const intake = demo || access?.intake === true || access?.formPreview === true;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [step, setStep] = useState<'email' | 'code' | 'link'>(initialLink ? 'link' : 'email');
   const [link, setLink] = useState(initialLink);
@@ -432,9 +462,15 @@ export default function App() {
               {orders.map(order => <OrderRow key={order.kind + order.id} order={order} />)}
             </ul>
           ) : (
-            <div className="orders-empty">
-              <BookOpen size={29} aria-hidden />
+            <div className="orders-empty no-orders">
+              <svg width="100" height="70" viewBox="0 0 100 70" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+                <path d="M7 16Q30 11 50 23Q70 11 93 16V60Q69 55 50 66Q30 55 7 60Z" fill="#eeded4"/>
+                <path d="M13 8Q34 7 50 19Q66 7 87 8V53Q65 52 50 63Q35 52 13 53Z" fill="#fffdf8"/>
+                <path d="M50 19V62M21 21Q33 21 42 27M21 29Q33 29 42 35M21 37Q29 37 34 40M58 44Q68 39 79 39M58 51Q68 46 79 46" opacity=".65"/>
+                <path d="M66 12V32L71 28L76 30V9Z" fill="currentColor"/>
+              </svg>
               <h2>Здесь появятся ваши книги и газеты</h2>
+              <a className="account-primary" href="/#gifts">Выбрать подарок <ArrowRight size={18} aria-hidden /></a>
             </div>
           )}
         </section>
@@ -456,7 +492,6 @@ export default function App() {
 
   return (
     <main className="account-shell">
-      <CandleHall />
       <div className="account-card">
         <section className="account-panel">
           <header className="account-bar">
@@ -465,9 +500,9 @@ export default function App() {
           </header>
           <div className="form-wrap">
             <motion.div
-              className="w-full max-w-md"
-              initial={reduced ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
+              key={step} className="w-full max-w-md"
+              initial={reduced ? false : { opacity: 0, y: 7 }}
+              animate={{ opacity: 1, y: 0 }}
               transition={entrance}
             >
               <h1 className="account-heading">{isLink ? 'Вход по письму' : codeStep ? 'Код из письма' : 'Личный кабинет'}</h1>
@@ -477,8 +512,9 @@ export default function App() {
                   : codeStep ? <>Проверьте почту <strong>{email}</strong>. Введите 8 цифр или откройте ссылку из письма.</>
                   : demo ? 'Демо без оплаты. Используйте адрес с окончанием .test.'
                   : !access ? 'Для входа нужен доступ к вашей почте.'
+                  : access.formPreview ? 'Закрытая проверка. Введите адрес, для которого открыт доступ.'
                   : registration && (!intake || access.paymentMode==='live') ? 'Пришлём код на почту. При первом входе создадим бесплатный кабинет.'
-                  : registration || access.creativePreview ? 'Вход по приглашению. Укажите адрес, для которого открыт доступ.'
+                  : registration ? 'Вход по приглашению. Укажите адрес, для которого открыт доступ.'
                   : 'Если у вас уже есть кабинет, укажите почту для входа. Регистрация пока закрыта.'}
               </p>
               {step === 'email' ? (
@@ -529,13 +565,13 @@ export default function App() {
             </motion.div>
           </div>
         </section>
-        <div className="account-view" aria-hidden="true" />
+        <div className="account-view"><CandleHall /></div>
       </div>
     </main>
   );
 }
 
-type Session = { payments?: boolean; paymentMode?: string; email: string | null; demo: boolean; registration?: boolean; intake?: boolean; creativePreview?: boolean };
+type Session = { payments?: boolean; paymentMode?: string; email: string | null; demo: boolean; registration?: boolean; intake?: boolean; formPreview?: boolean };
 type BookBrief = { id: string; hero: string; volume: string; created: number; status: string };
 type SavedIssue = { id: string; title: string; created: number };
 type CustomerOrder = { id: string; title: string; kind: 'book' | 'paper'; created: number; status: string; href: string };
@@ -592,7 +628,7 @@ function describeError(reason: unknown) {
 
 function Logo() {
   return <a className="account-logo" href="/" aria-label="Допустим, — главная">
-    {logo ? <img src={logo} alt="" width={400} height={82} /> : 'Допустим,'}
+    {logo ? <img src="/assets/storefront/fb6e8158303acdd843ce5f8fd15f7c2a04a46b8b334872c3cd5815a954ae7332.png" alt="" width={400} height={82} /> : 'Допустим,'}
   </a>;
 }
 

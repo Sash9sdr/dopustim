@@ -3,12 +3,19 @@ from contextlib import closing
 from pathlib import Path
 import os
 import runpy
+import socket
 import sys
 import time
 from uuid import uuid4
 
 # Neither the simulated merchant nor the order worker may contact a network.
 def offline(event, args):
+    # For the speech integration test the only permitted peer is the local
+    # recognizer explicitly started by the harness. All IP traffic stays denied.
+    if (event == "socket.connect" and args[0].family == socket.AF_UNIX
+            and args[1] == str(Path(sys.argv[1]) / "speech.sock")
+            and os.environ.get("DOPUSTIM_DICTATION_SOCKET") == args[1]):
+        return
     if event in ("socket.connect", "socket.getaddrinfo"):
         Path(sys.argv[1], "outbound-attempt").touch()
         raise AssertionError("Unexpected outgoing connection from payment fixture")

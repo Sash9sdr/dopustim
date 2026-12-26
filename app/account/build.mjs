@@ -32,7 +32,7 @@ try {
     '<!-- Built from app/account/App.tsx and index.css with pnpm build. -->',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-    '<meta name="theme-color" content="#1b1512">',
+    '<meta name="theme-color" content="#fbf9f6">',
     '<meta name="robots" content="noindex, nofollow">',
     '<title>Личный кабинет — Допустим,</title>',
     '<style>' + readFileSync(stylesheet, 'utf8').trim() + '</style>',

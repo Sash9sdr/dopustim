@@ -41,10 +41,26 @@ async function inspect(page,state,selector,photo=false){
      if(e.matches('button,a[href]')&&rects.some(r=>r.right>rect.right+3||r.left<rect.left-3))add('button-text',id(e));
     }
    }
+   // An off-screen field can share raw coordinates with a button *outside*
+   // its scroller. Only disregard an intersection if the entire strip is
+   // clipped, and a hit at its centre actually reaches the other control.
+   function clippedOutside(el,other,top,bottom,hit) {
+    if(!other.contains(hit))return false;
+    for(let scroller=el.parentElement;scroller&&!scroller.contains(other);scroller=scroller.parentElement){
+     if(scroller.scrollHeight<=scroller.clientHeight||!['auto','scroll'].includes(getComputedStyle(scroller).overflowY))continue;
+     const start=box(scroller).top+scroller.clientTop;
+     if(bottom<=start||top>=start+scroller.clientHeight)return true;
+    }
+    return false;
+   }
    for(let i=0;i<interactive.length;i++)for(let j=i+1;j<interactive.length;j++){
     const a=interactive[i],b=interactive[j];if(a.contains(b)||b.contains(a)||xScroller(a)||xScroller(b))continue;
     const x=box(a),y=box(b);const iw=Math.min(x.right,y.right)-Math.max(x.left,y.left),ih=Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top);
-    if(iw>3&&ih>3&&iw*ih>0.22*Math.min(x.width*x.height,y.width*y.height))add('control-overlap',id(a),id(b));
+    if(iw>3&&ih>3&&iw*ih>0.22*Math.min(x.width*x.height,y.width*y.height)){
+     const top=Math.max(x.top,y.top);
+     const hit=document.elementFromPoint(Math.max(x.left,y.left)+iw/2,top+ih/2);
+     if(!clippedOutside(a,b,top,top+ih,hit)&&!clippedOutside(b,a,top,top+ih,hit))add('control-overlap',id(a),id(b));
+    }
    }
    const overflow=Math.max(0,D.scrollWidth-W);
    if(overflow>1)add('document-scroll','html','',overflow);

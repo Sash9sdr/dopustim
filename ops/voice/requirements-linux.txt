@@ -1,0 +1,4 @@
+# CPython 3.12 on Ubuntu 24.04 x86_64. Download once during packaging.
+numpy==2.3.5 --hash=sha256:0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28
+sherpa-onnx==2.0.4 --hash=sha256:7b36dccf08068325026bd5424213c531620a2439b0e3486d8846e21a024d7210
+sherpa-onnx-core==2.0.4 --hash=sha256:085a997fd0d12f1b0dcc98c72dfeed8127be31d88399fb28122c524cb4585698
