@@ -54,7 +54,7 @@ async function launch(args,env={}) {
       const r=await ctx.request.post(origin+'/api/voice/transcribe',{data:body,headers:{'Origin':src,'Content-Type':type}});
       assert.equal(r.status(),status,'unexpected status '+r.status()+' '+(await r.text()).slice(0,120));
     };
-    for(const url of ['/','/account','/privacy','/gift','/admin']){
+    for(const url of ['/','/account','/privacy','/gift','/admin','/account/workspace']){
       const r=await ctx.request.get(origin+url);
       assert.match(r.headers()['permissions-policy'],/microphone=\(\)/);
     }

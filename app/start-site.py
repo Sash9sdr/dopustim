@@ -74,6 +74,7 @@ LEGAL_TITLES = {
     "/consent": "Согласия на обработку данных",
     "/contacts": "Реквизиты и контакты",
 }
+ADMIN_ENTRY = "/account/workspace"
 BOOK_RELATIVES = ("mother", "father", "sister", "brother")
 BOOK_LIMITS = {
     "recipient": 4, "surname": 90, "hero": 90, "role": 7, "city": 100, "country": 100,
@@ -1529,6 +1530,20 @@ class Handler(BaseHTTPRequestHandler):
         secure = "; Secure" if self.server.secure else ""
         return f"newspaper_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}"
 
+    def admin_cookie_name(self):
+        return "__Host-dopustim_admin" if self.server.secure else "dopustim_admin"
+
+    def end_admin_session(self, db):
+        token = self.session_token(self.admin_cookie_name())
+        if token:
+            db.execute("DELETE FROM admin_sessions WHERE token=?", (token,))
+
+    def account_identity(self, address):
+        identity = {"email": address}
+        if address and self.server.admin_keys and address == self.server.admin_email:
+            identity["adminEntry"] = ADMIN_ENTRY
+        return identity
+
     def account(self, db, required=False):
         row = db.execute("SELECT email FROM sessions WHERE token=? AND expires>?",
                          (self.session_token(), int(time.time()))).fetchone()
@@ -1760,13 +1775,15 @@ class Handler(BaseHTTPRequestHandler):
                     address = row["email"]
                     db.execute("DELETE FROM challenges WHERE email=?", (address,))
                     db.execute("INSERT OR IGNORE INTO customers VALUES (?,?)", (address, now))
+                    # Never carry a privileged session over to a different account.
+                    self.end_admin_session(db)
                     db.execute("DELETE FROM sessions WHERE token=? OR expires<=?", (self.session_token(), now))
                     db.execute("INSERT INTO sessions VALUES (?,?,?)", (digest(token), address, now+SESSION_AGE))
                 else:
                     db.execute("UPDATE challenges SET attempts=attempts+1 WHERE id=?", (challenge,))
         if not address:
             raise RequestError(400, "proof")
-        self.send_json({"email": address}, cookie=self.session_cookie(token, SESSION_AGE))
+        self.send_json(self.account_identity(address), cookie=self.session_cookie(token, SESSION_AGE))
 
     def demo_mail(self):
         messages = []
@@ -2327,11 +2344,16 @@ class Handler(BaseHTTPRequestHandler):
         if not keys or (self.server.preview_host and not self.server.private_access(self.server.admin_email)):
             raise RequestError(404, "missing")
         secure = "; Secure" if self.server.secure else ""
-        name = "__Host-dopustim_admin" if secure else "dopustim_admin"
+        name = self.admin_cookie_name()
         same_site = f"; Path=/; HttpOnly; SameSite=Strict{secure}"
         session = self.session_token(name)
         active = keys.is_active(db, session)
-        if method == "GET" and path in ("/admin", "/admin/"):
+        # A valid independent admin session may continue until it expires. Only
+        # the verified owner can see the sign-in page or initiate a new session.
+        owner = self.account(db)
+        if not active and owner != keys.email:
+            raise RequestError(404, "missing")
+        if method == "GET" and path in (ADMIN_ENTRY, ADMIN_ENTRY + "/"):
             nonce = secrets.token_urlsafe(24)
             csp = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
                    f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; img-src data:")
@@ -2343,7 +2365,10 @@ class Handler(BaseHTTPRequestHandler):
                 markup = markup.replace(b'id="sales" hidden', b'id="sales"')
                 markup = markup.replace(b'id="nav-papers" hidden', b'id="nav-papers"')
             if not active:
-                mode = b"login" if keys.has_key(db) else b"setup" if keys.can_bootstrap(db, self.account(db)) else b"locked"
+                if keys.has_key(db):
+                    mode = b"recovery" if keys.setup_record(db, recovery=True) else b"login"
+                else:
+                    mode = b"setup" if keys.can_bootstrap(db, owner) else b"locked"
                 markup = markup.replace(b"ADMIN_ACCESS_MODE", mode)
             self.reply(200, markup, "text/html; charset=utf-8", headers=(
                 ("Content-Security-Policy", csp), ("X-Robots-Tag", "noindex, nofollow"),
@@ -2351,9 +2376,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "POST" and path in ("/api/admin/authenticate/begin", "/api/admin/authenticate/finish",
                                           "/api/admin/register/begin", "/api/admin/register/finish"):
+            if owner != keys.email:
+                raise RequestError(404, "missing")
             _, _, _, action, stage = path.split("/")
             request = self.body(64 * 1024)
-            identity = (session, self.account(db), self.session_token())
+            identity = (session, owner, self.session_token())
             if stage == "begin":
                 result = keys.begin(db, action, request, *identity, self.client_ip())
                 self.send_json(result)
@@ -2364,7 +2391,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "POST" and path == "/api/admin/logout":
             with db:
-                db.execute("DELETE FROM admin_sessions WHERE token=?", (session,))
+                self.end_admin_session(db)
             self.send_json({}, cookie=f"{name}=; Max-Age=0{same_site}")
             return
         if not active:
@@ -2635,7 +2662,7 @@ class Handler(BaseHTTPRequestHandler):
         access = self.server.storefront_access
         if access is None:
             return True
-        pages = {"/", "/books", "/book", "/newspaper", "/account", "/login", "/admin", *LEGAL_TITLES}
+        pages = {"/", "/books", "/book", "/newspaper", "/account", "/login", *LEGAL_TITLES}
         if method == "POST" and path == "/access":
             if self.headers.get("Origin") != self.server.origin:
                 raise RequestError(403, "origin")
@@ -2827,7 +2854,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(404, "missing")
             return
         with closing(self.server.connect()) as db:
-            if path in ("/admin", "/admin/") or path.startswith("/api/admin/"):
+            if path in (ADMIN_ENTRY, ADMIN_ENTRY + "/") or path.startswith("/api/admin/"):
                 self.admin(method, path, db)
             elif sales and method == "GET" and path.startswith("/api/payments/offer/"):
                 offer = self.payment_action(sales.accepted_offer, db, self.account(db, required=True),
@@ -2846,7 +2873,7 @@ class Handler(BaseHTTPRequestHandler):
             elif (method, path) == ("POST", "/api/legal"):
                 self.legal_choice(db)
             elif (method, path) == ("GET", "/api/session"):
-                session = {"email": self.account(db), "demo": self.server.synthetic_checkout}
+                session = {**self.account_identity(self.account(db)), "demo": self.server.synthetic_checkout}
                 if self.server.dictation_available:
                     session["dictation"] = True
                 if self.server.form_preview:
@@ -2868,6 +2895,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.verify_login(db)
             elif (method, path) == ("POST", "/api/logout"):
                 with db:
+                    self.end_admin_session(db)
                     db.execute("DELETE FROM sessions WHERE token=?", (self.session_token(),))
                 self.send_json({}, cookie=self.session_cookie())
             elif path == "/api/book-briefs" or path.startswith("/api/book-briefs/"):

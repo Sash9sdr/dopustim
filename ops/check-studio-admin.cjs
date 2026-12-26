@@ -147,7 +147,7 @@ db.close()
       assert(!/Выдать в кабинете|Скачать анкету|Выйти|Опубликовать и отправить/.test(extracted));
       await page.emulateMedia({media:'screen'});
     }
-    await page.goto(origin+'/admin');
+    await page.goto(origin+'/account/workspace');
     await api('work',{},404);
     await ctx.addCookies([{name:'dopustim_admin',value:'x'.repeat(43),url:origin}]);
     await page.reload();
@@ -274,7 +274,7 @@ db.close()
       const phone=await handheld.newPage();
       phone.setDefaultTimeout(20000);
       phone.on('pageerror',err=>errors.push(err.message));
-      await phone.goto(origin+'/admin');
+      await phone.goto(origin+'/account/workspace');
       await phone.locator('main:not([aria-busy]) #stats-products h3').first().waitFor();
       for(const size of [{width:320,height:480},{width:390,height:844}]) {
         await phone.setViewportSize(size);

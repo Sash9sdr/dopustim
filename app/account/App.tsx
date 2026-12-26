@@ -246,7 +246,9 @@ function Payments({reload, test}: {reload:()=>void; test:boolean}) {
 export default function App() {
   const reduced = useReducedMotion();
   const [email, setEmail] = useState('');
-  const [owner, setOwner] = useState<string | null>(null);
+  const [identity, setIdentity] = useState<AccountIdentity | null>(null);
+  const owner = identity?.email;
+  const workspace = owner && identity.adminEntry === '/account/workspace' ? identity.adminEntry : null;
   const [access, setAccess] = useState<Session | null>(null);
   const demo = access?.demo === true;
   const registration = access?.registration === true;
@@ -280,7 +282,7 @@ export default function App() {
       if (!proof) return;
       confirmingLink = true;
       setLink(proof);
-      setOwner(null);
+      setIdentity(null);
       setError('');
       setNote('');
       setStep('link');
@@ -290,7 +292,7 @@ export default function App() {
       .then(session => {
         if (!current) return;
         setAccess(session);
-        if (!confirmingLink) setOwner(session.email);
+        if (!confirmingLink) setIdentity(session);
       })
       .catch(() => {
         if (current) setError('Не удалось проверить вход. Попробуйте войти по почте.');
@@ -357,7 +359,7 @@ export default function App() {
     }).catch(reason => {
       if (!current) return;
       if (reason.message === 'login') {
-        setOwner(null);
+        setIdentity(null);
         setStep('email');
         setError(messages.login);
       } else setOrderError('Не удалось загрузить подарки.');
@@ -397,9 +399,9 @@ export default function App() {
     try {
       const proof = isLink ? link : { challenge, code };
       if (!proof) throw new Error('proof');
-      const session = await api<{ email: string }>('/login/verify', proof);
+      const session = await api<AccountIdentity>('/login/verify', proof);
       firstView.current = false;
-      setOwner(session.email);
+      setIdentity(session);
       setEmail('');
       resetForm();
     } catch (reason) {
@@ -426,7 +428,7 @@ export default function App() {
       await window.giftDrafts.sync().catch(() => {});
       window.giftDrafts.logout();
       await api('/logout', {});
-      setOwner(null);
+      setIdentity(null);
       setOrders(null);
       resetForm();
     } catch (reason) { setError(describeError(reason)); }
@@ -445,8 +447,15 @@ export default function App() {
         </nav>
       </header>
       <motion.div className="dashboard-body" transition={entrance} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }}>
-        <h1 ref={heading} tabIndex={-1} className="account-heading">Мои подарки</h1>
-        <p className="account-email">{owner}</p>
+        <div className={workspace ? 'account-owner' : undefined}>
+          <div>
+            <h1 ref={heading} tabIndex={-1} className="account-heading">Мои подарки</h1>
+            <p className="account-email">{owner}</p>
+          </div>
+          {workspace && <a className="account-primary" href={workspace}>
+            Управление заказами <ArrowRight size={18} aria-hidden />
+          </a>}
+        </div>
         {access?.payments && <Payments key={owner} test={access.paymentMode!=='live'} reload={()=>retryOrders(n=>n+1)}/>}
         {error && <p role="alert" className="account-error">{error}</p>}
         <section aria-label="Список подарков" aria-busy={!orders && !orderError}>
@@ -571,7 +580,8 @@ export default function App() {
   );
 }
 
-type Session = { payments?: boolean; paymentMode?: string; email: string | null; demo: boolean; registration?: boolean; intake?: boolean; formPreview?: boolean };
+type AccountIdentity = { email: string | null; adminEntry?: string };
+type Session = AccountIdentity & { payments?: boolean; paymentMode?: string; demo: boolean; registration?: boolean; intake?: boolean; formPreview?: boolean };
 type BookBrief = { id: string; hero: string; volume: string; created: number; status: string };
 type SavedIssue = { id: string; title: string; created: number };
 type CustomerOrder = { id: string; title: string; kind: 'book' | 'paper'; created: number; status: string; href: string };

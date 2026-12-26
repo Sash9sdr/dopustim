@@ -9,6 +9,8 @@ if(responsive && !/^[a-z0-9-]+$/.test(responsive)) throw Error('Invalid responsi
 const sweep = responsive && new (require('./responsive-admin-sweep.cjs').Sweep)(responsive);
 
 const ownerEmail = 'owner@example.test';
+const workspace = '/account/workspace';
+const ownerEntry = page => page.getByRole('link',{name:'Управление заказами',exact:true});
 const readerEmail = 'reader@example.test';
 const otherEmail = 'other@example.test';
 const bookId = '7ac71224-d4f2-4157-a906-e5ef927269a2';
@@ -24,7 +26,8 @@ async function signIn(page, origin, data, email) {
     const {challenge}=await request.json();
     const {code}=JSON.parse(await readFile(join(data,'demo-mail',hash(email)+'.json'),'utf8'));
     const verified=await page.request.post(origin+'/api/login/verify',{headers,data:{challenge,code}});
-    assert.deepEqual(await verified.json(),{email});
+    assert.deepEqual(await verified.json(),email===ownerEmail?{email,adminEntry:workspace}:{email});
+    await page.goto(origin+'/account');
     return;
   }
 
@@ -44,6 +47,7 @@ function seed(data, fixture) {
     'f = json.load(sys.stdin)',
     'pdf = base64.b64decode(f["pdf"])',
     'with sqlite3.connect(sys.argv[1]) as db:',
+    '    db.execute("INSERT INTO sessions VALUES (?,?,?)", (f["secondSession"], f["owner"], int(time.time()) + 600))',
     '    db.execute("INSERT INTO settings VALUES (?,?)", ("admin_setup", f["setup"] + ":" + str(int(time.time()) + 600)))',
     '    for email, identifier, hero, created in f["books"]:',
     '        db.execute("INSERT INTO book_briefs VALUES (?,?,?,?,?)", (email, identifier, hero, created, json.dumps({"recipient":"self", "hero":hero, "character":"Тестовая анкета","age":"28","appearance":"Рыжая коса","magic":"Свет звёзд"})))',
@@ -56,9 +60,17 @@ function seed(data, fixture) {
   ].join('\n'),join(data,'demo.sqlite3')],{input:JSON.stringify(fixture)});
 }
 
-async function assertRestricted(page, origin) {
-  await page.goto(origin+'/admin');
-  await page.getByRole('heading',{name:'Вход владельца'}).waitFor();
+async function assertRestricted(page, origin, owner = false) {
+  const session = await (await page.request.get(origin+'/api/session')).json();
+  if (owner) assert.equal(session.adminEntry,workspace);
+  else assert.ok(!Object.hasOwn(session,'adminEntry'));
+  const paths = ['/admin','/admin/'];
+  if (!owner) paths.push(workspace,workspace+'/');
+  for (const path of paths) {
+    const response = await page.request.get(origin+path,{maxRedirects:0});
+    assert.equal(response.status(),404,path);
+    assert.deepEqual(await response.json(),{error:'missing'});
+  }
   assert.equal(await page.locator('#nav-stats').count(),0);
   for (const [kind,data] of [
     ['statistics',{}], ['customers',{}], ['customer',{email:readerEmail}],
@@ -68,6 +80,84 @@ async function assertRestricted(page, origin) {
     const response = await page.request.post(origin+'/api/admin/'+kind,{headers:{Origin:origin},data});
     assert.equal(response.status(),404,kind);
   }
+}
+
+async function enterWorkspace(page, origin, mode) {
+  const entry = ownerEntry(page);
+  await entry.waitFor();
+  assert.equal(await entry.getAttribute('href'),workspace);
+  await entry.click();
+  await page.waitForURL(origin+workspace);
+  await page.locator('main[data-mode="'+mode+'"]').waitFor();
+}
+
+async function virtualKey(page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{
+    protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,
+    isUserVerified:true,automaticPresenceSimulation:true
+  }});
+}
+
+async function checkSessionBinding(page, second, origin) {
+  // Both sessions belong to the same synthetic owner. An assertion from the
+  // virtual authenticator must only work in the session that began sign-in.
+  const finish = origin+'/api/admin/authenticate/finish';
+  const state = await (await second.request.get(origin+'/api/session')).json();
+  assert.equal(state.adminEntry,workspace);
+  await page.route(finish,async route=>{
+    const response = await second.request.post(finish,{
+      headers:{Origin:origin},data:route.request().postDataJSON()
+    });
+    await route.fulfill({response});
+  },{times:1});
+  const [rejected] = await Promise.all([
+    page.waitForResponse(finish),
+    page.locator('#use-passkey').click(),
+  ]);
+  assert.equal(rejected.status(),400);
+  assert.deepEqual(await rejected.json(),{error:'admin_proof'});
+  await page.locator('#login-status:not(:empty)').waitFor();
+  await assertRestricted(second,origin,true);
+}
+
+async function checkRecovery(page, origin, data) {
+  const setup = randomBytes(16).toString('hex');
+  const configure = seconds => execFileSync(process.env.PYTHON || '.venv/bin/python',['-c',[
+    'import sqlite3, sys, time',
+    'with sqlite3.connect(sys.argv[1]) as db:',
+    '    value = sys.argv[2] + ":" + str(int(time.time()) + int(sys.argv[3]))',
+    '    db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", ("admin_recovery", value))'
+  ].join('\n'),join(data,'demo.sqlite3'),hash(setup),String(seconds)]);
+  const begin = origin+'/api/admin/register/begin';
+  const rejected = async () => {
+    const response = await page.request.post(begin,{headers:{Origin:origin},data:{setup}});
+    assert.equal(response.status(),403);
+    assert.deepEqual(await response.json(),{error:'admin_setup'});
+  };
+  configure(-1);
+  await rejected();
+  configure(600);
+  await page.goto(origin+'/account');
+  await enterWorkspace(page,origin,'recovery');
+  await page.locator('#use-passkey').waitFor();
+  await virtualKey(page);
+  if(sweep) await sweep.capture(page,'admin-recovery');
+  await page.locator('#setup-code').fill(randomBytes(16).toString('hex'));
+  const [wrong] = await Promise.all([page.waitForResponse(begin),page.locator('#create-passkey').click()]);
+  assert.equal(wrong.status(),403);
+  await page.locator('#login-status:not(:empty)').waitFor();
+  await assertRestricted(page,origin,true);
+  await page.locator('#setup-code').fill(setup);
+  await page.locator('#create-passkey').click();
+  await page.getByRole('heading',{name:'Сводка по заказам'}).waitFor();
+  await page.locator('#logout').click();
+  await page.locator('main[data-mode="login"] #use-passkey').waitFor();
+  assert.ok(await page.locator('#passkey-setup').isHidden());
+  await rejected();
+  await page.locator('#use-passkey').click();
+  await page.getByRole('heading',{name:'Сводка по заказам'}).waitFor();
 }
 
 async function download(page, trigger) {
@@ -92,10 +182,14 @@ withDemo(async (browser, origin, data) => {
     const reader = await newPage();
     const other = await newPage();
     await assertRestricted(reader,origin);
-    if(sweep) await sweep.capture(reader,'admin-locked');
     await signIn(admin,origin,data,ownerEmail);
+    await enterWorkspace(admin,origin,'locked');
+    if(sweep) await sweep.capture(admin,'admin-locked');
+    await admin.goto(origin+'/account');
     await signIn(reader,origin,data,readerEmail);
     await signIn(other,origin,data,otherEmail);
+    await other.getByRole('heading',{name:'Мои подарки',exact:true}).waitFor();
+    assert.equal(await ownerEntry(other).count(),0);
 
     const artwork = await admin.context().newPage();
     await artwork.setContent('<h1>Синтетический подарок</h1>');
@@ -107,7 +201,9 @@ withDemo(async (browser, origin, data) => {
     const start = Date.parse('2026-02-10T21:00:00Z') / 1000;
     const sentId = '0b0ebd86-ec60-4f66-9757-fa40fca85e19';
     const inProgressId = '12be3370-00c2-4ad1-8603-4fdf91cccd5a';
+    const secondSession = randomBytes(32).toString('base64url');
     seed(data,{
+      secondSession:hash(secondSession), owner:ownerEmail,
       setup:hash(setup), pdf:pdf.toString('base64'), jpeg:jpeg.toString('base64'),
       book:[readerEmail,bookId], sent:[otherEmail,sentId], inProgress:[otherEmail,inProgressId],
       books:[[readerEmail,bookId,'Мария Ветрова',start],
@@ -117,14 +213,10 @@ withDemo(async (browser, origin, data) => {
         [otherEmail,'b259702b-c89a-4ff7-bf56-eb4ca70d67d6','Лея Морозова',start-1]]
     });
     await assertRestricted(other,origin);
-    await assertRestricted(admin,origin);
+    await assertRestricted(admin,origin,true);
+    await enterWorkspace(admin,origin,'setup');
 
-    const cdp = await admin.context().newCDPSession(admin);
-    await cdp.send('WebAuthn.enable');
-    await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{
-      protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,
-      isUserVerified:true,automaticPresenceSimulation:true
-    }});
+    await virtualKey(admin);
     if(sweep) await sweep.capture(admin,'admin-setup');
     await admin.locator('#setup-code').fill(setup);
     await admin.locator('#create-passkey').click();
@@ -225,11 +317,22 @@ withDemo(async (browser, origin, data) => {
     await admin.locator('#logout').click();
     await admin.locator('#use-passkey').waitFor();
     if(sweep) await sweep.capture(admin,'admin-passkey-login');
-    await assertRestricted(admin,origin);
+    await assertRestricted(admin,origin,true);
+    const second = await newPage();
+    await second.context().addCookies([{name:'newspaper_session',value:secondSession,url:origin}]);
+    await checkSessionBinding(admin,second,origin);
+    await checkRecovery(second,origin,data);
+    // Both devices must still work after an additional key was enrolled.
     await admin.locator('#use-passkey').click();
     await admin.getByRole('heading',{name:'Сводка по заказам'}).waitFor();
+    const logout = await admin.request.post(origin+'/api/logout',{headers:{Origin:origin},data:{}});
+    assert.ok(logout.ok());
+    await admin.goto(origin+'/account');
+    await admin.locator('#customer-email').waitFor();
+    assert.equal(await ownerEntry(admin).count(),0);
+    await assertRestricted(admin,origin);
     if(sweep) await sweep.finish();
-    console.log('Admin: passkey enrollment and login, guest/customer roles, search, period, statuses, files, manual delivery and retry after a confirmed mail failure');
+    console.log('Admin: hidden entry, WebAuthn session binding, one-use recovery, both keys and sign-outs, guest/customer roles, search, period, statuses, files and delivery retry');
   } finally {
     await Promise.all(contexts.map(context=>context.close()));
   }

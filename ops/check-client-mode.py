@@ -114,7 +114,10 @@ def login(client, smtp, address, *, by_link=False, new=True, product=None, wait=
     with closing(client.site.connect()) as db:
         assert bool(db.execute("SELECT 1 FROM customers WHERE email=?", (address,)).fetchone()) != new
     proof = {"link": link} if by_link else {"code": code}
-    assert client.api("/api/login/verify", {**ticket, **proof}) == {"email": address}
+    identity = {"email": address}
+    if address == OWNER and client.site.admin_keys:
+        identity["adminEntry"] = "/account/workspace"
+    assert client.api("/api/login/verify", {**ticket, **proof}) == identity
     for stale in ({"code": code}, {"link": link}):
         assert client.api("/api/login/verify", {**ticket, **stale}, 400) == {"error": "proof"}
     assert client.api("/api/session")["email"] == address

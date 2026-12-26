@@ -32,7 +32,8 @@ async function api(page, path, body) {
 const list = '/api/requests';
 const adminList = '/api/admin/requests';
 async function session(page, email) {
-  assert.deepEqual(await api(page, '/api/session'), {status:200, data:{...flags, email}, cache:'no-store'});
+  const owner = email === adminEmail ? {adminEntry:'/account/workspace'} : {};
+  assert.deepEqual(await api(page, '/api/session'), {status:200, data:{...flags, email, ...owner}, cache:'no-store'});
   const cookies = await page.context().cookies();
   if (email) {
     assert.deepEqual(cookies.map(c => c.name), ['newspaper_session']);
@@ -60,8 +61,8 @@ async function signIn(page, data, email, product) {
     const price = await card.locator('.gift-price').innerText();
     assert.match(price, /[1-9][\d\s]*₽/u);
     if (product === 'newspaper') {
-      await expect(card).toContainText(/около 7\s+минут/);
-      await expect(page.locator('#gifts')).not.toContainText(/24\s+час/);
+      await expect(card).toContainText(/в течение 24\s+часов/);
+      await expect(page.locator('#gifts')).not.toContainText(/около 7\s+минут/);
     }
     for (const hash of ['terms', 'delivery', 'refunds']) {
       await expect(page.locator('.fulfillment a[href="/oferta#' + hash + '"]')).toBeVisible();
@@ -72,8 +73,8 @@ async function signIn(page, data, email, product) {
     await catalog.waitForURL(canonical + (book ? '/books' : '/newspaper'));
     await expect(catalog.locator(book ? '#shelf-availability' : '#catalog-availability')).toBeVisible();
     if (!book) {
-      await expect(catalog.locator('#catalog-availability')).toContainText(/около 7\s+минут/);
-      await expect(catalog.locator('#storefront')).not.toContainText(/24\s+час/);
+      await expect(catalog.locator('#catalog-availability')).toContainText(/в течение 24\s+часов/);
+      await expect(catalog.locator('#storefront')).not.toContainText(/около 7\s+минут/);
       await expect(catalog.locator('main .data-links a[href="/oferta#terms"]')).toBeVisible();
     }
     const amount = catalog.locator(book ? '#shelf-price' : '.catalog-price');

@@ -23,6 +23,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADMIN = "owner@example.test"
+ADMIN_ENTRY = "/account/workspace"
 BOOK_JPEG = b"\xff\xd8\xff\xe0\x00\x02\xff\xd9"
 
 
@@ -75,7 +76,10 @@ def login(client, origin, data, email, return_to=None, volume=None):
     if volume:
         return_path += "?volume=" + volume
     assert message["link"].startswith(origin + return_path + "#/login/")
-    assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == {"email": email}
+    expected = {"email": email}
+    if email == ADMIN:
+        expected["adminEntry"] = ADMIN_ENTRY
+    assert api(client, origin, "/api/login/verify", {"challenge": challenge, "code": message["code"]}) == expected
     state = api(client, origin, "/api/legal")
     if not state["accepted"]:
         assert state["receipt"] is None
@@ -229,9 +233,21 @@ def check_admin(origin, data, book_customer, book_id):
     login(customer, origin, data, "newspaper-owner@example.test")
     assert api(administrator, origin, "/api/orders") == {"orders": []}
     for client in (build_opener(), customer, administrator):
-        with client.open(origin + "/admin", timeout=5) as response:
-            page = response.read().decode()
-            assert 'id="use-passkey"' in page and 'id="customers"' not in page
+        session = api(client, origin, "/api/session")
+        for path in ("/admin", "/admin/"):
+            assert api(client, origin, path, status=404) == {"error": "missing"}
+        if client is administrator:
+            assert session["adminEntry"] == ADMIN_ENTRY
+            for path in (ADMIN_ENTRY, ADMIN_ENTRY + "/"):
+                with client.open(origin + path, timeout=5) as response:
+                    page = response.read().decode()
+                    assert 'data-mode="locked"' in page and 'id="customers"' not in page
+        else:
+            assert "adminEntry" not in session
+            for path in (ADMIN_ENTRY, ADMIN_ENTRY + "/"):
+                assert api(client, origin, path, status=404) == {"error": "missing"}
+            for kind in ("authenticate/begin", "authenticate/finish", "register/begin", "register/finish", "logout"):
+                assert api(client, origin, f"/api/admin/{kind}", {}, 404) == {"error": "missing"}
         for kind in ("customers", "customer", "order", "pdf", "brief", "books", "statistics", "book/source", "book/update", "book/pdf", "book/send"):
             assert api(client, origin, f"/api/admin/{kind}", {}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/admin/authenticate/begin", {}, 404) == {"error": "admin_key_missing"}
@@ -239,11 +255,11 @@ def check_admin(origin, data, book_customer, book_id):
     expiry = int(time.time()) + 60
     with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db, db:
         db.execute("INSERT INTO settings VALUES ('admin_setup',?)", (f"{sha256(setup.encode()).hexdigest()}:{expiry}",))
-    assert api(customer, origin, "/api/admin/register/begin", {"setup": setup}, 403) == {"error": "admin_setup"}
+    assert api(customer, origin, "/api/admin/register/begin", {"setup": setup}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/admin/register/begin", {"setup": "b" * 32}, 403) == {"error": "admin_setup"}
     enrollment = api(administrator, origin, "/api/admin/register/begin", {"setup": setup})
     assert enrollment["options"]["authenticatorSelection"]["userVerification"] == "required"
-    assert api(customer, origin, "/api/admin/register/finish", {"flow": enrollment["flow"], "credential": {}}, 403) == {"error": "admin_setup"}
+    assert api(customer, origin, "/api/admin/register/finish", {"flow": enrollment["flow"], "credential": {}}, 404) == {"error": "missing"}
     assert api(administrator, origin, "/api/admin/register/finish", {"flow": enrollment["flow"], "credential": {}}, 400) == {"error": "admin_proof"}
 
     # The data-path checks use an isolated fixture. Browser coverage exercises WebAuthn end to end.
@@ -253,7 +269,8 @@ def check_admin(origin, data, book_customer, book_id):
     customer_token = next(cookie.value for cookie in owner_cookies if cookie.name == "newspaper_session")
     headers = {"Cookie": f"dopustim_admin={token}; newspaper_session={customer_token}"}
     administrator.addheaders = list(headers.items())
-    with administrator.open(origin + "/admin", timeout=5) as response:
+    assert api(administrator, origin, "/admin", status=404) == {"error": "missing"}
+    with administrator.open(origin + ADMIN_ENTRY, timeout=5) as response:
         csp = response.headers["Content-Security-Policy"]
         nonce = csp.split("'nonce-", 1)[1].split("'", 1)[0]
         assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
@@ -345,7 +362,18 @@ def check_admin(origin, data, book_customer, book_id):
         raise AssertionError("Admin data accepted a foreign origin")
     api(administrator, origin, "/api/admin/logout", {})
     assert api(administrator, origin, "/api/admin/customers", {}, 404) == {"error": "missing"}
-    assert api(administrator, origin, "/api/session")["email"] == ADMIN
+    owner = api(administrator, origin, "/api/session")
+    assert owner["email"] == ADMIN and owner["adminEntry"] == ADMIN_ENTRY
+
+    # A full account sign-out must revoke both sessions on the server, even if a
+    # request still carries the former cookie values in its explicit headers.
+    with closing(sqlite3.connect(Path(data, "demo.sqlite3"))) as db, db:
+        db.execute("INSERT INTO admin_sessions VALUES (?,?,?)", (sha256(token.encode()).hexdigest(), ADMIN, int(time.time()) + 60))
+    assert api(administrator, origin, "/api/admin/books", {})["totals"]["sent"] == 1
+    api(administrator, origin, "/api/logout", {})
+    assert api(administrator, origin, "/api/session")["email"] is None
+    assert api(administrator, origin, ADMIN_ENTRY, status=404) == {"error": "missing"}
+    assert api(administrator, origin, "/api/admin/books", {}, 404) == {"error": "missing"}
 
     return snapshot, delivered, pdf, customer
 
@@ -497,7 +525,7 @@ def check_view_access():
         thread = Thread(target=site.serve_forever)
         thread.start()
         try:
-            for path in ("/", "/account", "/admin", "/books", "/newspaper", "/privacy", "/cookies"):
+            for path in ("/", "/account", "/admin", ADMIN_ENTRY, "/books", "/newspaper", "/privacy", "/cookies"):
                 headers, gate = request(path, 200)
                 assert 'type="password"' in gate and 'Set-Cookie' not in headers
                 assert 'NOTICE_STATE' not in gate and '12 часов' in gate and app['ACCESS_COOKIE'] in gate

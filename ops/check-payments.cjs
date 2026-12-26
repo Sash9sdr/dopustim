@@ -244,7 +244,7 @@ async function run(browser,origin,data,book){
     assert.equal(Object.hasOwn(brief.input.answers,'crossword'),false);
     if(simulated) assert.equal(brief.pairs[0].answer,'Ёлка');
     assert.equal(brief.photos.length,originals.length);
-    await page.goto(origin+'/admin');
+    await page.goto(origin+'/account/workspace');
     await page.locator('#stats-newspapers h3').waitFor();
     await page.locator('#nav-papers').click();
     await page.locator('#paper-query').fill('nobody@example.test');
@@ -395,7 +395,7 @@ async function run(browser,origin,data,book){
       const editor=await ctx.newPage();
       await editor.setContent('<h1>Подарочная книга</h1><p>Проверка локальной выдачи</p>');
       const pdf=await editor.pdf({format:'A5'});
-      await editor.goto(origin+'/admin');
+      await editor.goto(origin+'/account/workspace');
       await editor.locator('#work-list .row').filter({hasText:email}).click();
       await editor.locator('#book-id').filter({hasText:id}).waitFor();
       const answers=await editor.locator('#answers').innerText();
@@ -429,7 +429,7 @@ async function run(browser,origin,data,book){
       }
     }
   }
-  await page.goto(origin+'/admin');
+  await page.goto(origin+'/account/workspace');
   await page.locator('#sales summary').click();
   await page.locator('#sales-list button').first().waitFor();
   await audit(page,'#sales','admin-'+(book?'book':'gift'));

@@ -149,7 +149,7 @@ with db:
     await api(endpoint,{id},404);
     await ctx.addCookies([{name:'dopustim_admin',value:'x'.repeat(43),url:origin}]);
     async function openRecord(){
-      await page.goto(origin+'/admin');
+      await page.goto(origin+'/account/workspace');
       await sel('main:not([aria-busy]) #stats-products h3').first().waitFor();
       await sel('#nav-papers').click();
       await sel('main:not([aria-busy]) #paper-done').click();

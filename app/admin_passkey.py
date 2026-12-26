@@ -74,8 +74,9 @@ class AdminPasskeys:
         return verified_email == self.email and not self.has_key(db) and self.setup_record(db) is not None
 
     @staticmethod
-    def setup_record(db):
-        record = db.execute("SELECT value FROM settings WHERE name='admin_setup'").fetchone()
+    def setup_record(db, *, recovery=False):
+        name = "admin_recovery" if recovery else "admin_setup"
+        record = db.execute("SELECT value FROM settings WHERE name=?", (name,)).fetchone()
         if not record:
             return None
         saved_hash, _, expires = record[0].partition(":")
@@ -84,6 +85,8 @@ class AdminPasskeys:
         return None
 
     def begin(self, db, requested, body, session, verified_email, customer_session, client_ip):
+        if verified_email != self.email or not customer_session:
+            raise PasskeyError(404, "missing")
         now = int(time.time())
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -101,26 +104,29 @@ class AdminPasskeys:
                                          (client,)).fetchone()[0]
                 if outstanding >= AUTH_CHALLENGES_PER_CLIENT:
                     raise PasskeyError(429, "admin_attempts")
-                binding = ""
+                binding = customer_session
                 options = self.library.generate_authentication_options(
                     rp_id=self.rp_id, challenge=challenge, timeout=120_000,
                     allow_credentials=credentials, user_verification=verification,
                 )
             else:
+                if len(credentials) >= 8:
+                    raise PasskeyError(409, "admin_key_limit")
                 if self.is_active(db, session):
                     if not self.is_active(db, session, fresh=True):
                         raise PasskeyError(403, "admin_reauthenticate")
                     action, binding = "add", session
-                    if len(credentials) >= 8:
-                        raise PasskeyError(409, "admin_key_limit")
                 else:
                     secret = body.get("setup")
-                    saved_hash = self.setup_record(db)
-                    if (verified_email != self.email or credentials or not isinstance(secret, str)
+                    # An operator-issued, expiring recovery code may add a new
+                    # device, never replace an existing key or grant a session alone.
+                    saved_hash = self.setup_record(db, recovery=bool(credentials))
+                    if (not isinstance(secret, str)
                             or not SETUP.fullmatch(secret) or not saved_hash
                             or not hmac.compare_digest(digest(secret), saved_hash)):
                         raise PasskeyError(403, "admin_setup")
-                    action, binding = "first", customer_session + ":" + saved_hash
+                    action = "recover" if credentials else "first"
+                    binding = customer_session + ":" + saved_hash
                 requested = action
                 options = self.library.generate_registration_options(
                     rp_id=self.rp_id, rp_name="Допустим, — админка", user_id=self.user_id,
@@ -155,8 +161,10 @@ class AdminPasskeys:
             ).fetchone()
         if not record or (record["action"] == "authenticate") != (requested == "authenticate"):
             raise PasskeyError(400, "admin_proof")
-        if record["action"] == "first" and verified_email != self.email:
-            raise PasskeyError(403, "admin_setup")
+        if verified_email != self.email or not customer_session:
+            raise PasskeyError(404, "missing")
+        if requested == "authenticate" and record["binding"] != customer_session:
+            raise PasskeyError(400, "admin_proof")
         if record["action"] == "add" and (record["binding"] != session or not self.is_active(db, session)):
             raise PasskeyError(403, "admin_setup")
 
@@ -181,20 +189,24 @@ class AdminPasskeys:
                     db.execute("UPDATE admin_passkeys SET sign_count=? WHERE email=? AND credential=?",
                                (result.new_sign_count, self.email, key_id))
                 else:
-                    if record["action"] == "first":
-                        saved_hash = self.setup_record(db)
-                        if self.has_key(db) or not saved_hash or record["binding"] != customer_session + ":" + saved_hash:
+                    if record["action"] in ("first", "recover"):
+                        recovery = record["action"] == "recover"
+                        saved_hash = self.setup_record(db, recovery=recovery)
+                        if (self.has_key(db) != recovery or not saved_hash or
+                                record["binding"] != customer_session + ":" + saved_hash):
                             raise PasskeyError(403, "admin_setup")
                     if record["action"] == "add" and not self.is_active(db, session):
                         raise PasskeyError(403, "admin_setup")
+                    if db.execute("SELECT COUNT(*) FROM admin_passkeys WHERE email=?", (self.email,)).fetchone()[0] >= 8:
+                        raise PasskeyError(409, "admin_key_limit")
                     result = self.library.verify_registration_response(credential=credential, **context)
                     inserted = db.execute("INSERT OR IGNORE INTO admin_passkeys VALUES (?,?,?,?,?)",
                                           (self.email, result.credential_id, result.credential_public_key,
                                            result.sign_count, int(time.time())))
                     if inserted.rowcount != 1:
                         raise PasskeyError(409, "admin_proof")
-                    if record["action"] == "first":
-                        db.execute("DELETE FROM settings WHERE name='admin_setup'")
+                    if record["action"] in ("first", "recover"):
+                        db.execute("DELETE FROM settings WHERE name IN ('admin_setup','admin_recovery')")
                     else:
                         return None
             except self.invalid_proof:

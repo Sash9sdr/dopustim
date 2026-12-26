@@ -77,7 +77,7 @@ const out=resolve('.local-data/responsive-audit/owned-gifts',before?'before':'af
     await post(visitor,'admin/brief',book,404);
     await operator.addCookies([{name:'dopustim_admin',value:'x'.repeat(43),url:origin}]);
     const admin=await operator.newPage();
-    await admin.goto(origin+'/admin');
+    await admin.goto(origin+'/account/workspace');
     await admin.locator('#work-list .row').filter({hasText:email}).click();
     await admin.locator('#book-id').filter({hasText:id}).waitFor();
     await admin.locator('#book-jumps [data-jump="book-update"]').click();

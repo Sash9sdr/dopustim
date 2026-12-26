@@ -73,7 +73,8 @@ async function mailCode(data, email) {
 
 async function checkSession(page, origin, email) {
   const state = await (await page.request.get(origin + '/api/session')).json();
-  assert.deepEqual(state, {email, demo:false, registration:true, ...(client ? {intake:true} : {})});
+  assert.deepEqual(state, {email, demo:false, registration:true, ...(client ? {intake:true} : {}),
+    ...(email === adminEmail ? {adminEntry:'/account/workspace'} : {})});
   const cookies = await page.context().cookies();
   assert.deepEqual(cookies.map(c => c.name), ['newspaper_session']);
   assert.ok(cookies[0].secure && cookies[0].httpOnly && cookies[0].sameSite === 'Lax');
@@ -144,7 +145,11 @@ async function enrollAdmin(admin, origin, data, database = 'site.sqlite3') {
     '               ("admin_setup", sys.argv[2] + ":" + str(int(time.time()) + 600)))'
   ].join('\n'), join(data, database), digest]);
 
-  await admin.goto(origin + '/admin');
+  const entry = admin.getByRole('link',{name:'Управление заказами',exact:true});
+  await entry.waitFor();
+  assert.equal(await entry.getAttribute('href'), '/account/workspace');
+  await entry.click();
+  await admin.waitForURL(origin + '/account/workspace');
   const cdp = await admin.context().newCDPSession(admin);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {
