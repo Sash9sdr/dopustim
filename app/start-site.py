@@ -198,6 +198,8 @@ BOOK_SOURCE_LIMIT = 5 * 1024 * 1024
 BOOK_SOURCE_COUNT = 5
 BOOK_PDF_LIMIT = 32 * 1024 * 1024
 BOOK_PAGES_LIMIT = 60 * 1024 * 1024
+PREVIEW_TEXT_LIMIT = 3 * 1024 * 1024
+PREVIEW_LIFETIME = 24 * 60 * 60
 BOOK_PAGE_COUNT = 400
 BOOK_SOURCE_TYPES = {
     "image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n", "application/pdf": b"%PDF-",
@@ -615,6 +617,47 @@ def full_page(template, body_marker):
     return b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>"
 
 
+def chapter_heading(prose):
+    """Short headings from the printed page only. Never expose PDF metadata."""
+    for line in prose.splitlines()[:4]:
+        line = line.strip()
+        if 1 <= len(line) <= 115 and re.match(
+            r"^(?:(?:глава|часть|книга|раздел)\s+\w+|пролог|эпилог|послесловие|предисловие|введение|оглавление)\b",
+            line, re.I,
+        ) and not re.search(r"\.{3,}|…+\s*\d+$", line):
+            return line
+    return ""
+
+
+def preview_matches(db, query):
+    """Stream through the bounded text layer, returning just one short excerpt per page."""
+    def fold(s):
+        return " ".join(s.lower().replace("ё", "е").split())
+    term = fold(query)
+    if not 2 <= len(term) <= 80:
+        raise RequestError(400, "book_search")
+    results = []
+    for pos, prose in db.execute("SELECT position,prose FROM page WHERE prose IS NOT NULL ORDER BY position"):
+        text = " ".join(prose.split())
+        at = fold(text).find(term)
+        if at != -1:
+            left, right = max(0, at-45), at + len(term) + 60
+            results.append([pos, ("…" if left else "") + text[left:right] + ("…" if right < len(text) else "")])
+    return results
+
+
+@cache
+def library_covers():
+    # Keep one source of artwork: the volume buttons of the existing storefront.
+    shelf, _ = extract_template(SITE.read_bytes(), b"bookshelf-template")
+    covers = {}
+    for key, inner in re.findall(rb'<button[^>]+class="volume"[^>]+data-key="([a-z-]+)"[^>]*>(.*?)</button>', shelf, re.S):
+        image = re.search(rb'<img[^>]+class="cover-image"[^>]+src="(/assets/storefront/[a-f0-9]{64}\.webp)"', inner)
+        if image:
+            covers[key.decode()] = image[1].decode()
+    return covers
+
+
 SITE_ICON = "/assets/storefront/76c837191b3f443dce5420ce4a5e783eeecf1ed4ffb3a041b920e8a81535b5ef.png"
 BRAND_IMAGE = "/assets/storefront/be92902f1b1ee6ec67072531466a287d8a1fd88b053ad2db0af9b723ab872765.webp"
 COVERS = {
@@ -889,6 +932,7 @@ def site_templates(selling=False, *, creative=False):
     customer = customer.replace(marker, marker + draft_tools)
     _, page = extract_template(page, b"gift-reader-template")
     _, page = extract_template(page, b"book-reader-template")
+    _, page = extract_template(page, b"book-preview-template")
     admin, page = extract_template(page, b"private-admin-template")
     admin_login, page = extract_template(page, b"admin-login-template")
     passkey_client, page = extract_template(page, b"admin-passkey-client")
@@ -1405,6 +1449,7 @@ class SiteServer(ThreadingHTTPServer):
                                 "preview.sqlite3" if self.preview_host else "site.sqlite3")
         if client_site and os.getenv("DOPUSTIM_PAYMENT_MODE") == "test":
             self.database = data / "payments-test.sqlite3"
+        self.preview_file = self.database.with_suffix(".reader-test.sqlite3")
         self.inbox = data / "demo-mail"
         if demo:
             self.inbox.mkdir(parents=True, exist_ok=True)
@@ -1497,6 +1542,13 @@ class SiteServer(ThreadingHTTPServer):
             return
         self.cleanup_at = time.monotonic() + 60
         now = int(time.time())
+        if self.preview_file.is_file():
+            try:
+                with closing(self.preview_db()) as preview, preview:
+                    preview.execute("DELETE FROM preview WHERE expires<=?", (now,))
+            except sqlite3.Error:
+                # The read API independently refuses every expired token.
+                print("Reader preview cleanup unavailable", file=sys.stderr, flush=True)
         try:
             with closing(self.connect()) as db, db:
                 # Age out stale sessions even if nobody signs in. Keep deletion
@@ -1573,6 +1625,36 @@ class SiteServer(ThreadingHTTPServer):
         db.execute("PRAGMA foreign_keys=ON")
         db.row_factory = sqlite3.Row
         return db
+
+    def preview_db(self, *, create=False):
+        # Keep the rehearsal out of the customer database and order backups.
+        db = sqlite3.connect(self.preview_file, timeout=3)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")
+            if create:
+                db.executescript("""
+                    PRAGMA auto_vacuum=FULL;
+                    CREATE TABLE IF NOT EXISTS preview (
+                        slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL, volume TEXT NOT NULL,
+                        expires INTEGER NOT NULL, pages INTEGER NOT NULL, readable INTEGER NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS page (
+                        position INTEGER PRIMARY KEY, jpeg BLOB NOT NULL, prose TEXT, heading TEXT,
+                        slot INTEGER NOT NULL DEFAULT 1 REFERENCES preview(slot) ON DELETE CASCADE
+                    );
+                """)
+            return db
+        except Exception:
+            db.close()
+            raise
+
+    def preview_token(self, identifier):
+        # Reopen the link after refresh, without persisting the access token.
+        value = self.proof("book-preview-v1", identifier)
+        return base64.urlsafe_b64encode(bytes.fromhex(value)).decode().rstrip("=")
+
 
     def proof(self, challenge, code):
         return hmac.new(self.login_key, f"{challenge}:{code}".encode(), sha256).hexdigest()
@@ -2464,6 +2546,9 @@ class Handler(BaseHTTPRequestHandler):
         pdf = self.rfile.read(pdf_size)
         if len(pdf) != pdf_size or not re.match(rb"%PDF-[12]\.\d", pdf) or not pdf.rstrip().endswith(b"%%EOF"):
             raise RequestError(400, "book_pdf")
+        return manifest, pdf, self.book_page_images(sizes)
+
+    def book_page_images(self, sizes):
         pages = []
         for n in sizes:
             jpeg = self.rfile.read(n)
@@ -2474,7 +2559,127 @@ class Handler(BaseHTTPRequestHandler):
                     or b"\xff\xda" not in jpeg):
                 raise RequestError(400, "book_pages")
             pages.append(jpeg)
-        return manifest, pdf, pages
+        return pages
+
+    def preview_upload(self):
+        # Original PDFs, filenames and customer identifiers are never part of a preview.
+        length = self.headers.get("Content-Length", "")
+        if (not length.isdecimal() or len(length) > 9
+                or not 4 < int(length) <= BOOK_PAGES_LIMIT + PREVIEW_TEXT_LIMIT + 8196):
+            raise RequestError(413, "book_pages")
+        size = int.from_bytes(self.rfile.read(4), "big")
+        if not 0 < size <= min(8192, int(length) - 4):
+            raise RequestError(400, "book_pages")
+        try:
+            meta = json.loads(self.rfile.read(size).decode("utf-8"))
+        except (ValueError, UnicodeError, RecursionError):
+            raise RequestError(400, "book_pages") from None
+        if not isinstance(meta, dict) or set(meta) != {"volume", "previous", "sizes", "textBytes"}:
+            raise RequestError(400, "book_pages")
+        volume, previous, sizes, length_text = (meta[k] for k in ("volume", "previous", "sizes", "textBytes"))
+        if (not isinstance(volume, str) or volume not in BOOK_VOLUMES
+                or not isinstance(previous, str) or (previous and not KEY.fullmatch(previous))
+                or not isinstance(sizes, list) or not 1 <= len(sizes) <= BOOK_PAGE_COUNT
+                or not all(type(n) is int and 0 < n <= 2*1024*1024 for n in sizes)
+                or type(length_text) is not int or not 0 <= length_text <= PREVIEW_TEXT_LIMIT
+                or sum(sizes) > BOOK_PAGES_LIMIT or 4 + size + sum(sizes) + length_text != int(length)):
+            raise RequestError(400, "book_pages")
+        images = self.book_page_images(sizes)
+        texts = [""] * len(images)
+        if length_text:
+            try:
+                raw = self.rfile.read(length_text)
+                texts = json.loads(raw.decode("utf-8"))
+                if (len(raw) != length_text or not isinstance(texts, list) or len(texts) != len(images)
+                        or any(not isinstance(s, str) or "\0" in s or len(s.encode()) > 32768 for s in texts)):
+                    raise ValueError
+            except (ValueError, UnicodeError, RecursionError):
+                raise RequestError(400, "book_pages") from None
+        with closing(self.server.preview_db(create=True)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            old = db.execute("SELECT id FROM preview WHERE expires>?", (now,)).fetchone()
+            # A second tab with an outdated version cannot replace a newer test.
+            if old and old["id"] != previous:
+                raise RequestError(409, "preview_stale")
+            if shutil.disk_usage(self.server.preview_file.parent).free < FREE_STORAGE_RESERVE + 2 * int(length):
+                raise RequestError(507, "storage")
+            db.execute("DELETE FROM preview")
+            db.execute("INSERT INTO preview VALUES (1,?,?,?,?,?)",
+                       (secrets.token_urlsafe(16), volume, now + PREVIEW_LIFETIME, len(images),
+                        sum(bool(s.strip()) for s in texts)))
+            db.executemany("INSERT INTO page(position,jpeg,prose,heading) VALUES(?,?,?,?)",
+                           ((i, jpeg, s if s.strip() else None, chapter_heading(s))
+                            for i, (jpeg, s) in enumerate(zip(images, texts), 1)))
+            return db.execute("SELECT * FROM preview").fetchone()
+
+    def admin_preview(self):
+        row = None
+        if self.headers.get_content_type() == "application/octet-stream":
+            with self.upload_slot():
+                row = self.preview_upload()
+        else:
+            body = self.body()
+            remove = set(body) == {"remove"} and isinstance(body["remove"], str) and KEY.fullmatch(body["remove"])
+            if not remove and body != {"action": "status"}:
+                raise RequestError(400, "admin_query")
+            if self.server.preview_file.is_file():
+                with closing(self.server.preview_db()) as db, db:
+                    if remove and not db.execute("DELETE FROM preview WHERE id=?", (body["remove"],)).rowcount:
+                        raise RequestError(409, "preview_stale")
+                    row = db.execute("SELECT * FROM preview WHERE expires>?", (int(time.time()),)).fetchone()
+        active = None
+        if row:
+            token = self.server.preview_token(row["id"])
+            active = dict(id=row["id"], volume=row["volume"], pages=row["pages"], readable=row["readable"],
+                          expires=row["expires"], remaining=max(0, row["expires"] - int(time.time())),
+                          url=f"{self.server.origin}/book-preview#{token}")
+        self.send_json({"active": active, "volumes": [
+            dict(key=k, title=v[0], cover=library_covers()[k]) for k, v in BOOK_VOLUMES.items()
+        ]})
+
+    def read_preview(self):
+        if self.headers.get("Origin") != self.server.origin:
+            raise RequestError(403, "origin")
+        body = self.body()
+        token = body.get("token")
+        if not isinstance(token, str) or not TOKEN.fullmatch(token) or not self.server.preview_file.is_file():
+            raise RequestError(404, "missing")
+        # No fallback to a paid gift. Each request authorizes its own short read transaction.
+        with closing(self.server.preview_db()) as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT * FROM preview WHERE expires>?", (int(time.time()),)).fetchone()
+            if not row or not hmac.compare_digest(token, self.server.preview_token(row["id"])):
+                raise RequestError(404, "missing")
+            if set(body) == {"token", "view"} and body["view"] == "shelf":
+                volume = row["volume"]
+                index = db.execute("SELECT position,heading FROM page WHERE prose IS NOT NULL ORDER BY position").fetchall()
+                result = dict(count=row["pages"], revision=1, title=BOOK_VOLUMES[volume][0],
+                              volume=list(BOOK_VOLUMES).index(volume)+1, cover=library_covers()[volume],
+                              textPages=[p for p, _ in index], chapters=[[p, h] for p, h in index if h],
+                              remaining=row["expires"] - int(time.time()))
+            elif type(body.get("revision")) is not int or body["revision"] != 1:
+                raise RequestError(400, "book_pages")
+            elif set(body) == {"token","revision","search"} and isinstance(body["search"], str):
+                result = {"matches": preview_matches(db, body["search"])}
+            else:
+                pos = body.get("page")
+                if type(pos) is not int or not 1 <= pos <= row["pages"]:
+                    raise RequestError(400, "book_pages")
+                if set(body) == {"token","page","revision","view"} and body["view"] == "text":
+                    text = db.execute("SELECT prose,heading FROM page WHERE position=? AND prose IS NOT NULL",
+                                      (pos,)).fetchone()
+                    if not text:
+                        raise RequestError(404, "missing")
+                    result = dict(text)
+                elif set(body) == {"token","page","revision"}:
+                    result = db.execute("SELECT jpeg FROM page WHERE position=?", (pos,)).fetchone()[0]
+                else:
+                    raise RequestError(400, "book_pages")
+        if isinstance(result, bytes):
+            self.reply(200, result, "image/jpeg", headers=(("X-Robots-Tag", "noindex, noarchive"),))
+        else:
+            self.send_json(result)
 
     def change_book_link(self, db, email, identifier, body):
         action, version = body.get("action"), body.get("version")
@@ -2698,8 +2903,9 @@ class Handler(BaseHTTPRequestHandler):
             markup = site_templates()[3 if active else 4].replace(b"ADMIN_NONCE", nonce.encode())
             # Admin CSP allows inline images only. Keep the local storefront logo.
             markup = markup.replace(b"ADMIN_WORDMARK", administrator_wordmark())
-            if active and self.server.payments:
+            if active:
                 csp = csp.replace("script-src ", "script-src 'strict-dynamic' ") + "; worker-src 'self'; font-src blob: data:"
+            if active and self.server.payments:
                 markup = markup.replace(b'id="sales" hidden', b'id="sales"')
                 markup = markup.replace(b'id="nav-papers" hidden', b'id="nav-papers"')
             if not active:
@@ -2755,6 +2961,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
+        if (method, path) == ("POST", "/api/admin/book/preview"):
+            self.admin_preview()
+            return
         if self.server.payments and method == "POST" and path in (
                 "/api/admin/newspaper/publish", "/api/admin/newspaper/correct"):
             with self.upload_slot():
@@ -3135,14 +3344,20 @@ class Handler(BaseHTTPRequestHandler):
                  "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
             ))
             return
-        if method == "GET" and path == "/book-gift":
+        if method == "GET" and path in ("/book-gift", "/book-preview"):
             nonce = secrets.token_urlsafe(24)
-            markup = extract_template(SITE.read_bytes(), b"book-reader-template")[0]
+            preview = path == "/book-preview"
+            template = b"book-preview-template" if preview else b"book-reader-template"
+            markup = extract_template(SITE.read_bytes(), template)[0]
+            resources = "img-src 'self' blob: data:; font-src 'self'" if preview else "img-src blob: data:"
             markup = markup.replace(b"BOOK_WORDMARK", administrator_wordmark())
             self.reply(200, full_page(markup, b"<!-- book-reader-body -->").replace(b"BOOK_NONCE", nonce.encode()),
                        "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow, noarchive"),
                        ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
-                        f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob: data:; connect-src 'self'")))
+                        f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; {resources}; connect-src 'self'")))
+            return
+        if method == "POST" and path == "/api/book-preview":
+            self.read_preview()
             return
         if method == "POST" and path == "/api/book-gift":
             self.book_reader()
