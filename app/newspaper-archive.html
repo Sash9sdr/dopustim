@@ -835,6 +835,227 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
   #saveNote{margin-bottom:2px}
   #pinsPane p.fine{margin-top:5px}
 }
+/* A wax-sealed letter. The two flaps share the same hinge during the flight. */
+@font-face{font-family:OwlDisplay;src:url('/assets/storefront/9272030f67af39837dfd22b67679bdc730e7c662a13288d2323318accc9ddb34.ttf') format('truetype');font-display:swap}
+@font-face{font-family:OwlSerif;src:url('/assets/storefront/6537ec649ed2c1eb5bca3d86720e75a3c3a60e66be99b12d89224921c933ef31.woff2') format('woff2');font-weight:600;font-display:swap;unicode-range:U+0400-045F,U+2116}
+@font-face{font-family:OwlItalic;src:url('/assets/storefront/322c088f3a02a8d2147d7e4b8b9c6c22c2f732af653832428dbc681d4c61b387.woff2') format('woff2');font-style:italic;font-weight:600;font-display:swap;unicode-range:U+0400-045F,U+2116}
+#owl-post,#mail{--vellum:url("/assets/storefront/3ffbabbf8f0daed1e525df463f63630f27bf647c831fc93b9ef9743a4f3b782b.webp");--ruby:url("/assets/storefront/fb76b650fecdcc498ff09970335412e9922456c639ae77bce10613627b2a1b0c.webp");--pen:#213c31;--brass:#936226}
+#owl-post{position:absolute;left:calc(max(0px,(100vw - 202dvh)*.5) + max(var(--side),4.3vmin));
+  top:max(calc(var(--top) + 10px),6.2dvh);z-index:2;display:none;flex-direction:column;gap:11px;width:clamp(112px,17vmin,176px);
+  color:#ffe7b0;border-radius:6px;isolation:isolate;outline-offset:3px}
+#library[data-view=spine]:not(.picked,.busy,.unfold,.reading-mail) #owl-post{display:flex}
+#owl-post:before{content:"";position:absolute;inset:-25% -23% -24%;z-index:-1;background:radial-gradient(ellipse at 50% 63%,#190805c4,transparent 71%)}
+.owl-float{display:block;width:79%;position:relative;perspective:500px;transform:rotate(-9deg);animation:owl-bob 4.8s ease-in-out infinite;
+  filter:drop-shadow(0 6px 6px #170805d6) drop-shadow(0 0 11px #efa83a91)}
+.owl-float:before{content:"";position:absolute;inset:-52% -43%;background:radial-gradient(ellipse,#ffe9a488 18%,#fcad3730 46%,transparent 70%);z-index:-1}
+.owl-float i{display:block;width:13%;aspect-ratio:1;position:absolute;left:-13%;top:40%;animation:post-glint 3.3s ease-in-out infinite;transform:rotate(7deg);
+  background:linear-gradient(130deg,#d69744,#fffcea 50%,#ffa640);clip-path:polygon(51% 0,58% 40%,100% 50%,59% 59%,51% 100%,41% 60%,0 50%,41% 40%)}
+.owl-float i:nth-last-child(2){left:92%;top:-23%;width:18%;animation-delay:-.76s}
+.owl-float i:last-child{left:105%;top:52%;width:10%;animation-delay:-1.6s}
+.owl-text{font:600 clamp(17px,2.4vmin,24px)/1.07 OwlSerif,Georgia,serif;text-shadow:0 2px 3px #100504,0 0 8px #150404,0 0 15px #1c0600;color:#ffedc3}
+.owl-text strong{display:block;font:inherit;color:#ffd483;font-size:1.12em;letter-spacing:.025em}
+@keyframes owl-bob{0%,100%{transform:translateY(-3%) rotateZ(-9deg) rotateY(5deg)}46%{transform:translateY(6%) rotateZ(-4deg) rotateY(-7deg)}75%{transform:translateY(2%) rotateZ(-7deg) rotateY(0)}}
+@keyframes post-glint{0%,100%{opacity:.35;transform:scale(.62)}44%{opacity:1;transform:scale(1.05) rotate(25deg)}}
+.missive{display:block;width:100%;aspect-ratio:1.56;position:relative;border-radius:1.8%/2.5%;perspective:1100px;
+  box-shadow:inset 0 0 0 1px #ffda92,0 1px 1px #512e17,0 2px 1px #ac7a3f,1px 6px 9px #0f050325;transform:translateZ(0)}
+.missive span{position:absolute;inset:0;display:block;border-radius:inherit}
+.env-back,.env-side,.env-pocket,.env-flap{background-color:#fae3b4;background-size:cover;background-blend-mode:multiply;
+  box-shadow:inset 0 0 2px #694021,inset 0 0 10px #a559244f}
+.env-back{background-image:linear-gradient(#8d5b31,#a9794a 30%,#e0bc79),var(--vellum)}
+.env-folds:after{content:"";position:absolute;inset:0;
+ background:radial-gradient(closest-side,#ae752f 43%,#8d551d 54%,transparent 62%) 8% 87%/2.5% 4% no-repeat,radial-gradient(closest-side,#ae752f 43%,#8d551d 54%,transparent 62%) 92% 87%/2.5% 4% no-repeat}
+.env-folds{filter:drop-shadow(0 -1px 2px #71411d72)}
+.env-side{clip-path:polygon(0 0,50% 57%,100% 0,100% 100%,0 100%);background-image:linear-gradient(120deg,#efd2a4,#c59256 52%,#fff5cd),var(--vellum)}
+.env-side:after{content:"";position:absolute;inset:0;background:#754a25;opacity:.44;clip-path:polygon(0 94%,50% 31%,100% 94%,100% 100%,0 100%)}
+.env-pocket{clip-path:polygon(0 98%,46% 41%,50% 39%,54% 41%,100% 98%,100% 100%,0 100%);
+  background-image:linear-gradient(0deg,#ebbe7c,#ffffeb 43%,#c1975a),var(--vellum)}
+.env-lid{transform-origin:50% 0;transform-style:preserve-3d}
+.missive .env-flap{height:61%;clip-path:polygon(0 0,100% 0,99.8% 4%,53% 96%,50% 98%,47% 96%,.2% 4%);
+  background-image:linear-gradient(173deg,#ebca92,#fffcee 30%,#ffedbc 70%,#dbac62),var(--vellum)}
+.env-flap:before,.env-pocket:after,.env-pocket:before{content:"";position:absolute;inset:3% 2%;
+  clip-path:polygon(0 0,100% 0,50% 97%);border-top:1px solid #d59d57}
+.env-flap:before{background:linear-gradient(37deg,transparent 29%,#ae743fb0 29.5%,transparent 30%),linear-gradient(-37deg,transparent 29%,#ae743fb0 29.5%,transparent 30%)}
+.env-pocket:before,.env-pocket:after{clip-path:none;inset:7% 4%;border:1px solid #8e55218f}
+.env-pocket:after{inset:8.5% 5%;border-color:#9c652760}
+.missive .env-seal{width:24%;height:auto;inset:54% auto auto 50%;aspect-ratio:1;transform:translate(-50%,-50%) translateZ(2px);background:var(--ruby) center/contain no-repeat;filter:drop-shadow(1px 2px 2px #3a1303cc)}
+@media(hover:hover){
+ #owl-post .missive{transition:transform .35s ease}
+ #owl-post:hover .missive{transform:scale(1.09) rotateZ(5deg)}
+ #owl-post:hover strong{color:#fff3dd}
+}
+@media(max-width:767px){
+ #owl-post{left:max(var(--side),3.7vw);top:max(calc(var(--top) + 24px),11.7dvh);width:clamp(100px,28vw,140px)}
+ .owl-text{font-size:clamp(17px,4.6vw,22px)}
+}
+@media(max-height:540px){
+ #owl-post{top:max(var(--top),5dvh);left:calc(max(0px,(100vw - 202dvh)*.5) + var(--side));width:94px;gap:7px}
+ .owl-float{width:67%}
+ .owl-text{font-size:16px}
+}
+@media(max-width:359px){
+ #owl-post{width:91px}
+ .owl-text{font-size:16px}
+}
+@media(max-height:359px){#owl-post{top:calc(var(--top) + 8px)}.owl-float{width:59%}}
+#mail{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;isolation:isolate;
+ color:#382411;background:none;overflow:hidden;--sheet-w:min(640px,100% - var(--side)*2 - 4px);--post-type:Georgia,"Times New Roman",serif}
+#mail::backdrop{background:transparent}
+#mail-night{position:absolute;inset:0;background:radial-gradient(ellipse at 48% 49%,#3f210270,#080608b5 65%,#040508d1)}
+#library.reading-mail #crest{opacity:0;transition:opacity .42s}
+#mail-pocket .missive{box-shadow:none}
+#mail-flight,#mail-pocket{position:absolute;left:50%;top:52%;margin:0;translate:-50% -50%;width:min(78vw,440px,69dvh);perspective:1100px;
+ pointer-events:none;filter:drop-shadow(0 22px 26px #0e0706a6)}
+#mail .env-side,#mail .env-flap,#mail .env-pocket{box-shadow:inset 0 0 8px #69320e9c,inset 0 0 30px #98532047}
+#mail-flight .env-lid:before{content:"";position:absolute;inset:0 0 36%;clip-path:polygon(0 0,100% 0,50% 100%);background:linear-gradient(to bottom,#39211370,#793d0f94)}
+#mail-flight .env-flap:after{content:"";position:absolute;inset:6% 6%;border-top:1px solid #97582287}
+#mail-flight .env-seal{width:22%;filter:drop-shadow(2px 6px 5px #421804a6)}
+.seal-dust{position:absolute;top:54%;left:50%;width:0;height:0}
+.seal-dust i{position:absolute;width:3px;height:3px;background:#ffe8a6;box-shadow:0 0 5px 1px #ffae00;border-radius:50%}
+.seal-dust:after{content:"";position:absolute;left:-88px;top:-88px;width:176px;height:176px;background:radial-gradient(closest-side,#ffc978ad,#ffb53330 48%,transparent)}
+#post-close{position:absolute;right:max(var(--side),calc((100vw - 640px)/2 - 64px));top:max(var(--top),2.3dvh);
+  color:#ffedc4;box-shadow:0 3px 14px #15060440,inset 0 0 0 1px #e6bc7e85;background:#24130ce8}
+#post-close svg{width:20px;height:20px}
+#post-scroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;align-items:center;
+  padding:max(calc(var(--top) + 10px),4.4dvh) 0 max(calc(var(--bottom) + 9px),4.4dvh);outline:none;overflow-anchor:none;scrollbar-width:thin;scrollbar-color:#b8834c70 transparent}
+#parchment{--px:clamp(28px,6.2vw,62px);--py:clamp(28px,4.4vh,46px);position:relative;isolation:isolate;flex-shrink:0;
+  width:var(--sheet-w);margin:auto 0;padding:var(--py) var(--px) calc(var(--py)*.83);font:clamp(18px,2.1vh,21px)/1.44 var(--post-type);
+  border-radius:3px 6px 3px 2px/5px 3px 6px 4px;box-shadow:0 14px 74px #000a,0 4px 14px #130a03c7,inset 0 0 2px 1px #895529,inset 0 0 8px #985a1da3,inset 0 0 40px #ac641b54;
+  background-color:#f1ddba;background-image:radial-gradient(ellipse at 50% 42%,#fffff464 10%,#feeec82e 60%,#ae662639 95%),
+   linear-gradient(108deg,#975b301c,transparent 11%,#fff5cd33 68%,#97460920),var(--vellum);
+  background-size:100% 100%,100% 100%,100% auto;overflow-wrap:anywhere;transform-origin:50% 0}
+#parchment:before,#parchment:after{content:"";position:absolute;pointer-events:none;z-index:-1;inset:12px;border:1px solid #9a6b338f}
+#parchment:after{inset:15px;border-color:#95632d44}
+.parchment-crease{position:absolute;z-index:-1;pointer-events:none;inset:0;
+ background:linear-gradient(to bottom,transparent 30%,#8d49140c 34.55%,#fff9d04f 34.67%,transparent 35.1%,transparent 65.2%,#8e52181c 68%,#fffed856 68.2%,transparent 69%),
+ linear-gradient(89deg,transparent 48%,#bd8e5009 50%,transparent 51%)}
+.post-heading{color:var(--pen);text-align:center}
+.post-castle{display:block;width:min(78%,306px);height:auto;margin:-6px auto 0;mix-blend-mode:multiply}
+#school-name{font:400 clamp(45px,7dvh,68px)/1.04 OwlDisplay,OwlSerif,Georgia,serif;letter-spacing:.025em;margin:-.02em auto 0;color:#163f34}
+.post-heading p{margin:.46em 0 0;font:600 clamp(13px,1.65dvh,16px)/1.23 OwlSerif,var(--post-type);letter-spacing:.115em;text-transform:uppercase;text-wrap:balance}
+.quill-rule{display:flex;align-items:center;justify-content:center;gap:12px;color:#946630;width:min(100%,358px);margin:clamp(14px,2.2dvh,24px) auto}
+.quill-rule:before,.quill-rule:after{content:"";flex:1;height:3px;border-block:1px solid #96703991;mask-image:linear-gradient(90deg,transparent,#000)}
+.quill-rule:after{transform:rotate(180deg)}
+.quill-rule i{display:block;width:8px;aspect-ratio:1;border:1px solid;transform:rotate(45deg);background:#96642c;box-shadow:inset 0 0 0 1px #f4dfb6}
+.quill-rule.tail{width:min(72%,210px);margin:1em auto 0}
+.post-body{font-size:1em;line-height:inherit}
+.post-body p+p{margin-top:.66em}
+#salutation{font:600 italic 1.38em/1.12 OwlItalic,var(--post-type);color:var(--pen);text-wrap:balance}
+.post-sign{position:relative;display:flex;align-items:center;justify-content:space-between;margin-top:1em;gap:.45em}
+.post-sign>div{min-width:0}
+.post-sign p:first-child{font-size:.9em}
+.post-autograph{font:600 italic 1.36em/1.08 OwlItalic,var(--post-type);transform:rotate(-3deg) skewX(-5deg);transform-origin:left bottom;letter-spacing:-.025em;color:#173c31;margin:.38em 0 .11em}
+.post-office{font:600 .85em/1.24 OwlSerif,var(--post-type);color:#583f24}
+.post-stamp{flex:0 0 auto;color:#863622;width:clamp(72px,16vw,100px);height:auto;transform:rotate(14deg);opacity:.69;mix-blend-mode:multiply}
+#post-vision{margin-top:1.15em;text-align:center}
+#post-reveal{position:relative;max-width:100%;min-height:56px;padding:12px clamp(14px,3.8vw,33px);gap:.55em;
+ font:600 1.08em/1.16 OwlSerif,var(--post-type);letter-spacing:.015em;text-wrap:balance;border-radius:6px;border:1px solid #5b210f;
+ background:linear-gradient(119deg,#6e1d18,#922f22 45%,#651812);color:#fff3cb;text-shadow:0 1px 3px #370000;
+ box-shadow:inset 0 0 0 1px #f6cf794f,0 4px 9px #60200f38,0 1px 0 #380e04;overflow:hidden}
+#post-reveal:before{content:"";position:absolute;inset:4px;border-radius:3px;border:1px solid #e6b964b3}
+#post-reveal:after{content:"";position:absolute;inset:0;transform:translateX(-104%);background:linear-gradient(112deg,transparent 23%,#ffd48657,transparent 76%);animation:post-brass 4s ease-out 1s infinite}
+@keyframes post-brass{0%{transform:translateX(-105%)}39%,100%{transform:translateX(105%)}}
+#post-reveal svg{width:26px;height:26px;color:#ffdd85}
+#mail.frozen *,#mail.frozen *:before,#mail.frozen *:after{animation:none!important;transition:none!important}
+#post-reveal:focus-visible,#ink-retry:focus-visible{outline:2px solid #4d1f13;outline-offset:3px}
+#mail.opening #post-scroll{overflow:hidden;pointer-events:none}
+#mail.opening #parchment{opacity:0}
+#mail.opening #post-close{opacity:.79}
+@media(max-width:767px){
+ #post-scroll{top:calc(var(--top) + 48px);padding-block:3px calc(var(--bottom) + 12px)}
+ #post-close{top:var(--top)}
+ #parchment{--px:clamp(24px,7.45vw,49px);--py:clamp(22px,6.4vw,36px);font-size:clamp(16px,4.4vw,19px);line-height:1.36}
+ #parchment:before{inset:8px}
+ #parchment:after{inset:11px}
+ #school-name{font-size:clamp(37px,11vw,57px)}
+ .post-castle{width:clamp(172px,54vw,264px);margin-top:0}
+ .post-heading p{font-size:clamp(12.5px,3.2vw,14px);letter-spacing:.08em}
+ .quill-rule{margin:14px auto}
+ #post-reveal{width:100%;min-height:52px;font-size:1.12em;letter-spacing:0}
+ .post-stamp{width:clamp(59px,17vw,92px)}
+ .post-autograph{font-size:1.21em}
+}
+@media(max-width:359px){
+ #post-reveal{font-size:17px;padding-inline:9px;gap:7px}
+ #post-reveal svg{width:22px;height:22px}
+ .post-sign{gap:4px}
+ .post-sign .post-autograph{font-size:18px}
+ .post-office{font-size:13px}
+}
+@media(max-height:540px){
+ #post-scroll{top:calc(var(--top) + 48px);padding-block:2px calc(var(--bottom) + 6px)}
+ .post-castle{width:170px}
+ #school-name{font-size:39px}
+}
+/* A stationary torn edge and a second, expanding blot act on the live video.
+   Only the video is masked. All taps, captions and the timeline stay outside it. */
+#ink-player{--aspect:1.77778;--line:#8959214f;--accent:#7d2f21;--paper:#f0d7a4;position:relative;
+  margin-inline:calc(var(--px)*-.42);isolation:isolate;text-align:center;scroll-margin-block:var(--top) var(--bottom)}
+.ink-window{position:relative;margin:0 auto;width:min(100%,calc(64dvh * var(--aspect)));aspect-ratio:var(--aspect);isolation:isolate;overflow:hidden}
+.ink-border,#ink-wash{position:absolute;inset:0;-webkit-mask-position:50% 50%;mask-position:50% 50%;
+ -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%}
+.ink-border{-webkit-mask-image:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp");mask-image:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp")}
+#ink-wash{background:radial-gradient(ellipse at 50% 49%,#735527,#302622 48%,#151616 90%)}
+#ink-player.showing #ink-wash{-webkit-mask-image:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp");mask-image:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp");animation:ink-arrive 1.58s cubic-bezier(.26,.35,.15,.96) forwards}
+@keyframes ink-arrive{
+  0%{-webkit-mask-size:4% 4%;mask-size:4% 4%}
+  14%{-webkit-mask-size:46% 41%;mask-size:46% 41%}
+  31%{-webkit-mask-size:86% 76%;mask-size:86% 76%}
+  55%{-webkit-mask-size:133% 149%;mask-size:133% 149%}
+  100%{-webkit-mask-size:264% 264%;mask-size:264% 264%}
+}
+.ink-window:before{content:"";position:absolute;inset:0;pointer-events:none;background:#714827a1;
+ -webkit-mask:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp") center/contain no-repeat;mask:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp") center/100% 100% no-repeat;transform:rotate(-1.3deg) scale(1.035,.989);opacity:.58}
+#ink-player.budding .ink-window:before,#ink-player.budding .ink-border{opacity:0}
+#ink-player.showing .ink-window:before{animation:ink-edge 1.56s ease-out both}
+@keyframes ink-edge{0%,55%{opacity:0}100%{opacity:.58}}
+#ink-player.showing #post-film{animation:ink-develop .62s ease-out both}
+@keyframes ink-develop{0%{opacity:.12}100%{opacity:1}}
+#ink-player.budding #ink-load{background:transparent;color:#4f2817;text-shadow:none;white-space:nowrap;top:56%;opacity:1;animation:ink-wait 1.25s linear both}
+#ink-player.budding #ink-load:before{content:"";position:absolute;left:50%;bottom:100%;width:32px;height:32px;background:#41251c;
+ -webkit-mask:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp") center/contain no-repeat;mask:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp") center/contain no-repeat;transform:translateX(-50%);animation:ink-drop 1.3s ease-in-out infinite alternate}
+@keyframes ink-wait{0%,60%{opacity:0}100%{opacity:1}}
+@keyframes ink-drop{0%{transform:translateX(-50%) scale(.6)}100%{transform:translateX(-50%) scale(1.12)}}
+#post-film{display:block;width:100%;height:100%;object-fit:contain;filter:sepia(.26) saturate(.9) contrast(1.04);pointer-events:none;background:transparent}
+#ink-wash:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 36%,#25150b47 92%),var(--vellum);
+ background-size:cover;opacity:.14;mix-blend-mode:multiply;pointer-events:none}
+#ink-load{position:absolute;max-width:80%;top:50%;left:50%;transform:translate(-50%,-50%);color:#ffebbf;padding:.5em 1em;text-shadow:0 1px 5px #000;
+ font:600 italic 1em/1.1 OwlItalic,var(--post-type);border-radius:24px;background:#1f100b99}
+#ink-surface{position:absolute;inset:0;width:100%;height:100%;border-radius:0;color:#ffedc7}
+#ink-surface span:not(:empty){display:flex;align-items:center;justify-content:center;width:52px;aspect-ratio:1;border:1px solid #f6d692b3;border-radius:50%;background:#2b120ecf;box-shadow:0 2px 12px #0904007a}
+#ink-surface svg{width:24px;height:24px}
+#ink-buttons{margin:4px auto 0;display:grid;align-items:center;grid-template-columns:44px minmax(0,1fr) auto 44px 44px;max-width:534px;
+ gap:3px;color:#4e2a18;padding:1px 4px;border-block:1px solid #98652e63}
+#ink-buttons svg{width:20px;height:20px}
+#ink-buttons button{width:44px}
+#ink-buttons button:hover{background:#a2703818}
+#ink-time{font:500 13px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-left:7px}
+#ink-hide,#ink-retry{padding:5px 14px;font:600 max(16px,.96em)/1.16 OwlSerif,var(--post-type);color:#68261c;text-decoration:underline;text-underline-offset:.2em}
+#ink-error{padding:1em .9em .2em;font-size:.95em}
+#ink-error button{margin-top:.7em}
+#ink-player.failed .ink-window,#ink-player.failed #ink-buttons{display:none}
+#ink-player.expanded{position:fixed;inset:0;margin:0;padding:calc(var(--top) + 48px) var(--side) var(--bottom);display:flex;flex-direction:column;justify-content:center;
+ align-items:center;background:radial-gradient(ellipse,#f4dea852,#aa652c72),var(--vellum) center/cover;z-index:5}
+#ink-player.expanded .ink-window{width:min(100%,calc((100dvh - var(--top) - var(--bottom) - 145px)*var(--aspect)));flex:none}
+#ink-player.expanded #ink-buttons{width:min(100%,720px);max-width:unset}
+#mail.cinema #post-scroll{inset:0;overflow:hidden;transform:none}
+#mail.cinema #parchment{transform:none}
+#mail.cinema #post-close{right:var(--side);top:var(--top)}
+@media(max-height:540px){
+ .ink-window{width:min(100%,calc((100dvh - var(--top) - var(--bottom) - 168px)*var(--aspect)))}
+ #ink-player.expanded{padding-top:var(--top);padding-inline:var(--side)}
+ #ink-player.expanded .ink-window{width:min(calc(100% - 92px),calc((100dvh - var(--top) - var(--bottom) - 52px)*var(--aspect)))}
+ #ink-player.expanded #ink-hide{display:none}
+}
+@media(min-width:480px) and (max-height:540px){
+ #ink-player:not(.expanded,.failed){display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center}
+ #ink-player:not(.expanded) .ink-window{grid-column:1/-1;width:min(100%,calc((100dvh - var(--top) - var(--bottom) - 124px)*var(--aspect)))}
+ #ink-buttons{width:100%}
+ #ink-hide{padding:5px 8px;font-size:16px}
+}
+@media(max-width:359px){
+ #ink-time{font-size:12px;margin-left:3px}
+ #ink-buttons{padding:0;gap:1px}
+}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
@@ -873,6 +1094,17 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
   <div id="crest"><img src="BOOK_WORDMARK" width="146" height="31" alt="Допустим,"></div>
   <button id="shelve" class="glass" hidden aria-label="Вернуть книгу на полку" title="На полку"><svg aria-hidden="true"><use href="#i-left"></use></svg></button>
   <button id="motion" class="glass" aria-label="Остановить анимацию" title="Остановить анимацию"><svg aria-hidden="true"><use href="#i-pause"></use></svg></button>
+  <button id="owl-post" type="button" aria-label="Тебе пришло письмо из Хогвартса" aria-haspopup="dialog" aria-controls="mail">
+    <span class="owl-float">
+      <span class="missive" aria-hidden="true">
+      <span class="env-back"></span>
+      <span class="env-folds"><span class="env-side"></span><span class="env-pocket"></span></span>
+      <span class="env-lid"><span class="env-flap"></span><span class="env-seal"></span></span>
+    </span>
+      <i></i><i></i><i></i>
+    </span>
+    <span class="owl-text">Тебе пришло <strong>письмо</strong></span>
+  </button>
   <h1 class="sr" id="bookTitle"></h1>
   <button id="take" aria-label="Достать книгу" disabled></button>
   <div id="caption">
@@ -956,6 +1188,122 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
     <p class="fine">Листайте свайпом, стрелками или касанием края страницы. Касание в центре скрывает и возвращает панели.</p>
   </div>
  </div>
+</dialog>
+<dialog id="mail" aria-labelledby="school-name">
+  <div id="mail-night"></div>
+  <div id="mail-flight" aria-hidden="true" hidden>
+    <span class="missive" aria-hidden="true">
+      <span class="env-back"></span>
+      <span class="env-folds"><span class="env-side"></span><span class="env-pocket"></span></span>
+      <span class="env-lid"><span class="env-flap"></span><span class="env-seal"></span></span>
+    </span>
+    <span class="seal-dust"></span>
+  </div>
+  <div id="post-scroll" tabindex="0" role="region" aria-label="Письмо из Хогвартса">
+    <article id="parchment" lang="ru">
+      <div class="parchment-crease" aria-hidden="true"></div>
+      <div class="post-heading">
+        <svg class="post-castle" aria-hidden="true" viewBox="0 0 354 123">
+ <defs>
+  <pattern id="post-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+   <path d="M.6 0v3" stroke-width=".7"/>
+  </pattern>
+  <g id="post-pine" fill="currentColor" stroke="none">
+   <path d="M0 0-3 10-1 9-6 17-2 15-8 23-3 21-10 29-3 27-12 36Q-5 34 0 33L10 36 4 28 9 30 3 21 7 24 2 15 5 17 1 9 3 11Z"/>
+  </g>
+  <path id="post-spark" d="M0-6Q.5-.5 4 0 .4.6 0 6-.4.5-4 0-.5-.5 0-6Z" fill="currentColor" stroke="none"/>
+  <g id="post-thorn">
+   <path d="M2 91h57m-44-3h30m28 7H32m3-12q12-1 13-10c.7-5-6-4-4-1m28 19q-17-1-26-14m12 10q8-11 20-10c10 2 6 8 4 5m-6 12q-19-2-26 9m-19-2h10" stroke-width="1"/>
+   <path d="M9 91Q26 89 32 77q-1 10-13 13zm45-6Q42 54 18 42l8 13-6-3 4 8 7 2-4 1 6 8 11 3-6 1zm4 1q-2-16 20-19zM48 95Q25 95 19 105q16-10 29-10z" fill="url(#post-hatch)" stroke-width=".85"/>
+   <path d="M16 40q20 16 41 47m-14-2q8-2 12 0m3 8q-8 3-9 10m18-9q-10 2-10 7" stroke-width=".95"/>
+   <use href="#post-spark" x="9" y="77"/><use href="#post-spark" x="65" y="54"/>
+  </g>
+ </defs>
+ <g stroke-width="1.05">
+  <use href="#post-thorn"/><use href="#post-thorn" transform="translate(354 0) scale(-1 1)"/>
+  <path d="M94 88q5-47 41-62m69-5q39 9 55 60m-152-23q9-22 35-31m62-2q30 10 43 39M74 94l28-28 10 9 17-8 7 16 80-7 11 4 18-22 30 31m-37-15 7-16-2 19 7-6 5 13m-153-18-8 16 10-10 6 17" opacity=".72"/>
+  <path d="M187 19a10 10 0 1 1-10-15 11 11 0 0 0 10 15Z" fill="currentColor"/>
+  <use href="#post-spark" x="193" y="7"/><use href="#post-spark" x="138" y="12"/><use href="#post-spark" x="114" y="35"/><use href="#post-spark" x="226" y="25"/><use href="#post-spark" x="266" y="56"/>
+  <path d="m93 47 4-2 4 2 3-3 5-1m136 2q6-3 9 1 2-5 9-6m-157-16q4-1 6 2 1-5 7-6m114 13 3-1 4 2 5-4" stroke-width="1.4"/>
+  <path d="M120 89V62h12v17h5V51h10v21h3V36h14v22h5v-8h14v19h8V42h13v34h9V62h11v18h11v12Z" fill="#ead6ad" stroke-width="1.55"/>
+  <path d="M116 62q8-12 10-28l2 11 8 16Zm17-11 9-21 9 21Zm13-15Q154 24 157 6q1 14 11 30Zm19 14 11-21 10 21Zm23-8q9-10 10-27 4 19 11 27Zm21 20 9-24 10 24Z" fill="url(#post-hatch)"/>
+  <path d="m116 62 10-28v28m9-11 7-21v21m6-15 9-30v30m10 14 9-21v21m13-8 9-27v27m12 20 8-24v24M123 78V67l3-3v14m15-13v-9l2-2v11m11-17v-6l2-2v8m5 7V42m-8 19v-8l3-2v10m18 3v-8l2-3v11m20-5V48l2-3v14m4-8v10m14 14v-7l2-2v9" fill="currentColor"/>
+  <path d="M157 7V2l11 2-11 3m41 8V8l10 2-10 3m-72 21v-8l-8 2 8 2m20 6h22m-19 4h16m23 2h22m-19 3h13m-88 17h20m73 0h19" stroke-width="1.2"/>
+  <path d="M131 92V74l20-13h34l18 13v13h9v-9h17l8 15Z" fill="#efdbb2"/>
+  <path d="m131 75 20-14h34l-19 14Zm35 0 19-14 18 14m-18-9v5m-17 4v17h31V75M136 78v12m5-12v9m6-9v9m6-9v8m6-8v9m15-10v9m21-9v10m18-5h16" fill="url(#post-hatch)" stroke-width="1.5"/>
+  <path d="M179 95V81q1-6 6-9 5 4 5 9v14m-57-10 2 5 14-4 4 3 19-1 5 4 14-1 5-3 8 2 10-5 26 6 22 3-28 4-23-1-15 7-33-2-17-4-19 2-25-6Z" fill="currentColor"/>
+  <use href="#post-pine" transform="translate(87 73) scale(.55)"/><use href="#post-pine" transform="translate(99 63) scale(.9)"/>
+  <use href="#post-pine" transform="translate(112 72) scale(.62)"/><use href="#post-pine" transform="translate(124 77) scale(.58)"/>
+  <use href="#post-pine" transform="translate(231 61) scale(.92)"/><use href="#post-pine" transform="translate(244 69) scale(.72)"/>
+  <use href="#post-pine" transform="translate(257 75) scale(.54)"/><use href="#post-pine" transform="translate(265 82) scale(.38)"/>
+  <path d="M67 95h42m134 0h44M95 99h44m69 0h44M124 103h37m39 0h33m-97 4h82m-66 4h44m-27 4h15" stroke-width="1.15"/>
+  <path d="M133 94h38m-29 3h13m29-2h34m-39 4h18" stroke="#ead6ad"/>
+ </g>
+</svg>
+        <h2 id="school-name">Хогвартс</h2>
+        <p>Школа чародейства и&nbsp;волшебства</p>
+        <div class="quill-rule" aria-hidden="true"><i></i></div>
+      </div>
+      <div class="post-body">
+        <p id="salutation"></p>
+        <p>С радостью сообщаем, что для Вас приготовлено место в Школе чародейства и волшебства «Хогвартс».</p>
+        <p>Занятия начнутся 1&nbsp;сентября. Ждём Вашу сову с ответом не позднее 31&nbsp;июля.</p>
+        <p id="post-feast">Вечером в Большом зале Распределяющая шляпа объявит, какой факультет станет Вашим домом.</p>
+      </div>
+      <div class="post-sign">
+        <div><p>С уважением,</p>
+          <p class="post-autograph">Минерва Макгонагалл</p>
+          <p class="post-office">Заместитель директора</p>
+        </div>
+        <svg class="post-stamp" viewBox="0 0 100 100" aria-hidden="true">
+ <circle cx="50" cy="50" r="46" stroke-width="2.6"/><circle cx="50" cy="50" r="42" stroke-width=".9"/>
+ <circle cx="50" cy="50" r="32" stroke-width="1.4" stroke-dasharray="1 2.8"/>
+ <g fill="currentColor" stroke="none">
+  <path id="post-ring" d="M12 50a38 38 0 0 1 76 0 38 38 0 0 1-76 0Z" fill="none"/>
+  <text font-family="Georgia,serif" font-size="8.1" letter-spacing="2"><textPath href="#post-ring" startOffset="3%" textLength="213">✧ ХОГВАРТС ✧ СОВИНАЯ ПОЧТА ✧</textPath></text>
+ </g>
+ <path d="M27 29q25 5 46 0v19q1 17-23 27-22-9-23-27Z" stroke-width="1.5"/>
+ <path d="M32 34h36q3 27-18 36-19-9-18-36Z" stroke-width=".8"/>
+ <path d="M38 40q9-6 7 3l-3 15-3 3m17-21q9-5 5 3l-3 14q0 4 4 0M40 50l24-4" stroke-width="3"/>
+ <use href="#post-spark" x="50" y="25"/><use href="#post-spark" x="23" y="51"/><use href="#post-spark" x="77" y="51"/>
+</svg>
+      </div>
+      <div id="post-vision" hidden>
+        <button id="post-reveal" type="button" aria-controls="ink-player">
+          <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" stroke-width="1"/><path d="M11 8.5v11l9-5.5Z" fill="currentColor" stroke="none"/></svg>
+          <span>Увидеть распределение</span>
+        </button>
+        <div id="ink-player" hidden role="group" aria-label="Видео распределения">
+          <div class="ink-window">
+            <div class="ink-border">
+              <div id="ink-wash">
+                <video id="post-film" playsinline webkit-playsinline preload="none" disablepictureinpicture aria-label="Распределение в Большом зале"></video>
+              </div>
+            </div>
+            <div id="ink-load" role="status" hidden>Чернила оживают…</div>
+            <button type="button" id="ink-surface" aria-label="Пауза" tabindex="-1"><span></span></button>
+          </div>
+          <div id="ink-error" hidden role="alert">
+            <p>Не удалось открыть видео. Проверьте соединение и попробуйте ещё раз.</p>
+            <button type="button" id="ink-retry">Попробовать снова</button>
+          </div>
+          <div id="ink-buttons">
+            <button type="button" id="ink-play" aria-label="Пауза"><svg aria-hidden="true"><use href="#i-pause"></use></svg></button>
+            <input id="ink-seek" aria-label="Перемотка видео" type="range" min="0" max="1" value="0" step="0.05">
+            <span id="ink-time">0:00</span>
+            <button type="button" id="ink-audio" aria-label="Выключить звук"></button>
+            <button type="button" id="ink-full" aria-label="Развернуть видео"><svg aria-hidden="true"><use href="#i-expand"></use></svg></button>
+          </div>
+          <button type="button" id="ink-hide">Свернуть видео</button>
+        </div>
+      </div>
+      <div class="quill-rule tail" aria-hidden="true"><i></i></div>
+    </article>
+  </div>
+  <div id="mail-pocket" aria-hidden="true" hidden>
+    <span class="missive"><span class="env-folds"><span class="env-side"></span><span class="env-pocket"></span></span></span>
+  </div>
+  <button type="button" id="post-close" aria-label="Вернуться к полке" title="Вернуться к полке" autofocus><svg aria-hidden="true"><use href="#i-exit"></use></svg></button>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </main>
@@ -1335,7 +1683,7 @@ async function mountScene(bookData){
   }
   function parallax(time){
     frame=0;
-    if(stopped||busy||library.hidden||document.hidden||still())return;
+    if(stopped||busy||library.hidden||document.hidden||mail.open||still())return;
     if(time-last<32){frame=requestAnimationFrame(parallax);return}
     last=time;hx=mix(hx,targetX,.23);hy=mix(hy,targetY,.23);paint();
     if(Math.abs(targetX-hx)+Math.abs(targetY-hy)>.006)frame=requestAnimationFrame(parallax);
@@ -1412,7 +1760,7 @@ async function mountScene(bookData){
     busy=false;library.classList.remove('busy');bounds();
   }
   function quiet(){
-    library.classList.toggle('quiet',still()||document.hidden);
+    library.classList.toggle('quiet',still()||document.hidden||mail.open);
     $('motion').hidden=reduce.matches;
     $('motion').innerHTML=icon(paused?'play':'pause');
     $('motion').title=paused?'Включить анимацию':'Остановить анимацию';
@@ -1467,6 +1815,234 @@ function toast(message){
 }
 function dismissToast(){clearTimeout(toastTimer);$('toast').hidden=true}
 function label(button,text){button.setAttribute('aria-label',text);button.title=text}
+// The letter lives in the test shelf only. No video URL is assigned until a tap.
+const mail=$('mail'),post=$('owl-post'), flight=$('mail-flight'), parchment=$('parchment'), paperView=$('post-scroll');
+const player=$('ink-player'), film=$('post-film'), filmSeek=$('ink-seek'), reveal=$('post-reveal');
+let postSequence=0,flightAnimations=[],washTimer,loadTimer,filmSequence=0,lastPosition=0;
+function postMotion(){
+  mail.classList.toggle('frozen',still());
+  if(still()||document.hidden){
+    finishFlight();
+    player.classList.remove('showing');
+  }
+}
+function refreshLetter(letter){
+  if(!meta||!letter)return;
+  if(meta.letter?.movie!==letter.movie&&!player.hidden)hideMovie(false);
+  meta.letter=letter;
+  $('salutation').textContent=letter.greeting;
+  $('post-vision').hidden=!letter.movie;
+}
+function finishFlight(){
+  ++postSequence;
+  for(const a of flightAnimations)a.cancel();
+  flightAnimations=[];
+  flight.hidden=$('mail-pocket').hidden=true;
+  flight.querySelector('.seal-dust').replaceChildren();
+  mail.classList.remove('opening');
+  paperView.inert=false;
+}
+function animatePost(node,frames,duration,delay=0,easing='cubic-bezier(.27,.01,.23,1)'){
+  const motion=node.animate(frames,{duration,delay,easing,fill:'both'});
+  flightAnimations.push(motion);
+  return motion;
+}
+function deliverPost(from){
+  const turn=++postSequence;
+  mail.classList.add('opening');paperView.inert=true;flight.hidden=$('mail-pocket').hidden=false;
+  const to=flight.getBoundingClientRect(), dx=from.x+from.width/2-to.x-to.width/2, dy=from.y+from.height/2-to.y-to.height/2;
+  const scale=from.width/to.width;
+  const lid=flight.querySelector('.env-lid'),seal=flight.querySelector('.env-seal'),dust=flight.querySelector('.seal-dust');
+  animatePost($('mail-night'),[{opacity:0},{opacity:1}],640);
+  const pocket=$('mail-pocket'), rect=parchment.getBoundingClientRect(), duration=2140;
+  const path=[
+    {transform:'translate3d('+dx+'px,'+dy+'px,0) rotateY(0deg) rotateZ(-8deg) scale('+scale+')',offset:0,easing:'cubic-bezier(.3,.06,.65,.88)'},
+    {transform:'translate3d('+dx*.28+'px,'+(dy*.37-28)+'px,0) rotateY(-12deg) rotateZ(5deg) scale(.8)',offset:345/duration,easing:'cubic-bezier(.24,.57,.34,1)'},
+    {transform:'translate3d(0,0,0) rotateY(0deg) rotateZ(0deg) scale(1)',offset:625/duration}
+  ];
+  // Two synchronised sides of the same pocket. Calculate the moving lower
+  // cut of the page behind the front fold once, without a per-frame layout.
+  const paper=[],startScale=to.width*.91/rect.width, fold=to.top+to.height*.53-rect.y;
+  for(let t=960;t<=duration;t+=20){
+    const u=clamp((t-1270)/630),drop=(.78*u*u+.22*ease(u))*(innerHeight-to.top+to.height*.95);
+    const y=fold*(1-ease((t-960)/770));
+    const stretch=ease((t-1650)/490), zoom=mix(startScale,1,stretch);
+    const edge=(to.top+drop+to.height*.74-rect.y-y)/zoom;
+    const cut=Math.max(-90,rect.height-edge);
+    path.push({offset:t/duration,transform:'translate3d(0,'+drop+'px,0) rotateY(0deg) rotateZ(0deg) scale(1)'});
+    paper.push({offset:(t-960)/(duration-960),transform:'translateY('+y+'px) scale('+zoom+')',
+      clipPath:'inset(-50px -65px '+cut+'px)',opacity:clamp((t-960)/45)});
+  }
+  animatePost(flight,path,duration,0,'linear');
+  animatePost(pocket,path,duration,0,'linear');
+  animatePost(pocket,[{opacity:0},{opacity:1}],8,945,'linear');
+  animatePost(seal,[
+    {transform:'translate(-50%,-50%) scale(1)',opacity:1},
+    {transform:'translate(-50%,-65%) scale(1.17) rotateZ(-9deg)',opacity:1,offset:.58},
+    {transform:'translate(-50%,-125%) scale(.68) rotateZ(11deg)',opacity:0}
+  ],350,536);
+  animatePost(lid,[{transform:'rotateX(0deg)'},{transform:'rotateX(178deg)'}],518,689,'cubic-bezier(.46,0,.25,1)');
+  animatePost(dust,[{opacity:0},{opacity:1,offset:.28},{opacity:0}],610,555);
+  for(let i=0;i<18;i++){
+    const s=document.createElement('i'),theta=i*2.39996,r=(i%5*.08+.14)*to.width;dust.append(s);
+    animatePost(s,[{transform:'scale(1.3)'},{transform:'translate('+Math.cos(theta)*r+'px,'+(Math.sin(theta)*r*.76-34)+'px) scale(.14)'}],580,i*3+597,'ease-out');
+  }
+  const leaf=animatePost(parchment,paper,duration-960,960,'linear');
+  leaf.onfinish=()=>{if(postSequence===turn)finishFlight()};
+}
+post.onclick=()=>{
+  if(mail.open||busy||!scene||scene.busy||scene.picked||library.hidden)return;
+  const from=post.querySelector('.missive').getBoundingClientRect();
+  refreshLetter(meta.letter||{greeting:'Здравствуйте!',movie:''});
+  mail.showModal();paperView.scrollTop=0;library.classList.add('reading-mail');scene.quiet();
+  postMotion();
+  if(!still()&&parchment.animate){
+    try{deliverPost(from)}catch{finishFlight()}
+  }
+};
+function closePost(focus=true){
+  if(!mail.open)return;
+  finishFlight();hideMovie(false);mail.close();
+  library.classList.remove('reading-mail');scene?.quiet();
+  if(focus&&!library.hidden)post.focus({preventScroll:true});
+}
+function exitPost(){
+  if(player.classList.contains('expanded'))fitMovie(false);
+  else closePost();
+}
+$('post-close').onclick=exitPost;
+mail.oncancel=e=>{e.preventDefault();exitPost()};
+paperView.onclick=e=>{if(e.target===paperView&&!mail.classList.contains('opening'))exitPost()};
+reduce.addEventListener('change',postMotion);
+document.addEventListener('visibilitychange',()=>{
+  if(!mail.open)return;
+  postMotion();
+  if(document.hidden)film.pause();
+});
+addEventListener('pagehide',()=>closePost(false));
+function filmTime(n){
+  const sec=Math.max(0,Number.isFinite(n)?Math.floor(n):0);
+  return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
+}
+function updateFilmTime(){
+  const time=film.currentTime||0, length=Number.isFinite(film.duration)?film.duration:0;
+  filmSeek.disabled=!length;
+  filmSeek.max=length||1;
+  filmSeek.value=time;
+  filmSeek.style.setProperty('--at',(length?100*time/length:0)+'%');
+  filmSeek.setAttribute('aria-valuetext',filmTime(time)+' из '+filmTime(length));
+  $('ink-time').textContent=filmTime(length-time);
+}
+function filmButtons(){
+  const playing=!film.paused&&!film.ended;
+  const title=playing?'Пауза':film.ended?'Смотреть ещё раз':'Воспроизвести';
+  label($('ink-play'),title);label($('ink-surface'),title);
+  $('ink-play').innerHTML=icon(playing?'pause':'play');
+  $('ink-surface').firstElementChild.innerHTML=playing||!$('ink-load').hidden?'':icon('play');
+  label($('ink-audio'),film.muted?'Включить звук':'Выключить звук');
+  $('ink-audio').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="'+
+    (film.muted?'M16 9l6 6m0-6-6 6':'M16 8q4 4 0 8m3-11q7 7 0 14')+'"/></svg>';
+}
+function placeMovie(animate=true){
+  if(player.hidden||player.classList.contains('expanded'))return;
+  const rect=player.getBoundingClientRect();
+  const view=paperView.getBoundingClientRect();
+  const top=Math.max(0,paperView.scrollTop+Math.min(rect.top-view.top-5,
+    rect.bottom-view.bottom+parseFloat(getComputedStyle(paperView).paddingBottom)));
+  paperView.scrollTo({top,behavior:animate&&!still()?'smooth':'instant'});
+}
+function fitMovie(full){
+  player.classList.toggle('expanded',full);mail.classList.toggle('cinema',full);
+  label($('post-close'),full?'К письму':'Вернуться к полке');
+  label($('ink-full'),full?'Уменьшить видео':'Развернуть видео');
+  $('ink-full').innerHTML=full?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h6V4m4 0v6h6M4 14h6v6m4 0v-6h6"/></svg>':icon('expand');
+  if(!full&&!player.hidden)placeMovie(false);
+}
+function hideMovie(focus=true){
+  ++filmSequence;
+  clearTimeout(loadTimer);clearTimeout(washTimer);
+  if(player.classList.contains('expanded'))fitMovie(false);
+  player.hidden=true;player.className='';player.style.removeProperty('--aspect');
+  if(film.hasAttribute('src')){
+    film.pause();film.removeAttribute('src');film.load();
+  }
+  $('ink-error').hidden=$('ink-load').hidden=true;
+  reveal.hidden=false;
+  if(focus){
+    paperView.scrollTo({top:lastPosition,behavior:still()?'instant':'smooth'});
+    reveal.focus({preventScroll:true});
+  }
+}
+function filmProblem(){
+  if(player.hidden||!film.hasAttribute('src'))return;
+  clearTimeout(loadTimer);$('ink-load').hidden=true;
+  if(player.classList.contains('expanded'))fitMovie(false);
+  film.pause();player.classList.add('failed');$('ink-error').hidden=false;
+  $('ink-retry').focus({preventScroll:true});placeMovie();
+}
+function requestPlay(){
+  const run=filmSequence;
+  film.play()?.catch(error=>{
+    if(run!==filmSequence||player.hidden||error.name==='AbortError')return;
+    if(error.name==='NotAllowedError'){
+      clearTimeout(loadTimer);$('ink-load').hidden=true;player.classList.remove('budding');filmButtons();
+    }else filmProblem();
+  });
+}
+function toggleFilm(){if(film.paused||film.ended)requestPlay();else film.pause()}
+function watchMovie(){
+  const movie=meta?.letter?.movie;
+  if(!mail.open||!movie||!/^[A-Za-z0-9_-]{22}$/.test(movie))return;
+  if(!player.hidden)hideMovie(false);
+  const run=++filmSequence;
+  lastPosition=paperView.scrollTop;
+  reveal.hidden=true;player.hidden=false;player.classList.add('budding');
+  $('ink-error').hidden=true;$('ink-load').hidden=false;
+  film.src='/api/book-preview/movie/'+movie;
+  requestPlay();updateFilmTime();filmButtons();
+  $('ink-play').focus({preventScroll:true});
+  loadTimer=setTimeout(()=>{if(run===filmSequence&&!film.readyState)filmProblem()},25000);
+  placeMovie();
+}
+film.onloadedmetadata=()=>{
+  if(player.hidden||!film.videoWidth||!film.videoHeight)return;
+  player.style.setProperty('--aspect',film.videoWidth/film.videoHeight);
+  updateFilmTime();placeMovie();
+};
+film.onloadeddata=()=>{
+  if(player.hidden||player.classList.contains('failed'))return;
+  clearTimeout(loadTimer);$('ink-load').hidden=true;
+  player.classList.remove('budding');
+  if(!still()){
+    player.classList.add('showing');
+    washTimer=setTimeout(()=>player.classList.remove('showing'),1650);
+  }
+  filmButtons();
+};
+film.onplaying=()=>{clearTimeout(loadTimer);$('ink-load').hidden=true;filmButtons()};
+film.onwaiting=()=>{if(!player.hidden&&!film.paused)$('ink-load').hidden=false};
+film.onpause=()=>{if(film.readyState)$('ink-load').hidden=true;filmButtons()};
+film.onplay=film.onvolumechange=film.onended=filmButtons;
+film.ontimeupdate=film.ondurationchange=updateFilmTime;
+film.onerror=filmProblem;
+filmSeek.oninput=()=>{if(film.readyState)film.currentTime=+filmSeek.value};
+reveal.onclick=watchMovie;
+$('ink-surface').onclick=$('ink-play').onclick=toggleFilm;
+$('ink-hide').onclick=()=>hideMovie();
+$('ink-audio').onclick=()=>{film.muted=!film.muted};
+$('ink-full').onclick=()=>fitMovie(!player.classList.contains('expanded'));
+$('ink-retry').onclick=async()=>{
+  const run=filmSequence;
+  try{
+    const data=await request({view:'shelf'});
+    if(run!==filmSequence||!mail.open)return;
+    refreshLetter(data.letter);
+    if(meta.letter.movie)watchMovie();
+  }catch(error){if(error.message==='missing')fail(error,shelf)}
+};
+addEventListener('resize',()=>{
+  if(!player.hidden&&mail.open)requestAnimationFrame(()=>placeMovie(false));
+});
 let expirePreview;
 async function request(options={}){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
@@ -1509,6 +2085,7 @@ async function restore(){
   if(!meta.textPages.length)prefs.mode='print';
 }
 function fail(error,again){
+  closePost(false);
   clearReader();
   scene?.dispose();scene=null;
   library.hidden=reader.hidden=true;sheet.close();stage.replaceChildren();
@@ -1551,7 +2128,7 @@ async function shelf(){
   finally{busy=false;hot.disabled=action.disabled=false}
 }
 function pick(direction){
-  if(busy||!scene||scene.busy)return;
+  if(busy||!scene||scene.busy||mail.open)return;
   if(direction&&scene.picked)return enter();
   scene.move(direction?1:0).then(describe);
 }
@@ -1991,7 +2568,7 @@ stage.onpointerup=e=>{
   }
 };
 document.addEventListener('keydown',e=>{
-  if(sheet.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,textarea'))return;
+  if(sheet.open||mail.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,textarea'))return;
   if(!library.hidden){
     if(e.key==='Escape'&&scene?.picked)pick(false);
     if(e.key==='Enter'&&!e.target.matches('button'))pick(true);
@@ -2197,7 +2774,7 @@ addEventListener('pagehide',()=>{storePlace();scene?.quiet()});
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && meta && !busy && status.hidden){
-    request({view:'shelf'}).catch(error=>{if(error.message==='missing')location.reload()});
+    request({view:'shelf'}).then(data=>refreshLetter(data.letter)).catch(error=>{if(error.message==='missing')location.reload()});
   }
 });
 
@@ -2379,6 +2956,28 @@ shelf();
   .book-file > span:first-child { padding:.64rem; color:var(--accent); border:1px solid var(--edge); border-radius:10px; background:var(--sheet) }
   #book-file-name,#preview-name { color:var(--ink); font-size:.91rem; font-weight:400; overflow-wrap:anywhere; min-width:0 }
   #book-ready-file,#preview-file { position:absolute; inset:0; height:100%; cursor:pointer; opacity:0 }
+  #preview-letter { margin:0; border-radius:15px; border:1px solid #e6d9cd; background:#faf6ef; min-width:0 }
+  #preview-edit { display:flex; gap:.68rem; align-items:center; padding:.86rem; font-size:.96rem; line-height:1.32; list-style:none }
+  #preview-edit::-webkit-details-marker { display:none }
+  #preview-edit span { flex:1; min-width:0; overflow-wrap:anywhere }
+  #preview-edit small { display:block; font-size:.89rem; font-weight:420; margin-top:.15rem }
+  #preview-salutation { color:var(--ink) }
+  #preview-letter[open] #preview-edit > svg:last-child { transform:rotate(180deg) }
+  #preview-letter:not([open]) #preview-letter-form { display:none }
+  #preview-letter-form { border-top:1px solid #e6d9cd; padding:.92rem; gap:.7rem }
+  #preview-letter-form .meta { font-size:.86rem; overflow-wrap:anywhere }
+  #preview-letter-form #preview-letter-status.error { color:var(--error) }
+  #preview-letter-status:empty { display:none }
+  #preview-detected { margin-top:-.35rem }
+  .preview-clip { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:.25rem }
+  .preview-clip label { grid-template-columns:minmax(0,1fr) }
+  .preview-clip small { font-size:.82rem; font-weight:400 }
+  .preview-clip button,#preview-restore-name { justify-self:start; font-size:.87rem }
+  .preview-clip button { padding-left:0 }
+  .preview-clip .book-file { overflow:hidden }
+  .preview-clip .book-file input { position:absolute; inset:0; height:100%; cursor:pointer; opacity:0 }
+  .preview-clip .clip-name { color:var(--ink); font-size:.91rem; font-weight:400; overflow-wrap:anywhere; min-width:0; max-width:100% }
+  #preview-edit:focus-visible { outline-offset:2px; border-radius:inherit }
   #preview-start { color:var(--accent) }
   #book-preview { max-width:58rem }
   #preview-back { padding-inline:0; margin-bottom:.55rem }
@@ -2740,6 +3339,36 @@ shelf();
           <p id="preview-until" class="meta"></p>
           <p id="preview-readability" class="meta"></p>
         </div>
+        <details id="preview-letter">
+          <summary id="preview-edit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 7 9-7M3 18l6-7m12 7-6-7"/></svg>
+            <span>Письмо из Хогвартса<small id="preview-salutation"></small><small id="preview-attachment"></small></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <form id="preview-letter-form" class="preview-fields" novalidate>
+            <label for="preview-recipient">Имя получателя
+              <input id="preview-recipient" type="text" maxlength="80" autocomplete="off" placeholder="Например, Анна" aria-describedby="preview-detected">
+            </label>
+            <p class="meta" id="preview-detected"></p>
+            <button type="button" class="button" id="preview-restore-name" hidden>Вернуть имя из PDF</button>
+            <div class="preview-clip">
+              <label for="preview-attachment-file"><span>Видео распределения <small>· по желанию</small></span>
+                <span class="book-file">
+                  <span id="preview-attachment-file-choice">Выбрать видео</span><span class="clip-name" id="preview-attachment-file-name">Файл не выбран</span>
+                  <input id="preview-attachment-file" type="file" accept="video/mp4,.mp4" aria-label="Выбрать видео распределения" aria-describedby="preview-attachment-file-name preview-attachment-file-hint">
+                </span>
+                <small id="preview-attachment-file-hint">MP4 с видео H.264 до 24 МБ. Звук в формате AAC.</small>
+              </label>
+              <button type="button" id="preview-attachment-file-clear" class="button quiet" hidden>Отменить выбор</button>
+            </div>
+            <label class="preview-mode" id="preview-unlink" hidden><input type="checkbox" id="preview-unlink-movie"><span>Убрать видео из письма</span></label>
+            <div class="controls">
+              <button class="button primary" id="preview-save-letter" type="submit">Сохранить письмо</button>
+              <button class="button" id="preview-cancel-letter" type="button">Отмена</button>
+            </div>
+            <p class="meta" id="preview-letter-status" role="status"></p>
+          </form>
+        </details>
         <label>Ссылка для чтения<input type="url" readonly id="preview-url" autocomplete="off" spellcheck="false"></label>
         <div class="controls">
           <a id="preview-open" class="button primary" target="_blank" rel="noopener noreferrer">Открыть книгу<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
@@ -2762,10 +3391,20 @@ shelf();
             <input id="preview-file" type="file" accept="application/pdf,.pdf" aria-label="Выбрать PDF книги" aria-describedby="preview-name">
           </span>
         </label>
+        <div class="preview-clip">
+          <label for="preview-video"><span>Видео распределения <small>· по желанию</small></span>
+            <span class="book-file">
+              <span id="preview-video-choice">Выбрать видео</span><span class="clip-name" id="preview-video-name">Файл не выбран</span>
+              <input id="preview-video" type="file" accept="video/mp4,.mp4" aria-label="Выбрать видео распределения" aria-describedby="preview-video-name preview-video-hint">
+            </span>
+            <small id="preview-video-hint">MP4 с видео H.264 до 24 МБ. Звук в формате AAC.</small>
+          </label>
+          <button type="button" id="preview-video-clear" class="button quiet" hidden>Отменить выбор</button>
+        </div>
         <label class="preview-mode"><input type="checkbox" id="preview-text" checked>
-          <span>Добавить поиск и настройку шрифта<small>Работает, если в PDF можно выделить текст.</small></span>
+          <span>Взять имя из PDF, добавить поиск и настройку шрифта<small>Нужен PDF с выделяемым текстом. Имя можно вписать вручную после загрузки.</small></span>
         </label>
-        <p class="meta" id="preview-note">Книгу сможет прочитать любой, у кого есть ссылка. Через 24 часа тест удалится.</p>
+        <p class="meta" id="preview-note">Книгу, письмо и видео увидит любой, у кого есть ссылка. Через 24 часа тест удалится.</p>
         <div class="controls">
           <button class="button primary" id="preview-create" type="submit">Создать тестовую ссылку</button>
           <button class="button" id="preview-cancel" type="button" hidden>Остановить</button>
@@ -4214,13 +4853,124 @@ shelf();
     testStatus.classList.toggle('error',error);
     if(text)testStatus.scrollIntoView({block:'nearest'});
   }
+  const letterForm=get('preview-letter-form'), recipient=get('preview-recipient'), unlinkClip=get('preview-unlink-movie');
+  const newClip=get('preview-video'), editClip=get('preview-attachment-file');
+  const clipSize=n=>Math.max(.1,n/1048576).toFixed(1).replace('.',',')+' МБ';
+  const letterErrors={
+    preview_movie:'Не удалось прочитать видео. Выберите исправный MP4 до 24 МБ.',
+    preview_codec:'Сохраните видео в MP4 с кодеком H.264. Для звука выберите AAC.',
+    book_name:'Проверьте имя. Можно использовать буквы, пробелы, дефис и апостроф.',
+    preview_stale:'В другой вкладке тест изменился. Проверьте текущее письмо.',
+    upload_busy:'Сервер занят загрузкой. Повторите попытку через минуту.',
+    file_unsafe:'Выберите другой файл. Этот файл не прошёл проверку.',
+    file_scan_unavailable:'Сейчас не удаётся проверить файл. Повторите попытку позже.',
+    storage:'На сервере мало места для теста.'
+  };
+  function letterNotice(text='',error=false){
+    const status=get('preview-letter-status');
+    status.textContent=text;
+    status.classList.toggle('error',error);
+    if(text)status.scrollIntoView({block:'nearest'});
+  }
+  function showClip(input){
+    const clip=input.files[0], saved=input===editClip&&activeTest?.letter?.size;
+    get(input.id+'-choice').textContent=saved?'Заменить видео':'Выбрать видео';
+    get(input.id+'-name').textContent=clip?clip.name+' · '+clipSize(clip.size)
+      : saved?'Прикреплено · '+clipSize(saved):'Файл не выбран';
+    get(input.id+'-clear').hidden=!clip;
+    if(input===editClip){
+      if(clip)unlinkClip.checked=false;
+      get('preview-unlink').hidden=!saved||!!clip;
+    }
+  }
+  function clearClip(input){
+    input.value='';
+    showClip(input);
+  }
+  function clipIssue(clip){
+    if(!clip)return '';
+    if(clip.size>24*1048576)return 'Видео больше 24 МБ. Уменьшите файл и выберите его снова.';
+    if(!clip.size||(!/\.mp4$/i.test(clip.name)&&clip.type!=='video/mp4'))return letterErrors.preview_movie;
+    return '';
+  }
+  for(const input of [newClip,editClip]){
+    const notify=input===newClip?testNotice:letterNotice;
+    input.onchange=()=>{
+      showClip(input);
+      const error=clipIssue(input.files[0]);
+      notify(error,!!error);
+    };
+    get(input.id+'-clear').onclick=()=>{clearClip(input);notify();input.focus()};
+  }
+  function nameChanged(){
+    const saved=activeTest?.letter?.suggested;
+    get('preview-restore-name').hidden=!saved||recipient.value.trim()===saved;
+    letterNotice();
+  }
+  function resetLetter(){
+    const info=activeTest?.letter;
+    recipient.value=info?.recipient||'';
+    unlinkClip.checked=false;
+    clearClip(editClip);
+    nameChanged();
+    get('preview-salutation').textContent=info?.greeting||'';
+    get('preview-attachment').textContent=info?(
+      (info.size?'Видео · '+clipSize(info.size):'Без видео')+' · Изменить'):'';
+    get('preview-detected').textContent=!info?'':info.suggested
+      ? 'Из PDF — '+info.suggested+'. Проверьте имя перед просмотром.'
+      : 'Имя в PDF не найдено. Оставьте поле пустым для обращения «Здравствуйте!».';
+  }
+  recipient.oninput=nameChanged;
+  get('preview-restore-name').onclick=()=>{
+    recipient.value=activeTest.letter.suggested;nameChanged();recipient.focus();
+  };
+  get('preview-cancel-letter').onclick=()=>{
+    resetLetter();get('preview-letter').open=false;get('preview-edit').focus();
+  };
+  letterForm.onsubmit=event=>{
+    event.preventDefault();
+    if(busy||!activeTest)return;
+    const file=editClip.files[0], problem=clipIssue(file);
+    if(problem){letterNotice(problem,true);editClip.focus();return;}
+    const name=recipient.value.trim().replace(/\s+/g,' ');
+    if(name&&!/^\p{L}(?:[\p{L} '’\-]*\p{L})?$/u.test(name)){
+      letterNotice(letterErrors.book_name,true);recipient.focus();return;
+    }
+    const change={id:activeTest.id,version:activeTest.letter.version,recipient:name,
+      video:file?'replace':unlinkClip.checked?'remove':'keep'};
+    act(async()=>{
+      const controls=[...letterForm.elements,get('preview-create'),get('preview-remove')];
+      controls.forEach(el=>el.disabled=true);
+      creatingTest=true;letterNotice(file?'Загружаем видео…':'Сохраняем письмо…');
+      try{
+        const result=file?await sendBookPages(testApi+'/letter',change,[file]):await request(testApi+'/letter',change);
+        setActiveTest(result.active);
+        get('preview-edit').focus({preventScroll:true});
+        get('preview-message').textContent='Письмо сохранено. Ссылка и QR-код остались прежними.';
+        get('preview-edit').scrollIntoView({block:'nearest'});
+      }catch(error){
+        if(error.message==='missing')throw error;
+        if(error.message==='preview_stale'){
+          await showTest();testNotice(letterErrors.preview_stale,true);
+        }else{
+          get('preview-letter').open=true;
+          letterNotice(letterErrors[error.message]||'Не удалось сохранить письмо. Проверьте подключение и повторите попытку.',true);
+        }
+      }finally{
+        controls.forEach(el=>el.disabled=false);creatingTest=false;
+      }
+    },true);
+  };
   function resetTestFile(){
+    clearClip(newClip);
     testFile.value='';
     get('preview-name').textContent='Файл не выбран';
   }
   function setActiveTest(record){
     clearTimeout(testExpiry);
     activeTest=record;
+    resetLetter();
+    get('preview-letter').open=false;
     liveTest.hidden=!record;
     get('preview-message').textContent='';
     testLink.value=record?.url||'';
@@ -4230,7 +4980,7 @@ shelf();
     get('preview-form-title').textContent=record?'Проверить другой PDF':'Книга на полке';
     get('preview-note').textContent=record
       ? 'После успешной загрузки старая тестовая ссылка перестанет работать. Новая будет действовать 24 часа.'
-      : 'Книгу сможет прочитать любой, у кого есть ссылка. Через 24 часа тест удалится.';
+      : 'Книгу, письмо и видео увидит любой, у кого есть ссылка. Через 24 часа тест удалится.';
     drawTestCode(record?.url);
     if(!record)return;
     open.href=record.url;
@@ -4282,7 +5032,7 @@ shelf();
   };
   testLink.onclick=()=>testLink.select();
   get('preview-remove').onclick=()=>{
-    if(!activeTest||busy||!confirm('Удалить тестовые страницы и отключить эту ссылку?'))return;
+    if(!activeTest||busy||!confirm('Удалить тестовую книгу, письмо и видео? Ссылка перестанет работать.'))return;
     act(async()=>{
       try{
         await request(testApi,{remove:activeTest.id});
@@ -4303,17 +5053,20 @@ shelf();
     if(!file){testNotice('Выберите PDF книги.',true);testFile.focus();return;}
     if(file.size>32*1024*1024){testNotice('Размер PDF превышает 32 МБ. Уменьшите файл и выберите его снова.',true);return;}
     if(!file.size){testNotice('Файл пуст. Выберите PDF книги.',true);return;}
+    const movie=newClip.files[0], issue=clipIssue(movie);
+    if(issue){testNotice(issue,true);newClip.focus();return;}
     if(previous&&!confirm('Заменить тест? После успешной загрузки старая тестовая ссылка перестанет работать.'))return;
     act(async()=>{
-      const controls=[volumeSelect,testFile,get('preview-text'),get('preview-create'),get('preview-remove')];
+      const controls=[volumeSelect,testFile,newClip,get('preview-video-clear'),get('preview-text'),
+        get('preview-create'),get('preview-remove'),...letterForm.elements];
       controls.forEach(el=>el.disabled=true);
       creatingTest=true;testNotice();
       try{
         const {pages,texts}=await renderBookPages(file,testStatus,get('preview-progress'),get('preview-cancel'),get('preview-text').checked);
         const text=previewTextBlob(texts);
-        const info={volume:volumeSelect.value,previous,sizes:pages.map(blob=>blob.size),textBytes:text.size};
-        testNotice('Создаём ссылку…');
-        const result=await sendBookPages(testApi,info,[...pages,text]);
+        const info={volume:volumeSelect.value,previous,sizes:pages.map(blob=>blob.size),textBytes:text.size,movieBytes:movie?.size||0};
+        testNotice(movie?'Загружаем книгу и видео…':'Создаём ссылку…');
+        const result=await sendBookPages(testApi,info,[...pages,text,...(movie?[movie]:[])]);
         setActiveTest(result.active);resetTestFile();testNotice();
         get('preview-current').focus({preventScroll:true});
         liveTest.scrollIntoView({block:'start'});
@@ -4330,7 +5083,7 @@ shelf();
           upload_busy:'Сервер занят загрузкой. Попробуйте ещё раз через минуту.',
           preview_stale:'В другой вкладке появился новый тест. Проверьте текущую ссылку.'
         };
-        testNotice(errors[error.message]||'Не удалось подтвердить загрузку. Откройте проверку заново и проверьте ссылку.',error.message!=='book_stopped');
+        testNotice(errors[error.message]||letterErrors[error.message]||'Не удалось подтвердить загрузку. Откройте проверку заново и проверьте ссылку.',error.message!=='book_stopped');
       }finally{
         controls.forEach(el=>el.disabled=false);
         creatingTest=false;

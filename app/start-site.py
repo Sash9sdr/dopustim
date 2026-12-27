@@ -199,6 +199,10 @@ BOOK_SOURCE_COUNT = 5
 BOOK_PDF_LIMIT = 32 * 1024 * 1024
 BOOK_PAGES_LIMIT = 60 * 1024 * 1024
 PREVIEW_TEXT_LIMIT = 3 * 1024 * 1024
+PREVIEW_MOVIE_LIMIT = 24 * 1024 * 1024
+MOVIE_PART = 256 * 1024
+MOVIE_COOKIE = "dopustim_preview_movie"
+MOVIE_PATH = "/api/book-preview/movie/"
 PREVIEW_LIFETIME = 24 * 60 * 60
 BOOK_PAGE_COUNT = 400
 BOOK_SOURCE_TYPES = {
@@ -615,6 +619,255 @@ def full_page(template, body_marker):
     if not marker:
         raise RuntimeError("The site template has no body")
     return b'<!doctype html><html lang="ru"><head>' + head + b"</head><body>" + body + b"</body></html>"
+
+
+# Names are inferred from the book's own visible text only. Never use an account,
+# a file name or an order. A doubtful match may be left blank in the editor.
+LETTER_NAMES_F = frozenset("""
+Аврора Агата Агния Аделина Азалия Аида Александра Алёна Алина Алиса Алла Альбина Амелия Амина Анастасия
+Ангелина Анна Антонина Анфиса Арина Ариана Ася Аня Алия Богдана Валентина Валерия Варвара
+Варя Василиса Вера Вероника Виктория Вика Виолетта Влада Галина Геля Дарья Даша Диана Дина Ева Евгения
+Евдокия Екатерина Елена Елизавета Есения Жанна Злата Зоя Ирина Инна Ира Камилла Камила Карина Катерина
+Катя Кира Кристина Ксения Ксюша Лариса Лера Лиза Лидия Лилия Лина Любовь Людмила Люба Маша Майя
+Маргарита Марина Мария Марьяна Марта Мила Милана Мирослава Надежда Надя Настя Наталья Наталия Наташа
+Нелли Ника Нина Оксана Олеся Оля Ольга Полина Поля Регина Света Светлана Софья София Соня Снежана Стелла
+Таисия Тамара Таня Татьяна Ульяна Элина Эльвира Эмилия Юлия Юля Яна Ярослава Ясмина
+""".split())
+LETTER_NAMES_M = frozenset("""
+Адам Александр Алексей Алёша Альберт Андрей Антон Аркадий Арсен Арсений Артём Артур Богдан Борис Вадим
+Валентин Валерий Ваня Василий Виктор Виталий Владимир Владислав Влад Всеволод Вячеслав Геннадий Георгий
+Герман Глеб Григорий Гриша Даниил Данила Данил Даня Денис Дима Дмитрий Евгений Егор Захар Иван Игорь
+Илья Илюша Кирилл Коля Константин Костя Лев Леонид Лёша Максим Макар Марк Матвей Михаил Миша Мирон
+Никита Николай Олег Павел Паша Пётр Роман Рома Руслан Савелий Семён Сергей Степан Тимофей Тимур
+Фёдор Федя Ярослав Ян Яков
+""".split())
+LETTER_NAME = r"[А-ЯЁA-Z][а-яёa-z]+(?:[-’'][А-ЯЁA-Z][а-яёa-z]+)?"
+LETTER_SURNAME = re.compile(r"(?:ов|ев|ёв|ин|ын|овский|евский|ский|цкий|ова|ева|ёва|ина|ына|ская|цкая|енко|ян|идзе|швили|чук|ич)$")
+LETTER_PEOPLE = {n.replace("ё", "е"): n for n in LETTER_NAMES_F | LETTER_NAMES_M | {"Саша","Женя","Валя","Слава"}}
+LETTER_NO_NAME = frozenset("""
+Госпожа Господин Мистер Мисс Подруга Друг Читатель Читательница Ученик Ученица Волшебник Волшебница
+Мама Папа Хогвартс Директор Школа Глава Профессор Отправитель Часть Книга Письмо Доброе Здравствуйте
+Дорогая Дорогой Уважаемая Уважаемый Эта Первое Первая Англия Ваша Ваш Поттер Гарри Гермиона Рон Дамблдор
+Макгонагалл Минерва Альбус Роулинг Джоан Шляпа Философский
+""".split())
+
+
+def letter_recipient(texts):
+    """Prefer a school salutation and its matching full name over simple frequency."""
+    excerpt = "\n".join(t[:5400] for t in texts if t and t.strip())[:72000]
+    excerpt = re.sub(r"[^\S\n]+", " ", excerpt.replace("\u00ad", ""))
+    if not excerpt.strip():
+        return ""
+    # Covers and printed salutations frequently use small caps or all caps.
+    excerpt = re.sub(r"(?<!\w)[А-ЯЁA-Z]{2,}(?!\w)", lambda m: m[0].title(), excerpt)
+    # Capture an explicit recipient or a title even when it is printed in capitals.
+    line = re.compile(r"(?im)^\s*(?:имя(?: героя| получателя)?|героиня|герой|получатель|адресат)"
+                      r"[ \t]*[—–:\-][ \t]*([а-яёa-z’' -]{2,64})[.!]?[ \t]*$")
+    who = line.search(excerpt)
+    if who:
+        name = who[1].strip().title()
+        if re.fullmatch(LETTER_NAME + "(?: " + LETTER_NAME + "){0,2}", name):
+            return name
+    # In a school letter the salutation may give only the surname. Recover the
+    # first name from the title or story, without guessing from a declined surname.
+    names = re.findall(r"(?<!\w)("+LETTER_NAME+r")(?!\w)", excerpt)
+    frequencies = {}
+    for name in names:
+        frequencies[name] = frequencies.get(name, 0) + 1
+    pairs = re.findall(r"(?=(" + LETTER_NAME + r") (" + LETTER_NAME + r")(?!\w))", excerpt)
+    def pair_for(name, surname=False):
+        for first, last in pairs:
+            if first in LETTER_NO_NAME or last in LETTER_NO_NAME or first == last:
+                continue
+            if (surname and last == name and (first.replace("ё","е") in LETTER_PEOPLE or frequencies.get(first,0)>1)
+                    or not surname and first == name and LETTER_SURNAME.search(last)
+                    and last.replace("ё","е") not in LETTER_PEOPLE):
+                return first + " " + last
+        return name
+
+    salutation = re.compile(r"(?i:\b(уважаем(?:ая|ый)|дорог(?:ая|ой)|здравствуй(?:те)?|приветствуем))[,! ]+\s*"
+                            r"(?:(?i:(госпожа|господин|мистер|мисс|миссис))\s+)?"
+                            r"("+LETTER_NAME+r")(?: ("+LETTER_NAME+r"))?[ \t]*[!,.\n]")
+    greetings = list(salutation.finditer(excerpt + "\n"))
+    addressed = ""
+    for m in sorted(greetings, key=lambda x: (
+            "хогвартс" not in excerpt[max(0,x.start()-440):x.end()+350].casefold(),
+            not x[1].lower().startswith("уважа"), x.start())):
+        name, last = m[3], m[4]
+        if name in LETTER_NO_NAME or last in LETTER_NO_NAME:
+            continue
+        if last:
+            return name + " " + last
+        if m[2] and LETTER_SURNAME.search(name):
+            found = pair_for(name, True)
+            if found != name:
+                return found
+            addressed = addressed or (m[2].lower() + " " + name)
+            continue
+        if not m[2] or name.replace("ё","е") in LETTER_PEOPLE:
+            return pair_for(name)
+
+    if addressed:
+        return addressed
+
+    title = re.search(r"(?im)^[ \t]*([а-яёa-z’'-]+(?: [а-яёa-z’'-]+)?)\s+и\s+(?:философский камень|тайная комната|"
+                      r"узник азкабана|кубок огня|орден феникса|принц-полукровка|дары смерти)\b", excerpt)
+    if title:
+        name = title[1].title()
+        if not any(t in LETTER_NO_NAME for t in name.split()):
+            return pair_for(name)
+
+    # A dedication by itself often uses the dative case.
+    for dedication in re.finditer(r"(?im)^[ \t]*(?:(для|посвящается|эта книга принадлежит|книга для|посвящается любимой)"
+                                  r" +)([а-яё-]{2,32})[!., \n]", excerpt[:2400] + "\n"):
+        target = dedication[2].title().replace("ё","е")
+        genitive = dedication[1].lower().endswith("для")
+        choices = set()
+        for candidate in LETTER_PEOPLE:
+            if candidate.endswith(("ия","ья")):
+                endings = {candidate[:-1]+"и" if genitive or candidate.endswith("ия") else candidate[:-1]+"е"}
+            elif candidate.endswith(("а","я")):
+                ending = ("и" if candidate[-2] in "гкхжчшщ" or candidate.endswith("я") else "ы") if genitive else "е"
+                endings = {candidate[:-1]+ending}
+            elif candidate.endswith(("й","ь")):
+                endings = {candidate[:-1]+("я" if genitive else "ю")}
+            else:
+                endings = {candidate+("а" if genitive else "у")}
+            if target in endings:
+                choices.add(candidate)
+        if len(choices)==1:
+            return pair_for(choices.pop())
+
+    for first, last in pairs:
+        if (first.replace("ё","е") in LETTER_PEOPLE and last not in LETTER_NO_NAME
+                and LETTER_SURNAME.search(last) and last.replace("ё","е") not in LETTER_PEOPLE
+                and frequencies.get(first,0) >= 2):
+            return first + " " + last
+    ranked = sorted(((n, freq) for n, freq in frequencies.items()
+                     if n.replace("ё","е") in LETTER_PEOPLE and n not in LETTER_NO_NAME),
+                    key=lambda p: -p[1])
+    if not ranked:
+        return ""
+    name, count = ranked[0]
+    if len(ranked)>1 and count <= ranked[1][1]:
+        return ""
+    # One isolated name amidst other prose can be a passing reference.
+    if count==1 and not (re.search(r"(?m)^\s*"+re.escape(name)+r"\s*$", excerpt[:450]) or pair_for(name)!=name):
+        return ""
+    return pair_for(name)
+
+
+def letter_greeting(name):
+    if not name:
+        return "Здравствуйте!"
+    first = name.split()[0].split("-")[0].title()
+    known = LETTER_PEOPLE.get(first.replace("ё","е"))
+    if known in LETTER_NAMES_F or first in ("Госпожа", "Мисс", "Миссис"):
+        return f"Уважаемая {name}!"
+    if known in LETTER_NAMES_M or first in ("Господин", "Мистер"):
+        return f"Уважаемый {name}!"
+    return f"Здравствуйте, {name}!"
+
+
+def validate_preview_movie(raw):
+    """Bounded ISO base media boxes. Accept an MP4 video track with AVC and optional AAC."""
+    def boxes(start, end):
+        count = 0
+        while start < end:
+            count += 1
+            if count > 4096 or end - start < 8:
+                raise RequestError(400, "preview_movie")
+            size = int.from_bytes(raw[start:start+4], "big")
+            kind = raw[start+4:start+8]
+            header = 8
+            if size == 1:
+                size = int.from_bytes(raw[start+8:start+16], "big")
+                header = 16
+            elif size == 0:
+                size = end - start
+            if size < header or start + size > end:
+                raise RequestError(400, "preview_movie")
+            yield kind, start + header, start + size
+            start += size
+
+    if raw[4:8] != b"ftyp" or len(raw) < 128:
+        raise RequestError(400, "preview_movie")
+    data = video = False
+    for kind, a, b in boxes(0, len(raw)):
+        if kind == b"mdat" and b > a:
+            data = True
+        if kind != b"moov":
+            continue
+        for atom, left, right in boxes(a, b):
+            if atom != b"trak":
+                continue
+            for key, i, j in boxes(left, right):
+                if key != b"mdia":
+                    continue
+                track, codec = None, None
+                for field, p, q in boxes(i, j):
+                    if field == b"hdlr" and q-p >= 12:
+                        track = raw[p+8:p+12]
+                    if field == b"minf":
+                        for sub, u, v in boxes(p, q):
+                            if sub == b"stbl":
+                                for name, x, y in boxes(u,v):
+                                    if name == b"stsd" and y-x>=16:
+                                        codec = raw[x+12:x+16]
+                if track == b"vide":
+                    if codec not in (b"avc1", b"avc3"):
+                        raise RequestError(400, "preview_codec")
+                    video = True
+                if track == b"soun" and codec != b"mp4a":
+                    raise RequestError(400, "preview_codec")
+    if not data or not video:
+        raise RequestError(400, "preview_movie")
+
+
+def movie_range(header, length):
+    """Return a single byte interval, including open-ended and suffix requests."""
+    if header is None:
+        return 0, length-1
+    match = re.fullmatch(r"bytes=([0-9]{0,12})-([0-9]{0,12})", header.strip())
+    if not match or not any(match.groups()):
+        return None
+    if not match[1]:
+        count = min(int(match[2]), length)
+        return (length-count, length-1) if count else None
+    start = int(match[1])
+    end = min(int(match[2]), length-1) if match[2] else length-1
+    return (start, end) if start <= end else None
+
+
+def preview_letter(db):
+    # Older, still-valid tests have no letter table. Read their text without
+    # changing the link, the book, or its original expiry.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='letter'").fetchone():
+        row = db.execute("SELECT * FROM letter WHERE slot=1").fetchone()
+        if row:
+            return dict(row)
+    texts = (row[0] for row in db.execute(
+        "SELECT substr(prose,1,5400) FROM page WHERE prose IS NOT NULL ORDER BY position LIMIT 14"))
+    recipient = letter_recipient(texts)
+    if len(recipient) > 80:
+        recipient = ""
+    return dict(slot=1, recipient=recipient, suggested=recipient, version=0, movie="", size=0)
+
+
+def save_preview_letter(db, info, recipient, film):
+    # Only a successfully validated edit replaces the old letter and video.
+    movie, size = info["movie"], info["size"]
+    if film is not None:
+        db.execute("DELETE FROM movie_parts")
+        movie = secrets.token_urlsafe(16) if film else ""
+        size = len(film)
+        db.executemany("INSERT INTO movie_parts(position,content) VALUES (?,?)",
+                       ((i//MOVIE_PART, memoryview(film)[i:i+MOVIE_PART]) for i in range(0,size,MOVIE_PART)))
+    db.execute("""INSERT INTO letter(slot,recipient,suggested,version,movie,size) VALUES(1,?,?,?,?,?)
+                  ON CONFLICT(slot) DO UPDATE SET recipient=excluded.recipient,version=excluded.version,
+                      movie=excluded.movie,size=excluded.size""",
+               (recipient, info["suggested"], info["version"]+1, movie, size))
+    return preview_letter(db)
 
 
 def chapter_heading(prose):
@@ -1644,6 +1897,15 @@ class SiteServer(ThreadingHTTPServer):
                         position INTEGER PRIMARY KEY, jpeg BLOB NOT NULL, prose TEXT, heading TEXT,
                         slot INTEGER NOT NULL DEFAULT 1 REFERENCES preview(slot) ON DELETE CASCADE
                     );
+                    CREATE TABLE IF NOT EXISTS letter (
+                        slot INTEGER PRIMARY KEY REFERENCES preview(slot) ON DELETE CASCADE,
+                        recipient TEXT NOT NULL, suggested TEXT NOT NULL, version INTEGER NOT NULL,
+                        movie TEXT NOT NULL, size INTEGER NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS movie_parts (
+                        position INTEGER PRIMARY KEY, content BLOB NOT NULL,
+                        slot INTEGER NOT NULL DEFAULT 1 REFERENCES preview(slot) ON DELETE CASCADE
+                    );
                 """)
             return db
         except Exception:
@@ -2561,20 +2823,125 @@ class Handler(BaseHTTPRequestHandler):
             pages.append(jpeg)
         return pages
 
-    def preview_upload(self):
-        # Original PDFs, filenames and customer identifiers are never part of a preview.
+    def preview_packet(self, limit):
         length = self.headers.get("Content-Length", "")
-        if (not length.isdecimal() or len(length) > 9
-                or not 4 < int(length) <= BOOK_PAGES_LIMIT + PREVIEW_TEXT_LIMIT + 8196):
+        if (self.headers.get_content_type() != "application/octet-stream" or not length.isdecimal()
+                or len(length) > 9 or not 4 < int(length) <= limit + 8196):
             raise RequestError(413, "book_pages")
         size = int.from_bytes(self.rfile.read(4), "big")
-        if not 0 < size <= min(8192, int(length) - 4):
+        if not 0 < size <= min(8192, int(length)-4):
             raise RequestError(400, "book_pages")
         try:
             meta = json.loads(self.rfile.read(size).decode("utf-8"))
         except (ValueError, UnicodeError, RecursionError):
             raise RequestError(400, "book_pages") from None
-        if not isinstance(meta, dict) or set(meta) != {"volume", "previous", "sizes", "textBytes"}:
+        if not isinstance(meta, dict):
+            raise RequestError(400, "book_pages")
+        return meta, int(length) - size - 4
+
+    def preview_clip(self, size):
+        if not size:
+            return b""
+        raw = self.rfile.read(size)
+        if len(raw) != size:
+            raise RequestError(400, "preview_movie")
+        validate_preview_movie(raw)
+        scan_book_sources(self.server.clamd_socket, [("letter.mp4", "video/mp4", raw)])
+        return raw
+
+    def edit_letter(self):
+        if self.headers.get_content_type() == "application/json":
+            meta, length = self.body(), 0
+        else:
+            meta, length = self.preview_packet(PREVIEW_MOVIE_LIMIT)
+        if (set(meta) != {"id","version","recipient","video"}
+                or not isinstance(meta["id"], str) or not KEY.fullmatch(meta["id"])
+                or type(meta["version"]) is not int or meta["video"] not in ("keep","replace","remove")
+                or (meta["video"] == "replace") != bool(length) or length > PREVIEW_MOVIE_LIMIT):
+            raise RequestError(400, "book_letter")
+        value = meta["recipient"]
+        if not isinstance(value, str) or len(value) > 80:
+            raise RequestError(400, "book_name")
+        name = " ".join(value.split())
+        if name and (not name[0].isalpha() or not name[-1].isalpha()
+                     or any(not c.isalpha() and c not in " -'’" for c in name)):
+            raise RequestError(400, "book_name")
+        if not self.server.preview_file.is_file():
+            raise RequestError(409, "preview_stale")
+        film = None if meta["video"]=="keep" else self.preview_clip(length)
+        with closing(self.server.preview_db(create=True)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM preview WHERE id=? AND expires>?",
+                             (meta["id"],int(time.time()))).fetchone()
+            if not row:
+                raise RequestError(409, "preview_stale")
+            info = preview_letter(db)
+            if info["version"] != meta["version"]:
+                raise RequestError(409, "preview_stale")
+            if length and shutil.disk_usage(self.server.preview_file.parent).free < FREE_STORAGE_RESERVE + length*2:
+                raise RequestError(507, "storage")
+            return row, save_preview_letter(db, info, name, film)
+
+    def serve_preview_movie(self, handle):
+        # The URL holds only an identifier. A separate path-scoped HttpOnly ticket
+        # is issued to a reader that supplied the valid fragment in a same-origin POST.
+        if (not KEY.fullmatch(handle) or not self.server.preview_file.is_file()
+                or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+            raise RequestError(404, "missing")
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            raise RequestError(404, "missing") from None
+        ticket = cookies.get(MOVIE_COOKIE)
+        if (not ticket or not re.fullmatch(r"[a-f0-9]{64}", ticket.value)
+                or not hmac.compare_digest(self.server.proof("preview-movie", handle), ticket.value)):
+            raise RequestError(404, "missing")
+        with closing(self.server.preview_db()) as db:
+            row = db.execute("""SELECT size FROM letter JOIN preview USING(slot)
+                                WHERE movie=? AND expires>?""", (handle, int(time.time()))).fetchone()
+            if not row:
+                raise RequestError(404, "missing")
+            length = row["size"]
+            wanted = self.headers.get("Range")
+            bounds = movie_range(wanted, length)
+            headers = (("Accept-Ranges", "bytes"), ("Cross-Origin-Resource-Policy", "same-origin"),
+                       ("X-Robots-Tag", "noindex, noarchive"), ("Content-Security-Policy", "default-src 'none'; sandbox"))
+            if not bounds:
+                self.reply(416,b"","video/mp4",headers=headers+(("Content-Range",f"bytes */{length}"),))
+                return
+            start, end = bounds
+            if wanted:
+                headers += (("Content-Range", f"bytes {start}-{end}/{length}"),)
+            self.reply(206 if wanted else 200, b"", "video/mp4", headers=headers,
+                       head_length=end-start+1, cache_control="private, no-store")
+            if self.command=="HEAD":
+                return
+            # Never keep a database lock across a slow client write. Revocation,
+            # replacement and expiry also stop a stream that is already underway.
+            while start <= end:
+                index, offset = divmod(start, MOVIE_PART)
+                part = db.execute("""SELECT content FROM movie_parts JOIN letter USING(slot) JOIN preview USING(slot)
+                                     WHERE position=? AND movie=? AND expires>?""",
+                                  (index, handle, int(time.time()))).fetchone()
+                if not part:
+                    self.close_connection = True
+                    return
+                chunk = memoryview(part[0])[offset:offset+end-start+1]
+                if not chunk:
+                    self.close_connection = True
+                    return
+                self.wfile.write(chunk)
+                start += len(chunk)
+
+    def preview_upload(self):
+        # The PDF stays on the owner's device. Only rendered pages, optional
+        # reading text and the selected short clip go to the preview database.
+        meta, length = self.preview_packet(BOOK_PAGES_LIMIT + PREVIEW_TEXT_LIMIT + PREVIEW_MOVIE_LIMIT)
+        clip_size = meta.pop("movieBytes", 0)
+        if type(clip_size) is not int or not 0 <= clip_size <= PREVIEW_MOVIE_LIMIT:
+            raise RequestError(400, "preview_movie")
+        if set(meta) != {"volume", "previous", "sizes", "textBytes"}:
             raise RequestError(400, "book_pages")
         volume, previous, sizes, length_text = (meta[k] for k in ("volume", "previous", "sizes", "textBytes"))
         if (not isinstance(volume, str) or volume not in BOOK_VOLUMES
@@ -2582,7 +2949,7 @@ class Handler(BaseHTTPRequestHandler):
                 or not isinstance(sizes, list) or not 1 <= len(sizes) <= BOOK_PAGE_COUNT
                 or not all(type(n) is int and 0 < n <= 2*1024*1024 for n in sizes)
                 or type(length_text) is not int or not 0 <= length_text <= PREVIEW_TEXT_LIMIT
-                or sum(sizes) > BOOK_PAGES_LIMIT or 4 + size + sum(sizes) + length_text != int(length)):
+                or sum(sizes) > BOOK_PAGES_LIMIT or sum(sizes) + length_text + clip_size != length):
             raise RequestError(400, "book_pages")
         images = self.book_page_images(sizes)
         texts = [""] * len(images)
@@ -2595,6 +2962,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
             except (ValueError, UnicodeError, RecursionError):
                 raise RequestError(400, "book_pages") from None
+        film = self.preview_clip(clip_size)
         with closing(self.server.preview_db(create=True)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
@@ -2611,13 +2979,15 @@ class Handler(BaseHTTPRequestHandler):
             db.executemany("INSERT INTO page(position,jpeg,prose,heading) VALUES(?,?,?,?)",
                            ((i, jpeg, s if s.strip() else None, chapter_heading(s))
                             for i, (jpeg, s) in enumerate(zip(images, texts), 1)))
-            return db.execute("SELECT * FROM preview").fetchone()
+            info = preview_letter(db)
+            row = db.execute("SELECT * FROM preview").fetchone()
+            return row, save_preview_letter(db, info, info["recipient"], film)
 
-    def admin_preview(self):
+    def admin_preview(self, edit=False):
         row = None
-        if self.headers.get_content_type() == "application/octet-stream":
+        if edit or self.headers.get_content_type() == "application/octet-stream":
             with self.upload_slot():
-                row = self.preview_upload()
+                row, info = self.edit_letter() if edit else self.preview_upload()
         else:
             body = self.body()
             remove = set(body) == {"remove"} and isinstance(body["remove"], str) and KEY.fullmatch(body["remove"])
@@ -2625,14 +2995,20 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(400, "admin_query")
             if self.server.preview_file.is_file():
                 with closing(self.server.preview_db()) as db, db:
+                    db.execute("BEGIN IMMEDIATE" if remove else "BEGIN")
                     if remove and not db.execute("DELETE FROM preview WHERE id=?", (body["remove"],)).rowcount:
                         raise RequestError(409, "preview_stale")
                     row = db.execute("SELECT * FROM preview WHERE expires>?", (int(time.time()),)).fetchone()
+                    if row:
+                        info = preview_letter(db)
         active = None
         if row:
             token = self.server.preview_token(row["id"])
             active = dict(id=row["id"], volume=row["volume"], pages=row["pages"], readable=row["readable"],
                           expires=row["expires"], remaining=max(0, row["expires"] - int(time.time())),
+                          letter=dict(recipient=info["recipient"], suggested=info["suggested"],
+                                      greeting=letter_greeting(info["recipient"]), version=info["version"],
+                                      size=info["size"]),
                           url=f"{self.server.origin}/book-preview#{token}")
         self.send_json({"active": active, "volumes": [
             dict(key=k, title=v[0], cover=library_covers()[k]) for k, v in BOOK_VOLUMES.items()
@@ -2645,6 +3021,7 @@ class Handler(BaseHTTPRequestHandler):
         token = body.get("token")
         if not isinstance(token, str) or not TOKEN.fullmatch(token) or not self.server.preview_file.is_file():
             raise RequestError(404, "missing")
+        cookie = None
         # No fallback to a paid gift. Each request authorizes its own short read transaction.
         with closing(self.server.preview_db()) as db:
             db.execute("BEGIN")
@@ -2658,6 +3035,12 @@ class Handler(BaseHTTPRequestHandler):
                               volume=list(BOOK_VOLUMES).index(volume)+1, cover=library_covers()[volume],
                               textPages=[p for p, _ in index], chapters=[[p, h] for p, h in index if h],
                               remaining=row["expires"] - int(time.time()))
+                info = preview_letter(db)
+                result["letter"] = dict(greeting=letter_greeting(info["recipient"]), movie=info["movie"])
+                if info["movie"]:
+                    ticket = self.server.proof("preview-movie", info["movie"])
+                    cookie = (f"{MOVIE_COOKIE}={ticket}; Path={MOVIE_PATH}; HttpOnly; SameSite=Strict; "
+                              f"Max-Age={max(0,result['remaining'])}" + ("; Secure" if self.server.secure else ""))
             elif type(body.get("revision")) is not int or body["revision"] != 1:
                 raise RequestError(400, "book_pages")
             elif set(body) == {"token","revision","search"} and isinstance(body["search"], str):
@@ -2679,7 +3062,7 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(result, bytes):
             self.reply(200, result, "image/jpeg", headers=(("X-Robots-Tag", "noindex, noarchive"),))
         else:
-            self.send_json(result)
+            self.send_json(result, cookie=cookie)
 
     def change_book_link(self, db, email, identifier, body):
         action, version = body.get("action"), body.get("version")
@@ -2961,8 +3344,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
-        if (method, path) == ("POST", "/api/admin/book/preview"):
-            self.admin_preview()
+        if method == "POST" and path in ("/api/admin/book/preview", "/api/admin/book/preview/letter"):
+            self.admin_preview(edit=path.endswith("/letter"))
             return
         if self.server.payments and method == "POST" and path in (
                 "/api/admin/newspaper/publish", "/api/admin/newspaper/correct"):
@@ -3321,6 +3704,9 @@ class Handler(BaseHTTPRequestHandler):
         if self._postcard_route:
             self.postcard_request(method, path, url.query)
             return
+        if method in ("GET", "HEAD") and path.startswith(MOVIE_PATH):
+            self.serve_preview_movie(path[len(MOVIE_PATH):])
+            return
         if method in ("GET", "HEAD") and path.startswith(STOREFRONT_PREFIX):
             self.storefront_asset(path[len(STOREFRONT_PREFIX):])
             return
@@ -3349,7 +3735,7 @@ class Handler(BaseHTTPRequestHandler):
             preview = path == "/book-preview"
             template = b"book-preview-template" if preview else b"book-reader-template"
             markup = extract_template(SITE.read_bytes(), template)[0]
-            resources = "img-src 'self' blob: data:; font-src 'self'" if preview else "img-src blob: data:"
+            resources = "img-src 'self' blob: data:; font-src 'self'; media-src 'self'" if preview else "img-src blob: data:"
             markup = markup.replace(b"BOOK_WORDMARK", administrator_wordmark())
             self.reply(200, full_page(markup, b"<!-- book-reader-body -->").replace(b"BOOK_NONCE", nonce.encode()),
                        "text/html; charset=utf-8", headers=(("X-Robots-Tag", "noindex, nofollow, noarchive"),
