@@ -1332,7 +1332,7 @@ const reduce=matchMedia('(prefers-reduced-motion:reduce)'), narrow=matchMedia('(
 const library=$('library'), reader=$('reader'), stage=$('stage'), sheet=$('sheet');
 const token=location.hash.slice(1);
 addEventListener('hashchange',()=>location.reload());
-let meta, scene, paused=!!navigator.connection?.saveData;
+let meta, scene, softwareOnly=false, paused=!!navigator.connection?.saveData;
 const still=()=>paused||reduce.matches;
 // A small, demand-rendered perspective scene. Units are viewport heights.
 // The bindings have rounded backs, raised bands, separate boards and a page block.
@@ -1695,11 +1695,14 @@ async function mountScene(bookData){
   library.onpointermove=e=>{if(!area)return;if(e.pointerType==='mouse'||e.isPrimary)aim(clamp((2*e.clientX-library.clientWidth)/area.W,-1,1),clamp(2*e.clientY/area.H-1,-1,1))};
   library.onpointerleave=()=>aim(0,0);
   library.onpointerup=e=>{if(e.pointerType!=='mouse')aim(0,0)};
-  function lost(e){
-    e.preventDefault();
+  function lost(){
+    // We are switching to Canvas for this visit. Cancelling the event asks
+    // WebKit to restore a context we no longer use, sometimes in a tight loop.
     if(!stopped&&gpu){fallbackMode();paint()}
   }
   function fallbackMode(){
+    softwareOnly=true;
+    canvas.removeEventListener('webglcontextlost',lost);
     if(gpu&&!gpu.lost())gpu.clear();
     gpu=null;
     library.dataset.graphics='canvas';
@@ -1791,7 +1794,7 @@ async function mountScene(bookData){
   }
   try{
     [cover,atlas,spine]=await Promise.all([texture(bookData.cover),texture(art.atlas),texture(art.names[bookData.volume-1])]);
-    gpu=renderer(canvas);
+    gpu=softwareOnly?null:renderer(canvas);
     if(!gpu)fallbackMode();
     else{
       canvas.addEventListener('webglcontextlost',lost);
