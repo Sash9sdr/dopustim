@@ -1644,8 +1644,8 @@ async function mountScene(bookData){
       for(const node of simple.querySelectorAll('.support'))node.remove();
       for(const book of siblings){
         const b=document.createElement('i');b.className='support';
-        Object.assign(b.style,{left:(a*.5+book.x-book.t/2)*H+'px',top:(.5+book.y-book.h/2)*H+'px',
-          width:book.t*H+'px',height:(book.h+.014)*H+'px',transform:'rotate('+book.roll+'rad)',
+        Object.assign(b.style,{left:(a*.5+book.x-book.t/2)*100/a+'%',top:(.5+book.y-book.h/2)*100+'%',
+          width:book.t*100/a+'%',height:(book.h+.014)*100+'%',transform:'rotate('+book.roll+'rad)',
           backgroundImage:'url("'+art.atlas+'")',backgroundPosition:(book.skin*20)+'% center'});
         simple.insertBefore(b,fallback);
       }
@@ -1655,8 +1655,10 @@ async function mountScene(bookData){
   function bounds(){
     const {w,h,t,base,H,aspect}=area;
     const size=Math.min(.63,aspect*1.14);
-    Object.assign(hot.style,{left:'50%',top:(pick>.5?.474:.5+base-h/2)*H+'px',
-      width:(pick>.5?size*w/h+.025:t*1.72)*H+'px',height:(pick>.5?size:h+.014)*H+'px'});
+    // Match the stretched canvas even before a new room texture finishes loading.
+    const width=(pick>.5?size*w/h+.025:t*1.72)*H;
+    Object.assign(hot.style,{left:'50%',top:(pick>.5?.474:.5+base-h/2)*100+'%',
+      width:width*100/Math.max(1,library.clientWidth)+'%',height:(pick>.5?size:h+.014)*100+'%'});
   }
   function paint(){
     if(!area||stopped)return;
@@ -1721,6 +1723,7 @@ async function mountScene(bookData){
     const src=type()==='tall'?art['library-tall']:type()==='square'?art.square:art.library;
     const serial=++roomSerial;
     if(background!==src){
+      if(area){measure();paint()}
       const pic=await texture(src);
       if(stopped||serial!==roomSerial)return;
       background=src;room.hidden=!!gpu;
