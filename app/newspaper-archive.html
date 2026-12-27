@@ -946,17 +946,7 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
 .post-autograph{font:600 italic 1.36em/1.08 OwlItalic,var(--post-type);transform:rotate(-3deg) skewX(-5deg);transform-origin:left bottom;letter-spacing:-.025em;color:#173c31;margin:.38em 0 .11em}
 .post-office{font:600 .85em/1.24 OwlSerif,var(--post-type);color:#583f24}
 .post-stamp{flex:0 0 auto;color:#863622;width:clamp(72px,16vw,100px);height:auto;transform:rotate(14deg);opacity:.69;mix-blend-mode:multiply}
-#post-vision{margin-top:1.15em;text-align:center}
-#post-reveal{position:relative;max-width:100%;min-height:56px;padding:12px clamp(14px,3.8vw,33px);gap:.55em;
- font:600 1.08em/1.16 OwlSerif,var(--post-type);letter-spacing:.015em;text-wrap:balance;border-radius:6px;border:1px solid #5b210f;
- background:linear-gradient(119deg,#6e1d18,#922f22 45%,#651812);color:#fff3cb;text-shadow:0 1px 3px #370000;
- box-shadow:inset 0 0 0 1px #f6cf794f,0 4px 9px #60200f38,0 1px 0 #380e04;overflow:hidden}
-#post-reveal:before{content:"";position:absolute;inset:4px;border-radius:3px;border:1px solid #e6b964b3}
-#post-reveal:after{content:"";position:absolute;inset:0;transform:translateX(-104%);background:linear-gradient(112deg,transparent 23%,#ffd48657,transparent 76%);animation:post-brass 4s ease-out 1s infinite}
-@keyframes post-brass{0%{transform:translateX(-105%)}39%,100%{transform:translateX(105%)}}
-#post-reveal svg{width:26px;height:26px;color:#ffdd85}
 #mail.frozen *,#mail.frozen *:before,#mail.frozen *:after{animation:none!important;transition:none!important}
-#post-reveal:focus-visible,#ink-retry:focus-visible{outline:2px solid #4d1f13;outline-offset:3px}
 #mail.opening #post-scroll{overflow:hidden;pointer-events:none}
 #mail.opening #parchment{opacity:0}
 #mail.opening #post-close{opacity:.79}
@@ -970,13 +960,10 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
  .post-castle{width:clamp(172px,54vw,264px);margin-top:0}
  .post-heading p{font-size:clamp(12.5px,3.2vw,14px);letter-spacing:.08em}
  .quill-rule{margin:14px auto}
- #post-reveal{width:100%;min-height:52px;font-size:1.12em;letter-spacing:0}
  .post-stamp{width:clamp(59px,17vw,92px)}
  .post-autograph{font-size:1.21em}
 }
 @media(max-width:359px){
- #post-reveal{font-size:17px;padding-inline:9px;gap:7px}
- #post-reveal svg{width:22px;height:22px}
  .post-sign{gap:4px}
  .post-sign .post-autograph{font-size:18px}
  .post-office{font-size:13px}
@@ -986,76 +973,40 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
  .post-castle{width:170px}
  #school-name{font-size:39px}
 }
-/* A stationary torn edge and a second, expanding blot act on the live video.
-   Only the video is masked. All taps, captions and the timeline stay outside it. */
-#ink-player{--aspect:1.77778;--line:#8959214f;--accent:#7d2f21;--paper:#f0d7a4;position:relative;
-  margin-inline:calc(var(--px)*-.42);isolation:isolate;text-align:center;scroll-margin-block:var(--top) var(--bottom)}
-.ink-window{position:relative;margin:0 auto;width:min(100%,calc(64dvh * var(--aspect)));aspect-ratio:var(--aspect);isolation:isolate;overflow:hidden}
+/* A droplet spreads once, independently of the film's native loop. */
+#ink-player{--aspect:1.77778;position:relative;margin:1em calc(var(--px)*-.42) 0;isolation:isolate;pointer-events:none;user-select:none;-webkit-touch-callout:none}
+.ink-window{position:relative;margin:0 auto;width:min(100%,calc(min(52dvh,480px) * var(--aspect)));aspect-ratio:var(--aspect);isolation:isolate;overflow:hidden}
 .ink-border,#ink-wash{position:absolute;inset:0;-webkit-mask-position:50% 50%;mask-position:50% 50%;
  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:100% 100%;mask-size:100% 100%}
 .ink-border{-webkit-mask-image:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp");mask-image:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp")}
 #ink-wash{background:radial-gradient(ellipse at 50% 49%,#735527,#302622 48%,#151616 90%)}
-#ink-player.showing #ink-wash{-webkit-mask-image:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp");mask-image:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp");animation:ink-arrive 1.58s cubic-bezier(.26,.35,.15,.96) forwards}
+#ink-player.showing #ink-wash{-webkit-mask-image:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp");mask-image:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp");animation:ink-arrive 1.65s cubic-bezier(.33,.04,.22,1) both}
 @keyframes ink-arrive{
-  0%{-webkit-mask-size:4% 4%;mask-size:4% 4%}
-  14%{-webkit-mask-size:46% 41%;mask-size:46% 41%}
-  31%{-webkit-mask-size:86% 76%;mask-size:86% 76%}
-  55%{-webkit-mask-size:133% 149%;mask-size:133% 149%}
+  0%{-webkit-mask-size:3px 3px;mask-size:3px 3px}
+  16%{-webkit-mask-size:14px 14px;mask-size:14px 14px}
+  32%{-webkit-mask-size:42% 38%;mask-size:42% 38%}
+  51%{-webkit-mask-size:91% 86%;mask-size:91% 86%}
+  73%{-webkit-mask-size:144% 149%;mask-size:144% 149%}
   100%{-webkit-mask-size:264% 264%;mask-size:264% 264%}
 }
 .ink-window:before{content:"";position:absolute;inset:0;pointer-events:none;background:#714827a1;
  -webkit-mask:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp") center/contain no-repeat;mask:url("/assets/storefront/15ef7393d6c21c9b8395bf41ad73f6d16d75e5ece96d8f9678071189bda110f8.webp") center/100% 100% no-repeat;transform:rotate(-1.3deg) scale(1.035,.989);opacity:.58}
-#ink-player.budding .ink-window:before,#ink-player.budding .ink-border{opacity:0}
 #ink-player.showing .ink-window:before{animation:ink-edge 1.56s ease-out both}
 @keyframes ink-edge{0%,55%{opacity:0}100%{opacity:.58}}
-#ink-player.showing #post-film{animation:ink-develop .62s ease-out both}
+#ink-player.showing #post-film{animation:ink-develop 1.05s ease-in-out both}
 @keyframes ink-develop{0%{opacity:.12}100%{opacity:1}}
-#ink-player.budding #ink-load{background:transparent;color:#4f2817;text-shadow:none;white-space:nowrap;top:56%;opacity:1;animation:ink-wait 1.25s linear both}
-#ink-player.budding #ink-load:before{content:"";position:absolute;left:50%;bottom:100%;width:32px;height:32px;background:#41251c;
- -webkit-mask:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp") center/contain no-repeat;mask:url("/assets/storefront/f83e1ec56dda10cea758facc0d38e59fcb51a028d04fbdc070e91cb018385e55.webp") center/contain no-repeat;transform:translateX(-50%);animation:ink-drop 1.3s ease-in-out infinite alternate}
-@keyframes ink-wait{0%,60%{opacity:0}100%{opacity:1}}
-@keyframes ink-drop{0%{transform:translateX(-50%) scale(.6)}100%{transform:translateX(-50%) scale(1.12)}}
 #post-film{display:block;width:100%;height:100%;object-fit:contain;filter:sepia(.26) saturate(.9) contrast(1.04);pointer-events:none;background:transparent}
 #ink-wash:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 36%,#25150b47 92%),var(--vellum);
  background-size:cover;opacity:.14;mix-blend-mode:multiply;pointer-events:none}
-#ink-load{position:absolute;max-width:80%;top:50%;left:50%;transform:translate(-50%,-50%);color:#ffebbf;padding:.5em 1em;text-shadow:0 1px 5px #000;
- font:600 italic 1em/1.1 OwlItalic,var(--post-type);border-radius:24px;background:#1f100b99}
-#ink-surface{position:absolute;inset:0;width:100%;height:100%;border-radius:0;color:#ffedc7}
-#ink-surface span:not(:empty){display:flex;align-items:center;justify-content:center;width:52px;aspect-ratio:1;border:1px solid #f6d692b3;border-radius:50%;background:#2b120ecf;box-shadow:0 2px 12px #0904007a}
-#ink-surface svg{width:24px;height:24px}
-#ink-buttons{margin:4px auto 0;display:grid;align-items:center;grid-template-columns:44px minmax(0,1fr) auto 44px 44px;max-width:534px;
- gap:3px;color:#4e2a18;padding:1px 4px;border-block:1px solid #98652e63}
-#ink-buttons svg{width:20px;height:20px}
-#ink-buttons button{width:44px}
-#ink-buttons button:hover{background:#a2703818}
-#ink-time{font:500 13px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-left:7px}
-#ink-hide,#ink-retry{padding:5px 14px;font:600 max(16px,.96em)/1.16 OwlSerif,var(--post-type);color:#68261c;text-decoration:underline;text-underline-offset:.2em}
-#ink-error{padding:1em .9em .2em;font-size:.95em}
-#ink-error button{margin-top:.7em}
-#ink-player.failed .ink-window,#ink-player.failed #ink-buttons{display:none}
-#ink-player.expanded{position:fixed;inset:0;margin:0;padding:calc(var(--top) + 48px) var(--side) var(--bottom);display:flex;flex-direction:column;justify-content:center;
- align-items:center;background:radial-gradient(ellipse,#f4dea852,#aa652c72),var(--vellum) center/cover;z-index:5}
-#ink-player.expanded .ink-window{width:min(100%,calc((100dvh - var(--top) - var(--bottom) - 145px)*var(--aspect)));flex:none}
-#ink-player.expanded #ink-buttons{width:min(100%,720px);max-width:unset}
-#mail.cinema #post-scroll{inset:0;overflow:hidden;transform:none}
-#mail.cinema #parchment{transform:none}
-#mail.cinema #post-close{right:var(--side);top:var(--top)}
-@media(max-height:540px){
- .ink-window{width:min(100%,calc((100dvh - var(--top) - var(--bottom) - 168px)*var(--aspect)))}
- #ink-player.expanded{padding-top:var(--top);padding-inline:var(--side)}
- #ink-player.expanded .ink-window{width:min(calc(100% - 92px),calc((100dvh - var(--top) - var(--bottom) - 52px)*var(--aspect)))}
- #ink-player.expanded #ink-hide{display:none}
+#post-film::-webkit-media-controls{display:none!important}
+#post-film::-webkit-media-controls-enclosure{display:none!important}
+#post-film::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none}
+@supports not ((mask-image:linear-gradient(black,black)) or (-webkit-mask-image:linear-gradient(black,black))){
+ .ink-border{border-radius:39% 48% 41% 44% / 46% 41% 45% 42%}
+ .ink-window:before{display:none}
+ #ink-player.showing #ink-wash{animation-name:ink-circle}
 }
-@media(min-width:480px) and (max-height:540px){
- #ink-player:not(.expanded,.failed){display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center}
- #ink-player:not(.expanded) .ink-window{grid-column:1/-1;width:min(100%,calc((100dvh - var(--top) - var(--bottom) - 124px)*var(--aspect)))}
- #ink-buttons{width:100%}
- #ink-hide{padding:5px 8px;font-size:16px}
-}
-@media(max-width:359px){
- #ink-time{font-size:12px;margin-left:3px}
- #ink-buttons{padding:0;gap:1px}
-}
+@keyframes ink-circle{from{clip-path:circle(2px)}to{clip-path:circle(72%)}}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
@@ -1268,33 +1219,13 @@ h3{font-size:15px;line-height:1.3;margin:18px 0 10px;font-weight:550}
  <use href="#post-spark" x="50" y="25"/><use href="#post-spark" x="23" y="51"/><use href="#post-spark" x="77" y="51"/>
 </svg>
       </div>
-      <div id="post-vision" hidden>
-        <button id="post-reveal" type="button" aria-controls="ink-player">
-          <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" stroke-width="1"/><path d="M11 8.5v11l9-5.5Z" fill="currentColor" stroke="none"/></svg>
-          <span>Увидеть распределение</span>
-        </button>
-        <div id="ink-player" hidden role="group" aria-label="Видео распределения">
-          <div class="ink-window">
-            <div class="ink-border">
-              <div id="ink-wash">
-                <video id="post-film" playsinline webkit-playsinline preload="none" disablepictureinpicture aria-label="Распределение в Большом зале"></video>
-              </div>
+      <div id="ink-player" hidden>
+        <div class="ink-window">
+          <div class="ink-border">
+            <div id="ink-wash">
+              <video id="post-film" muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture disableremoteplayback aria-label="Распределение в Большом зале"></video>
             </div>
-            <div id="ink-load" role="status" hidden>Чернила оживают…</div>
-            <button type="button" id="ink-surface" aria-label="Пауза" tabindex="-1"><span></span></button>
           </div>
-          <div id="ink-error" hidden role="alert">
-            <p>Не удалось открыть видео. Проверьте соединение и попробуйте ещё раз.</p>
-            <button type="button" id="ink-retry">Попробовать снова</button>
-          </div>
-          <div id="ink-buttons">
-            <button type="button" id="ink-play" aria-label="Пауза"><svg aria-hidden="true"><use href="#i-pause"></use></svg></button>
-            <input id="ink-seek" aria-label="Перемотка видео" type="range" min="0" max="1" value="0" step="0.05">
-            <span id="ink-time">0:00</span>
-            <button type="button" id="ink-audio" aria-label="Выключить звук"></button>
-            <button type="button" id="ink-full" aria-label="Развернуть видео"><svg aria-hidden="true"><use href="#i-expand"></use></svg></button>
-          </div>
-          <button type="button" id="ink-hide">Свернуть видео</button>
         </div>
       </div>
       <div class="quill-rule tail" aria-hidden="true"><i></i></div>
@@ -1821,23 +1752,28 @@ function toast(message){
 }
 function dismissToast(){clearTimeout(toastTimer);$('toast').hidden=true}
 function label(button,text){button.setAttribute('aria-label',text);button.title=text}
-// The letter lives in the test shelf only. No video URL is assigned until a tap.
+// Only an open preview letter may request its portrait.
 const mail=$('mail'),post=$('owl-post'), flight=$('mail-flight'), parchment=$('parchment'), paperView=$('post-scroll');
-const player=$('ink-player'), film=$('post-film'), filmSeek=$('ink-seek'), reveal=$('post-reveal');
-let postSequence=0,flightAnimations=[],washTimer,loadTimer,filmSequence=0,lastPosition=0;
+const player=$('ink-player'), film=$('post-film');
+let postSequence=0,flightAnimations=[],filmSequence=0,filmTimer,filmDue=false,readerMoved=false;
 function postMotion(){
   mail.classList.toggle('frozen',still());
-  if(still()||document.hidden){
-    finishFlight();
-    player.classList.remove('showing');
-  }
+  if((still()||document.hidden)&&mail.classList.contains('opening'))unseal();
+  if(still())player.classList.remove('showing');
 }
 function refreshLetter(letter){
   if(!meta||!letter)return;
-  if(meta.letter?.movie!==letter.movie&&!player.hidden)hideMovie(false);
+  const changed=meta.letter?.movie!==letter.movie;
   meta.letter=letter;
   $('salutation').textContent=letter.greeting;
-  $('post-vision').hidden=!letter.movie;
+  if(changed){
+    hideMovie();
+    prepareMovie();
+  }
+}
+function unseal(){
+  finishFlight();
+  prepareMovie();
 }
 function finishFlight(){
   ++postSequence;
@@ -1894,161 +1830,93 @@ function deliverPost(from){
     animatePost(s,[{transform:'scale(1.3)'},{transform:'translate('+Math.cos(theta)*r+'px,'+(Math.sin(theta)*r*.76-34)+'px) scale(.14)'}],580,i*3+597,'ease-out');
   }
   const leaf=animatePost(parchment,paper,duration-960,960,'linear');
-  leaf.onfinish=()=>{if(postSequence===turn)finishFlight()};
+  leaf.onfinish=()=>{if(postSequence===turn)unseal()};
 }
 post.onclick=()=>{
   if(mail.open||busy||!scene||scene.busy||scene.picked||library.hidden)return;
   const from=post.querySelector('.missive').getBoundingClientRect();
   refreshLetter(meta.letter||{greeting:'Здравствуйте!',movie:''});
-  mail.showModal();paperView.scrollTop=0;library.classList.add('reading-mail');scene.quiet();
+  readerMoved=false;mail.showModal();paperView.scrollTop=0;library.classList.add('reading-mail');scene.quiet();
   postMotion();
   if(!still()&&parchment.animate){
-    try{deliverPost(from)}catch{finishFlight()}
-  }
+    try{deliverPost(from)}catch{unseal()}
+  }else prepareMovie();
 };
 function closePost(focus=true){
   if(!mail.open)return;
-  finishFlight();hideMovie(false);mail.close();
+  finishFlight();hideMovie();mail.close();
   library.classList.remove('reading-mail');scene?.quiet();
   if(focus&&!library.hidden)post.focus({preventScroll:true});
 }
-function exitPost(){
-  if(player.classList.contains('expanded'))fitMovie(false);
-  else closePost();
-}
-$('post-close').onclick=exitPost;
-mail.oncancel=e=>{e.preventDefault();exitPost()};
-paperView.onclick=e=>{if(e.target===paperView&&!mail.classList.contains('opening'))exitPost()};
+$('post-close').onclick=()=>closePost();
+mail.oncancel=e=>{e.preventDefault();closePost()};
+paperView.onclick=e=>{if(e.target===paperView&&!mail.classList.contains('opening'))closePost()};
 reduce.addEventListener('change',postMotion);
+addEventListener('pagehide',()=>closePost(false));
 document.addEventListener('visibilitychange',()=>{
   if(!mail.open)return;
   postMotion();
   if(document.hidden)film.pause();
+  else if(!film.hasAttribute('src'))prepareMovie();
+  else if(filmDue)playMovie();
 });
-addEventListener('pagehide',()=>closePost(false));
-function filmTime(n){
-  const sec=Math.max(0,Number.isFinite(n)?Math.floor(n):0);
-  return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
-}
-function updateFilmTime(){
-  const time=film.currentTime||0, length=Number.isFinite(film.duration)?film.duration:0;
-  filmSeek.disabled=!length;
-  filmSeek.max=length||1;
-  filmSeek.value=time;
-  filmSeek.style.setProperty('--at',(length?100*time/length:0)+'%');
-  filmSeek.setAttribute('aria-valuetext',filmTime(time)+' из '+filmTime(length));
-  $('ink-time').textContent=filmTime(length-time);
-}
-function filmButtons(){
-  const playing=!film.paused&&!film.ended;
-  const title=playing?'Пауза':film.ended?'Смотреть ещё раз':'Воспроизвести';
-  label($('ink-play'),title);label($('ink-surface'),title);
-  $('ink-play').innerHTML=icon(playing?'pause':'play');
-  $('ink-surface').firstElementChild.innerHTML=playing||!$('ink-load').hidden?'':icon('play');
-  label($('ink-audio'),film.muted?'Включить звук':'Выключить звук');
-  $('ink-audio').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="'+
-    (film.muted?'M16 9l6 6m0-6-6 6':'M16 8q4 4 0 8m3-11q7 7 0 14')+'"/></svg>';
-}
-function placeMovie(animate=true){
-  if(player.hidden||player.classList.contains('expanded'))return;
-  const rect=player.getBoundingClientRect();
-  const view=paperView.getBoundingClientRect();
-  const top=Math.max(0,paperView.scrollTop+Math.min(rect.top-view.top-5,
-    rect.bottom-view.bottom+parseFloat(getComputedStyle(paperView).paddingBottom)));
-  paperView.scrollTo({top,behavior:animate&&!still()?'smooth':'instant'});
-}
-function fitMovie(full){
-  player.classList.toggle('expanded',full);mail.classList.toggle('cinema',full);
-  label($('post-close'),full?'К письму':'Вернуться к полке');
-  label($('ink-full'),full?'Уменьшить видео':'Развернуть видео');
-  $('ink-full').innerHTML=full?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h6V4m4 0v6h6M4 14h6v6m4 0v-6h6"/></svg>':icon('expand');
-  if(!full&&!player.hidden)placeMovie(false);
-}
-function hideMovie(focus=true){
-  ++filmSequence;
-  clearTimeout(loadTimer);clearTimeout(washTimer);
-  if(player.classList.contains('expanded'))fitMovie(false);
-  player.hidden=true;player.className='';player.style.removeProperty('--aspect');
+function hideMovie(){
+  ++filmSequence;clearTimeout(filmTimer);filmDue=false;
+  player.hidden=true;player.classList.remove('showing');
   if(film.hasAttribute('src')){
     film.pause();film.removeAttribute('src');film.load();
   }
-  $('ink-error').hidden=$('ink-load').hidden=true;
-  reveal.hidden=false;
-  if(focus){
-    paperView.scrollTo({top:lastPosition,behavior:still()?'instant':'smooth'});
-    reveal.focus({preventScroll:true});
-  }
 }
-function filmProblem(){
-  if(player.hidden||!film.hasAttribute('src'))return;
-  clearTimeout(loadTimer);$('ink-load').hidden=true;
-  if(player.classList.contains('expanded'))fitMovie(false);
-  film.pause();player.classList.add('failed');$('ink-error').hidden=false;
-  $('ink-retry').focus({preventScroll:true});placeMovie();
+function prepareMovie(){
+  const movie=meta?.letter?.movie;
+  if(!mail.open||mail.classList.contains('opening')||document.hidden||film.hasAttribute('src'))return;
+  if(!movie||!/^[A-Za-z0-9_-]{22}$/.test(movie))return;
+  const run=++filmSequence;
+  film.defaultMuted=film.muted=film.loop=film.playsInline=true;
+  film.src='/api/book-preview/movie/'+movie;
+  // Buffer during the pause after the envelope opens. Never start under the flap.
+  filmTimer=setTimeout(()=>{
+    if(run!==filmSequence)return;
+    filmDue=true;
+    playMovie();
+  },1000);
 }
-function requestPlay(){
+function playMovie(){
+  if(!mail.open||document.hidden||!filmDue||!film.paused)return;
   const run=filmSequence;
   film.play()?.catch(error=>{
-    if(run!==filmSequence||player.hidden||error.name==='AbortError')return;
-    if(error.name==='NotAllowedError'){
-      clearTimeout(loadTimer);$('ink-load').hidden=true;player.classList.remove('budding');filmButtons();
-    }else filmProblem();
+    if(run!==filmSequence||error.name==='AbortError')return;
+    if(error.name==='NotAllowedError')revealPortrait();
+    else hideMovie();
   });
 }
-function toggleFilm(){if(film.paused||film.ended)requestPlay();else film.pause()}
-function watchMovie(){
-  const movie=meta?.letter?.movie;
-  if(!mail.open||!movie||!/^[A-Za-z0-9_-]{22}$/.test(movie))return;
-  if(!player.hidden)hideMovie(false);
-  const run=++filmSequence;
-  lastPosition=paperView.scrollTop;
-  reveal.hidden=true;player.hidden=false;player.classList.add('budding');
-  $('ink-error').hidden=true;$('ink-load').hidden=false;
-  film.src='/api/book-preview/movie/'+movie;
-  requestPlay();updateFilmTime();filmButtons();
-  $('ink-play').focus({preventScroll:true});
-  loadTimer=setTimeout(()=>{if(run===filmSequence&&!film.readyState)filmProblem()},25000);
-  placeMovie();
-}
-film.onloadedmetadata=()=>{
-  if(player.hidden||!film.videoWidth||!film.videoHeight)return;
+function revealPortrait(){
+  if(!filmDue||!mail.open||document.hidden||!player.hidden||!film.videoWidth||!film.videoHeight)return;
+  const before=parchment.getBoundingClientRect().top;
   player.style.setProperty('--aspect',film.videoWidth/film.videoHeight);
-  updateFilmTime();placeMovie();
-};
-film.onloadeddata=()=>{
-  if(player.hidden||player.classList.contains('failed'))return;
-  clearTimeout(loadTimer);$('ink-load').hidden=true;
-  player.classList.remove('budding');
-  if(!still()){
-    player.classList.add('showing');
-    washTimer=setTimeout(()=>player.classList.remove('showing'),1650);
+  player.classList.toggle('showing',!still());
+  player.hidden=false;
+  const bottom=player.getBoundingClientRect().bottom;
+  const shift=before-parchment.getBoundingClientRect().top;
+  if(shift>0&&!still()&&parchment.animate){
+    flightAnimations.push(parchment.animate([{transform:'translateY('+shift+'px)'},{transform:'translateY(0)'}],
+      {duration:540,easing:'cubic-bezier(.27,.01,.23,1)'}));
   }
-  filmButtons();
-};
-film.onplaying=()=>{clearTimeout(loadTimer);$('ink-load').hidden=true;filmButtons()};
-film.onwaiting=()=>{if(!player.hidden&&!film.paused)$('ink-load').hidden=false};
-film.onpause=()=>{if(film.readyState)$('ink-load').hidden=true;filmButtons()};
-film.onplay=film.onvolumechange=film.onended=filmButtons;
-film.ontimeupdate=film.ondurationchange=updateFilmTime;
-film.onerror=filmProblem;
-filmSeek.oninput=()=>{if(film.readyState)film.currentTime=+filmSeek.value};
-reveal.onclick=watchMovie;
-$('ink-surface').onclick=$('ink-play').onclick=toggleFilm;
-$('ink-hide').onclick=()=>hideMovie();
-$('ink-audio').onclick=()=>{film.muted=!film.muted};
-$('ink-full').onclick=()=>fitMovie(!player.classList.contains('expanded'));
-$('ink-retry').onclick=async()=>{
-  const run=filmSequence;
-  try{
-    const data=await request({view:'shelf'});
-    if(run!==filmSequence||!mail.open)return;
-    refreshLetter(data.letter);
-    if(meta.letter.movie)watchMovie();
-  }catch(error){if(error.message==='missing')fail(error,shelf)}
-};
-addEventListener('resize',()=>{
-  if(!player.hidden&&mail.open)requestAnimationFrame(()=>placeMovie(false));
-});
+  // Bring the ink into view once. Leave the scroll position alone if reading has begun.
+  if(!readerMoved){
+    const edge=paperView.getBoundingClientRect().bottom-parseFloat(getComputedStyle(paperView).paddingBottom);
+    if(bottom>edge)paperView.scrollTo({top:paperView.scrollTop+bottom-edge,behavior:still()?'instant':'smooth'});
+  }
+}
+film.onplaying=revealPortrait;
+film.onloadeddata=()=>{if(film.paused)revealPortrait()};
+film.onerror=()=>{if(film.error&&film.hasAttribute('src'))hideMovie()};
+$('ink-wash').onanimationend=e=>{if(e.target===$('ink-wash'))player.classList.remove('showing')};
+// Some devices defer even muted playback until the next interaction with the page.
+paperView.addEventListener('click',()=>{if(film.paused)playMovie()});
+for(const event of ['touchmove','wheel','keydown']){
+  paperView.addEventListener(event,()=>{readerMoved=true},{passive:true});
+}
 let expirePreview;
 async function request(options={}){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);
