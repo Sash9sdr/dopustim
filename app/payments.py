@@ -9,6 +9,8 @@ import os
 import re
 import sqlite3
 import sys
+import secrets
+import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
@@ -28,6 +30,16 @@ CREATE TABLE IF NOT EXISTS sales (
 );
 CREATE INDEX IF NOT EXISTS sales_owner ON sales(email,created);
 CREATE INDEX IF NOT EXISTS sales_work ON sales(shop,mode,due);
+CREATE INDEX IF NOT EXISTS sales_live_reports ON sales(shop,state,paid)
+    WHERE mode='live' AND refund_started IS NULL AND refunded IS NULL;
+CREATE TABLE IF NOT EXISTS owner_bot (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), binding TEXT NOT NULL, cursor INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS owner_alerts (
+    sale TEXT PRIMARY KEY REFERENCES sales(id) ON DELETE CASCADE,
+    binding TEXT NOT NULL, due INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent INTEGER
+);
+CREATE INDEX IF NOT EXISTS owner_alert_due ON owner_alerts(binding,due) WHERE sent IS NULL;
 CREATE TABLE IF NOT EXISTS sale_offers (hash TEXT PRIMARY KEY, html BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS sale_policies (
     sale TEXT NOT NULL REFERENCES sales(id), path TEXT NOT NULL,
@@ -149,6 +161,345 @@ def configure(site, api):
     return Payments(site, api, mode, shop, vat, subjects, provider, enabled)
 
 
+def _telegram_rubles(amount):
+    return f"{int(amount):,} ₽".replace(",", " ")
+
+
+def _telegram_line(row, deadline):
+    kind = {"book": "Книга", "newspaper": "Газета"}[row["product"]]
+    number = row["id"][:8]
+    if not re.fullmatch(r"[a-f0-9]{8}", number):
+        number = "—"
+    due = time.strftime("%d.%m.%Y %H:%M", time.gmtime(deadline + 10800))
+    return f"{kind} №{number} · {_telegram_rubles(row['amount'])}\nДо {due} МСК"
+
+
+def telegram_order_line(row):
+    """The book brief's creation time is set to the verified payment time in fulfil()."""
+    paid = int(row["paid"])
+    deadline = (paid + 86400 if row["product"] == "newspaper"
+                else ((paid + 10800) // 86400 + 6) * 86400 - 10801)
+    return _telegram_line(row, deadline)
+
+
+def telegram_report(db, shop, text, stamp):
+    """Read-only reports. The caller verifies the private chat and sender first."""
+    ask = " ".join((text or "").casefold().replace("ё", "е").split()).strip(" ?!.,")
+    if ask.startswith("/"):
+        command = ask.split()[0].split("@", 1)[0]
+    elif ask in ("заказы", "мои заказы", "покажи заказы", "какие заказы", "список заказов", "что в работе"):
+        command = "/orders"
+    elif ask in ("срочно", "срочные", "срочные заказы", "что срочно", "что горит", "что на сегодня",
+                 "что нужно сделать сегодня", "что сдавать сегодня", "что просрочено"):
+        command = "/urgent"
+    elif ask in ("сегодня", "оплаты", "оплаты сегодня", "оплаты за сегодня", "заказы за сегодня",
+                 "сколько оплат", "сколько оплат сегодня", "сколько заказов сегодня", "сколько за сегодня"):
+        command = "/today"
+    elif ask in ("статус", "сводка", "как дела", "есть у нас заказы", "сколько у нас заказов", "есть заказы", "есть ли заказы", "есть новые заказы",
+                 "есть ли новые заказы", "сколько заказов", "сколько заказов в работе", "что по заказам"):
+        command = "/status"
+    else:
+        command = "/help"
+    if command not in ("/status", "/today", "/orders", "/urgent"):
+        return ("«Допустим,» · Заказы\n\n/status — сводка по заказам\n/orders — ближайшие 10 заказов"
+                "\n/urgent — просроченные и со сроком в ближайшие 24 часа"
+                "\n/today — оплаты за сегодня по Москве\n/help — список команд")
+
+    stamp = int(stamp)
+    midnight = (stamp + 10800) // 86400 * 86400 - 10800
+    params = dict(shop=shop, stamp=stamp, horizon=stamp + 86400, start=midnight, end=midnight + 86400)
+    live = """s.shop=:shop AND s.mode='live' AND s.paid IS NOT NULL
+              AND s.refund_started IS NULL AND s.refunded IS NULL
+              AND s.product IN ('book','newspaper')"""
+    # Match admin_work_queue, including the end of the fifth following Moscow calendar day.
+    work = f"""WITH work AS (
+        SELECT s.id,s.product,s.amount,
+               CASE WHEN s.product='newspaper' THEN s.paid+86400
+                    ELSE ((b.created+10800)/86400+6)*86400-10801 END AS deadline
+        FROM sales s
+        LEFT JOIN book_briefs b ON s.product='book' AND b.email=s.email AND b.id=s.id
+        LEFT JOIN book_fulfillment f ON f.email=b.email AND f.id=b.id
+        WHERE {live} AND s.state='processing'
+          AND ((s.product='newspaper' AND s.payload IS NOT NULL)
+            OR (b.id IS NOT NULL AND COALESCE(f.status,'new') IN ('new','in_progress')))
+    ) """
+    if command in ("/orders", "/urgent"):
+        urgent = command == "/urgent"
+        clause = "WHERE deadline<=:horizon" if urgent else ""
+        rows = db.execute(work + f"""SELECT id,product,amount,deadline,count(*) OVER () AS total
+                    FROM work {clause} ORDER BY deadline,id LIMIT 10""", params).fetchall()
+        if not rows:
+            return "На ближайшие 24 часа и просроченных заказов нет." if urgent else "В работе нет заказов."
+        total = rows[0]["total"]
+        lines = [("Просрочено или срок в ближайшие 24 часа" if urgent else "В работе") + f" · {total}"]
+        for row in rows:
+            mark = "Просрочено · " if row["deadline"] < stamp else ""
+            lines.append(mark + _telegram_line(row, row["deadline"]))
+        if total > len(rows):
+            lines.append(f"Остальные заказы в кабинете · {total - len(rows)}")
+        return "\n\n".join(lines)[:3500]
+
+    today = f"""SELECT count(*) AS orders,coalesce(sum(s.amount),0) AS rubles
+                FROM sales s WHERE {live} AND s.state IN ('paid','processing','delivered')
+                AND s.paid>=:start AND s.paid<:end"""
+    if command == "/today":
+        report = db.execute(today, params).fetchone()
+    else:
+        report = db.execute(work + f""", payments AS ({today}), receipts AS (
+            SELECT count(*) FILTER (WHERE coalesce(s.first_check,'pending')='pending') AS waiting,
+                   count(*) FILTER (WHERE s.first_check='canceled') AS failed
+            FROM sales s WHERE {live} AND s.state='paid'
+        ), totals AS (
+            SELECT count(*) AS active, count(*) FILTER (WHERE product='book') AS books,
+                   count(*) FILTER (WHERE product='newspaper') AS papers,
+                   count(*) FILTER (WHERE deadline BETWEEN :stamp AND :horizon) AS urgent,
+                   count(*) FILTER (WHERE deadline<:stamp) AS overdue FROM work
+        ) SELECT * FROM totals CROSS JOIN payments CROSS JOIN receipts""", params).fetchone()
+    summary = f"Оплачено сегодня по Москве · {report['orders']} на {_telegram_rubles(report['rubles'])}"
+    if command == "/today":
+        return summary
+    lines = [f"В работе · {report['active']}", f"Книги · {report['books']}   Газеты · {report['papers']}",
+             f"Срок в ближайшие 24 часа · {report['urgent']}", f"Просрочено · {report['overdue']}", "", summary]
+    if report["waiting"]:
+        lines.append(f"Оплачены и ждут чека · {report['waiting']}")
+    if report["failed"]:
+        lines.append(f"Чек не зарегистрирован · {report['failed']}. Проверьте платежи в кабинете.")
+    return "\n".join(lines)[:3500]
+
+
+# Owner-only Telegram integration. No public webhook or third-party browser script.
+# The token stays in a private file alongside (not inside) the customer database.
+class OwnerTelegram:
+    def __init__(self, sales):
+        self.sales = sales
+        self.secret = sales.site.database.with_suffix(".order-bot.json")
+        self.owner = sales.site.proof("telegram-owner", sales.site.admin_email)
+        self.config = None
+        self.setup = None
+        self.guard = threading.Lock()
+        self.wake = threading.Event()
+        self.failed_poll = False
+        self.threads = [threading.Thread(target=job, name=name, daemon=True)
+                        for job, name in ((self.delivery, "order-alerts"), (self.listen, "order-inbox"))]
+        if self.secret.exists():
+            try:
+                cfg = json.loads(self.secret.read_bytes())
+                with closing(sales.site.connect()) as db:
+                    row = db.execute("SELECT binding FROM owner_bot WHERE singleton=1").fetchone()
+                if (row and row[0] == cfg["binding"] and cfg["shop"] == sales.shop and cfg["owner"] == self.owner
+                        and isinstance(cfg["chat"], int) and cfg["chat"] > 0 and self.valid(cfg["token"])
+                        and re.fullmatch(r"[a-zA-Z0-9_]{5,32}", cfg["bot"])):
+                    self.config = cfg
+                else:
+                    self.failed_poll = True
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                self.failed_poll = True
+
+    @staticmethod
+    def valid(token):
+        return isinstance(token, str) and re.fullmatch(r"[1-9][0-9]{4,15}:[A-Za-z0-9_-]{30,100}", token)
+
+    @staticmethod
+    def call(token, method, **body):
+        # Do not log request paths, provider descriptions or response bodies.
+        try:
+            with closing(HTTPSConnection("api.telegram.org", timeout=10)) as client:
+                client.request("POST", "/bot" + token + "/" + method, json.dumps(body).encode(),
+                               {"Content-Type": "application/json"})
+                result = client.getresponse()
+                obj = json.loads(result.read(2048 * 1024))
+                if result.status == 200 and obj.get("ok") is True:
+                    return obj["result"]
+                if result.status in (401, 404):
+                    raise PaymentError("telegram_token", 400)
+                if result.status == 403:
+                    raise PaymentError("telegram_blocked", 409)
+                if result.status in (409, 429):
+                    raise PaymentError("telegram_busy", 429)
+        except (HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        raise PaymentError("telegram_unavailable", 503)
+
+    @staticmethod
+    def private(update):
+        msg = update.get("message") or {}
+        sender, chat = msg.get("from") or {}, msg.get("chat") or {}
+        uid, text = sender.get("id"), msg.get("text")
+        if (type(uid) is int and uid > 0 and sender.get("is_bot") is False
+                and chat.get("type") == "private" and chat.get("id") == uid
+                and isinstance(text, str) and not msg.get("forward_origin") and not msg.get("via_bot")):
+            return uid, text
+        return None, ""
+
+    def send(self, cfg, text, *, buttons=False):
+        if buttons:
+            markup = {"keyboard": [[{"text": "Сводка"}, {"text": "Заказы"}],
+                                   [{"text": "Сегодня"}, {"text": "Срочно"}]], "resize_keyboard": True}
+        else:
+            markup = {"inline_keyboard": [[{"text": "Открыть кабинет", "url": self.sales.site.origin + "/account"}]]}
+        sent = self.call(cfg["token"], "sendMessage", chat_id=cfg["chat"], text=text,
+                         protect_content=True, reply_markup=markup)
+        require(isinstance(sent, dict) and sent.get("chat", {}).get("id") == cfg["chat"],
+                "telegram_unavailable", 503)
+
+    def status(self, db, session):
+        cfg = self.config
+        state = dict(connected=bool(cfg), bot=cfg["bot"] if cfg else "", pending=0, failed=self.failed_poll)
+        if cfg:
+            pending, failures = db.execute("""SELECT count(*), max(attempts) FROM owner_alerts
+                WHERE binding=? AND sent IS NULL""", (cfg["binding"],)).fetchone()
+            state.update(pending=pending, failed=self.failed_poll or bool(failures))
+        elif self.setup and self.setup["session"] == session:
+            state.update(bot=self.setup["bot"], link="https://t.me/" + self.setup["bot"] + "?start=" + self.setup["code"])
+        return state
+
+    def admin(self, db, session, body):
+        require(isinstance(body, dict) and bool(session), "telegram_disabled", 403)
+        if not self.guard.acquire(blocking=False):
+            raise PaymentError("telegram_busy", 409)
+        try:
+            return self.configure(db, session, body)
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError):
+            raise PaymentError("telegram_unavailable", 503) from None
+        finally:
+            self.guard.release()
+
+    def configure(self, db, session, body):
+        action = body.get("action")
+        if self.setup and self.setup["expires"] <= now():
+            self.setup = None
+        if action == "status":
+            return self.status(db, session)
+        if action == "disconnect":
+            with db:
+                db.execute("DELETE FROM owner_bot")
+                db.execute("DELETE FROM owner_alerts")
+            self.config = self.setup = None
+            self.failed_poll = False
+            self.secret.unlink(missing_ok=True)
+            self.wake.set()
+            return self.status(db, session)
+        require(not self.config, "telegram_busy", 409)
+        if action == "begin":
+            token = body.get("token")
+            require(self.valid(token), "telegram_token", 400)
+            bot = self.call(token, "getMe")
+            require(bot.get("is_bot") and str(bot.get("id")) == token.split(":")[0]
+                    and re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot.get("username", "")), "telegram_token", 400)
+            require(self.call(token, "getWebhookInfo").get("url") == "", "telegram_webhook", 409)
+            self.setup = dict(token=token, bot=bot["username"], code=secrets.token_urlsafe(24),
+                              session=session, expires=now()+600)
+            return self.status(db, session)
+        pending = self.setup
+        require(action == "confirm" and pending and pending["session"] == session, "telegram_expired", 409)
+        updates = self.call(pending["token"], "getUpdates", offset=-100, limit=100, timeout=0, allowed_updates=["message"])
+        recipients = set()
+        for update in updates:
+            uid, text = self.private(update)
+            if uid and text == "/start " + pending["code"]:
+                recipients.add(uid)
+        require(len(recipients) == 1, "telegram_wait", 409)
+        require(pending["expires"] > now(), "telegram_expired", 409)
+        cfg = dict(token=pending["token"], bot=pending["bot"], chat=recipients.pop(),
+                   binding=secrets.token_hex(16), shop=self.sales.shop, owner=self.owner)
+        self.send(cfg, "«Допустим,» · Проверка связи\nЗдесь будут уведомления об оплаченных заказах. "
+                  "Нажмите «Сводка» или напишите /help.", buttons=True)
+        with tempfile.TemporaryDirectory(dir=self.secret.parent) as stage:
+            with tempfile.NamedTemporaryFile(dir=stage, delete=False) as handle:
+                handle.write(json.dumps(cfg).encode())
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(handle.name, self.secret)
+        with db:
+            db.execute("DELETE FROM owner_alerts")
+            db.execute("INSERT OR REPLACE INTO owner_bot VALUES(1,?,?)",
+                       (cfg["binding"], max(u["update_id"] for u in updates)+1))
+        self.config = cfg
+        self.setup = None
+        self.failed_poll = False
+        self.wake.set()
+        return self.status(db, session)
+
+    def deliver_one(self, db, cfg):
+        job = db.execute("""SELECT s.id,s.product,s.paid,s.amount,s.state,s.refund_started,s.refunded,a.attempts
+            FROM owner_alerts a JOIN sales s ON s.id=a.sale
+            WHERE a.binding=? AND a.sent IS NULL AND a.due<=? AND s.shop=? AND s.mode='live'
+            ORDER BY a.due LIMIT 1""", (cfg["binding"], now(), self.sales.shop)).fetchone()
+        if not job:
+            return False
+        key = job["id"], cfg["binding"]
+        if job["state"] != "processing" or job["refund_started"] or job["refunded"]:
+            with db:
+                db.execute("DELETE FROM owner_alerts WHERE sale=? AND binding=?", key)
+            return True
+        if self.config is not cfg:
+            return False
+        try:
+            self.send(cfg, "Новый оплаченный заказ\n\n" + telegram_order_line(job))
+        except PaymentError as error:
+            delay = 60 if error.code == "telegram_busy" else min(1800, 10 * 2**min(8,job["attempts"]))
+            with db:
+                db.execute("""UPDATE owner_alerts SET due=?, attempts=attempts+1
+                    WHERE sale=? AND binding=?""", (now()+delay, *key))
+            return False
+        with db:
+            db.execute("UPDATE owner_alerts SET sent=? WHERE sale=? AND binding=?", (now(), *key))
+        return True
+
+    def delivery(self):
+        with closing(self.sales.site.connect()) as db:
+            while not self.sales.stop.is_set():
+                self.wake.clear()
+                if self.setup and self.setup["expires"] <= now():
+                    with self.guard:
+                        if self.setup and self.setup["expires"] <= now():
+                            self.setup = None
+                cfg = self.config
+                try:
+                    if cfg and self.deliver_one(db, cfg):
+                        self.sales.stop.wait(1)
+                        continue
+                except (sqlite3.Error, KeyError, ValueError, TypeError):
+                    db.rollback()
+                    print("Order alert queue unavailable", file=sys.stderr, flush=True)
+                self.wake.wait(2)
+
+    def receive(self, db, cfg):
+        row = db.execute("SELECT cursor FROM owner_bot WHERE binding=?", (cfg["binding"],)).fetchone()
+        if not row:
+            return
+        updates = self.call(cfg["token"], "getUpdates", offset=row[0], limit=50, timeout=5,
+                            allowed_updates=["message"])
+        for update in updates:
+            if self.config is not cfg or self.sales.stop.is_set():
+                return
+            uid, text = self.private(update)
+            if uid == cfg["chat"] and not text.startswith("/start "):
+                reply = telegram_report(db, self.sales.shop, text, now())
+                if self.config is not cfg:
+                    return
+                self.send(cfg, reply, buttons=True)
+            with db:
+                db.execute("UPDATE owner_bot SET cursor=? WHERE binding=?", (update["update_id"]+1, cfg["binding"]))
+
+    def listen(self):
+        with closing(self.sales.site.connect()) as db:
+            while not self.sales.stop.is_set():
+                cfg = self.config
+                if not cfg:
+                    self.sales.stop.wait(1)
+                    continue
+                try:
+                    self.receive(db, cfg)
+                    if self.config is cfg:
+                        self.failed_poll = False
+                except (PaymentError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError):
+                    db.rollback()
+                    if self.config is cfg:
+                        self.failed_poll = True
+                    self.sales.stop.wait(15)
+
+
 class Payments:
     def __init__(self, site, api, mode, shop, vat, subjects, provider, enabled):
         self.site, self.api, self.mode, self.shop = site, api, mode, shop
@@ -160,16 +511,25 @@ class Payments:
         self.thread = threading.Thread(target=self.worker, name="payment-queue", daemon=True)
         with closing(site.connect()) as db:
             db.executescript(SCHEMA)
+        self.telegram = (OwnerTelegram(self) if mode == "live" and site.public_site
+                         and not site.demo and site.admin_keys else None)
 
     def start(self):
         self.thread.start()
         self.mail_thread.start()
+        if self.telegram:
+            for thread in self.telegram.threads:
+                thread.start()
 
     def close(self):
         self.stop.set()
         self.wake.set()
         self.thread.join(3)
         self.mail_thread.join(3)
+        if self.telegram:
+            self.telegram.wake.set()
+            for thread in self.telegram.threads:
+                thread.join(2)
 
     def get(self, db, identifier, owner=None):
         require(isinstance(identifier, str) and self.api["ORDER_ID"].fullmatch(identifier), "payment_missing", 404)
@@ -182,6 +542,15 @@ class Payments:
         with db:
             db.execute("UPDATE sales SET " + ",".join(k + "=?" for k in fields) + " WHERE id=?",
                        (*fields.values(), row["id"]))
+            # Only a verified payment with its prepayment receipt can enter fulfilment.
+            # Commit the alert with the order. The sender does no network I/O here.
+            if self.telegram and self.telegram.config and fields.get("state") == "processing" and row["state"] == "paid":
+                db.execute("""INSERT OR IGNORE INTO owner_alerts(sale,binding,due)
+                    SELECT s.id,b.binding,? FROM sales s CROSS JOIN owner_bot b
+                    WHERE s.id=? AND s.shop=? AND s.mode='live' AND s.first_check='succeeded'
+                      AND s.paid IS NOT NULL AND s.refund_started IS NULL AND s.refunded IS NULL""",
+                    (now(),row["id"],self.shop))
+                self.telegram.wake.set()
 
     def validate(self, body):
         api = self.api

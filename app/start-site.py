@@ -3344,6 +3344,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not active:
             raise RequestError(404, "missing")
+        if method == "POST" and path == "/api/admin/telegram":
+            bot = self.server.payments and self.server.payments.telegram
+            if not bot:
+                raise RequestError(409, "telegram_disabled")
+            self.send_json(self.payment_action(bot.admin, db, session, self.body(2048)))
+            return
         if method == "POST" and path in ("/api/admin/book/preview", "/api/admin/book/preview/letter"):
             self.admin_preview(edit=path.endswith("/letter"))
             return

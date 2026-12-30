@@ -2944,6 +2944,24 @@ shelf();
   .sale-actions { display:flex; gap:.75rem; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:1rem; margin-top:1rem }
   .sale-actions .danger:last-child { margin-left:auto }
   .sale-mail .danger { display:block }
+  #telegram-open { margin-inline-start:auto; padding-inline:.65rem; color:var(--accent); gap:.4rem }
+  #telegram { width:min(28rem,calc(100% - 1.5rem)); max-width:none; max-height:calc(100dvh - 2rem);
+    padding:clamp(1rem,4vw,1.5rem); background:var(--sheet); color:var(--ink); border:1px solid var(--line);
+    border-radius:21px; box-shadow:0 12px 52px #28171a33; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }
+  #telegram::backdrop { background:#23191770 }
+  #telegram .title-row { flex-wrap:nowrap }
+  #telegram h2 { font-size:1.35rem }
+  #telegram :is(label,.controls,.sale-mail) { margin-top:1rem }
+  #telegram .controls .button { flex:auto; text-align:center; text-decoration:none }
+  #telegram-error { color:var(--error); margin-top:.8rem; font-size:.94rem }
+  #telegram-error:empty { display:none }
+  #telegram dl { display:grid; grid-template-columns:max-content 1fr; gap:.3rem .8rem; margin-top:.9rem; font-size:.93rem }
+  #telegram dt { color:var(--accent); font-weight:600 }
+  @media screen and (max-height:540px) {
+    #telegram { padding:.85rem; line-height:1.35 }
+    #telegram :is(.controls,#telegram-error,dl) { margin-top:.6rem }
+  }
+  @media print { #telegram { display:none } }
   @media (hover:hover) {
     .button:hover:enabled,.admin-nav button:not([aria-current]):hover,.segments button[aria-pressed=false]:hover,.row:hover { background:#f0ece7 }
     .button.primary:hover:enabled { background:#54232b }
@@ -3084,6 +3102,9 @@ shelf();
   <section id="statistics" aria-labelledby="work-title">
     <div class="title-row">
       <h2 id="work-title" tabindex="-1">Заказы</h2>
+      <button id="telegram-open" class="button" type="button" aria-haspopup="dialog" aria-controls="telegram" title="Уведомления о заказах">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 6-2 7-2 9h16c0-2-2-3-2-9M10 21h4"/></svg>Telegram
+      </button>
       <button id="work-refresh" class="button quiet icon-button" type="button" aria-label="Обновить заказы" title="Обновить заказы">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5m5 0a8 8 0 1 0-1.6 6"/></svg>
       </button>
@@ -3412,6 +3433,36 @@ shelf();
     </div>
   </section>
 </main>
+<dialog id="telegram" aria-labelledby="telegram-title">
+  <div class="title-row">
+    <h2 id="telegram-title" tabindex="-1" autofocus>Уведомления в Telegram</h2>
+    <button id="telegram-close" type="button" class="button quiet icon-button" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+  </div>
+  <p id="telegram-status" class="meta" role="status"></p>
+  <div id="telegram-setup" hidden>
+    <p>Откройте <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> и отправьте <b>/newbot</b>. Создайте отдельного бота для заказов и вставьте его токен сюда.</p>
+    <label>Токен бота<input id="telegram-token" type="password" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="controls"><button id="telegram-begin" type="button" class="button primary">Продолжить</button></div>
+  </div>
+  <div id="telegram-pair" hidden>
+    <p>Нажмите «Старт» в чате с ботом и вернитесь сюда. Ссылка личная, действует 10 минут.</p>
+    <p class="meta">После подтверждения придёт одно пробное сообщение, затем только уведомления об оплаченных заказах.</p>
+    <div class="controls">
+      <a id="telegram-link" class="button" target="_blank" rel="noopener noreferrer">Открыть бота</a>
+      <button id="telegram-confirm" type="button" class="button primary">Подтвердить подключение</button>
+    </div>
+  </div>
+  <div id="telegram-active" hidden>
+    <p>Бот сообщит об оплаченных заказах.</p>
+    <dl><dt>/status</dt><dd>Сколько заказов в работе</dd><dt>/orders</dt><dd>Список заказов</dd><dt>/today</dt><dd>Оплаты за сегодня</dd><dt>/urgent</dt><dd>Ближайшие сроки</dd></dl>
+    <p class="meta" id="telegram-queue"></p>
+  </div>
+  <p id="telegram-error" role="alert"></p>
+  <div id="telegram-actions" class="controls" hidden>
+    <button id="telegram-refresh" type="button" class="button">Обновить</button>
+    <button id="telegram-stop" type="button" class="button danger">Отключить</button>
+  </div>
+</dialog>
 <!-- admin-passkey-client -->
 <script nonce="ADMIN_NONCE">
 (() => {
@@ -3882,6 +3933,97 @@ shelf();
   });
   get('work-prev').onclick=()=>act(()=>showWork({...workView,page:workView.page-1},true));
   get('work-next').onclick=()=>act(()=>showWork({...workView,page:workView.page+1},true));
+  // Private workspace only. The bot token is never put into application state or storage.
+  {
+    const dialog=get('telegram'), token=get('telegram-token'), link=get('telegram-link');
+    const status=get('telegram-status'), error=get('telegram-error');
+    const errors={
+      telegram_token:'Telegram не принял токен. Скопируйте его из @BotFather ещё раз.',
+      telegram_webhook:'Этот бот уже используется другим сервисом. Создайте отдельного бота в @BotFather.',
+      telegram_unavailable:'Telegram пока недоступен. Повторите попытку позже.',
+      telegram_wait:'Нажмите «Старт» в чате с ботом и снова подтвердите подключение.',
+      telegram_expired:'Срок ссылки истёк. Введите токен заново.',
+      telegram_busy:'Бот сейчас занят. Подождите немного и обновите статус.',
+      telegram_blocked:'Разблокируйте бота в Telegram и снова нажмите «Старт».',
+      telegram_disabled:'Уведомления отключены на сервере. Обратитесь к администратору.'
+    };
+    let version=0;
+    function clearTelegram(){
+      token.value='';
+      link.removeAttribute('href');
+      status.textContent=error.textContent='';
+      for(const id of ['setup','pair','active','actions'])get('telegram-'+id).hidden=true;
+    }
+    function renderTelegram(data){
+      clearTelegram();
+      const bot=data.bot, active=data.connected===true, pair=!active&&!!data.link;
+      if(pair){
+        const valid=/^https:\/\/t\.me\/([A-Za-z0-9_]{5,32})\?start=[A-Za-z0-9_-]{1,64}$/.exec(data.link);
+        if(!valid || valid[1]!==bot || valid[0]!==data.link)throw Error('telegram_unavailable');
+        link.href=data.link;
+      }
+      get('telegram-setup').hidden=active||pair;
+      get('telegram-pair').hidden=!pair;
+      get('telegram-active').hidden=!active;
+      get('telegram-actions').hidden=!active&&!pair;
+      get('telegram-refresh').hidden=pair;
+      get('telegram-stop').hidden=false;
+      get('telegram-stop').textContent=active?'Отключить':'Отменить подключение';
+      status.textContent=active?'Подключён @'+bot:pair?'Бот @'+bot:'';
+      get('telegram-queue').textContent=data.pending?'В очереди на отправку · '+data.pending:'';
+      if(data.failed)error.textContent='Есть сбой доставки. Проверьте, не заблокирован ли бот.';
+    }
+    async function telegram(action){
+      if(dialog.hasAttribute('aria-busy'))return;
+      if(action==='begin'&&!token.value.trim()){
+        error.textContent='Вставьте токен от @BotFather.';token.focus();return;
+      }
+      const current=++version;
+      const controls=dialog.querySelectorAll('button:not(#telegram-close),input');
+      dialog.setAttribute('aria-busy','true');
+      controls.forEach(el=>el.disabled=true);
+      error.textContent='';
+      status.textContent=action==='status'?'Проверяем подключение…':'Подождите…';
+      try{
+        const result=request('/api/admin/telegram',action==='begin'?{action,token:token.value.trim()}:{action});
+        token.value='';
+        const data=await result;
+        if(current!==version||!dialog.open)return;
+        renderTelegram(data);
+      }catch(e){
+        if(current!==version||!dialog.open)return;
+        if(e.message==='missing'){dialog.close();location.replace('/account');return;}
+        if(e.message==='telegram_expired')renderTelegram({});
+        status.textContent='';
+        if(action==='status'||e.message==='telegram_disabled')clearTelegram();
+        if(get('telegram-setup').hidden&&get('telegram-active').hidden&&get('telegram-pair').hidden){
+          get('telegram-refresh').hidden=false;
+          get('telegram-actions').hidden=false;get('telegram-stop').hidden=true;
+        }
+        error.textContent=errors[e.message]||'Не удалось проверить подключение. Повторите попытку.';
+      }finally{
+        if(current===version){
+          controls.forEach(el=>el.disabled=false);
+          dialog.removeAttribute('aria-busy');
+          if(error.textContent)error.scrollIntoView({block:'nearest'});
+          else dialog.scrollTop=0;
+        }
+      }
+    }
+    get('telegram-open').onclick=()=>{dialog.showModal();telegram('status');};
+    get('telegram-close').onclick=()=>dialog.close();
+    get('telegram-begin').onclick=()=>telegram('begin');
+    get('telegram-confirm').onclick=()=>telegram('confirm');
+    get('telegram-refresh').onclick=()=>telegram('status');
+    get('telegram-stop').onclick=()=>{
+      if(confirm(get('telegram-active').hidden?'Отменить подключение бота?':'Отключить уведомления об оплаченных заказах?'))telegram('disconnect');
+    };
+    dialog.onclose=()=>{
+      version++;clearTelegram();dialog.removeAttribute('aria-busy');
+      dialog.querySelectorAll('button,input').forEach(el=>el.disabled=false);
+    };
+    window.addEventListener('pagehide',clearTelegram);
+  }
   get('work-refresh').onclick=()=>act(()=>overview());
   for(const button of get('work-filters').querySelectorAll('button')) {
     button.onclick=()=>act(()=>showWork({query:get('work-query').value.trim(),page:0,filter:button.dataset.filter}));
